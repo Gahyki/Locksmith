@@ -1,0 +1,40 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    # Auto-merged updates run next to the production auth secrets; give bad releases time to be pulled.
+    cooldown:
+      default-days: 7
+    # Pinned to better-auth's own version; bump it with better-auth (tests/config/dependabot.test.ts).
+    ignore:
+      - dependency-name: "@better-auth/utils"
+    groups:
+      # Majors for lockstep ecosystems must land in ONE PR — separate
+      # vite/plugin-react PRs deadlock on each other's peer ranges.
+      vite-major:
+        patterns: ["vite", "@vitejs/*", "@tailwindcss/vite"]
+        update-types: [major]
+      react-major:
+        patterns: ["react", "react-dom", "@types/react", "@types/react-dom"]
+        update-types: [major]
+      # Not auto-merged: no test pins most library defaults or the TLS path
+      # (docs/sign-in.md, Library updates). lean-qr draws TOTP secrets.
+      auth:
+        patterns: ["better-auth", "@better-auth/*", "pg", "lean-qr"]
+        update-types: [minor, patch]
+      minor-and-patch:
+        # Same as auth's patterns: a group with no patterns takes them too.
+        exclude-patterns: ["better-auth", "@better-auth/*", "pg", "lean-qr"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      # One PR + one CI run instead of one per action bump.
+      actions:
+        patterns: ["*"]

@@ -1,0 +1,142 @@
+{
+  "installCommand": "npm ci --include=dev",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "framework": "vite",
+  "functions": {
+    "api/index.ts": {
+      "includeFiles": "{build/private/**,dist/index.html}"
+    }
+  },
+  "routes": [
+    {
+      "src": "^/(?:index\\.html)?$",
+      "has": [
+        {
+          "type": "host",
+          "value": {
+            "eq": "app.example.com"
+          }
+        }
+      ],
+      "dest": "/api"
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/sign-in",
+      "has": [
+        {
+          "type": "host",
+          "value": {
+            "eq": "www.example.com"
+          }
+        }
+      ],
+      "destination": "https://app.example.com/sign-in",
+      "permanent": false
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/api/auth/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": {
+            "eq": "app.example.com"
+          }
+        }
+      ],
+      "destination": "/api"
+    },
+    {
+      "source": "/api/me",
+      "has": [
+        {
+          "type": "host",
+          "value": {
+            "eq": "app.example.com"
+          }
+        }
+      ],
+      "destination": "/api"
+    },
+    {
+      "source": "/sign-in",
+      "has": [
+        {
+          "type": "host",
+          "value": {
+            "eq": "app.example.com"
+          }
+        }
+      ],
+      "destination": "/index.html"
+    },
+    {
+      "source": "/((?!api(?:/|$)).*)",
+      "has": [
+        {
+          "type": "host",
+          "value": {
+            "eq": "app.example.com"
+          }
+        }
+      ],
+      "destination": "/api"
+    },
+    {
+      "source": "/((?!api(?:/|$)).*)",
+      "missing": [
+        {
+          "type": "host",
+          "value": {
+            "eq": "app.example.com"
+          }
+        }
+      ],
+      "destination": "/index.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=()"
+        }
+      ]
+    },
+    {
+      "source": "/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": {
+            "eq": "app.example.com"
+          }
+        }
+      ],
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,179 @@
+# Sign-in: the operator guide
+
+The site has one owner account and member accounts. The owner makes members by sending invites. There is no public sign-up.
+
+Everyone signs in at `https://app.example.com/sign-in`, the app host: a password, then a TOTP code or a backup code. Then they land on `https://app.example.com/`, the landing. It shows their email, their role, Sign out, and a menu of the private pages their role opens. The example private page is `/private`. `server/appPages.ts` lists each page and the lowest role that opens it.
+
+`www.example.com` is the public site. Its `/sign-in` redirects to the app host, and it has no sign-in API. Better Auth runs inside the Express API under `/api/auth/*`. Its data lives in Postgres.
+
+## Settings
+
+The API reads these from its environment: Vercel's settings in production, `.env` when `server/index.ts` runs it (`npm run dev`, `dev:api`, `start:api`). The scripts (`db:migrate`, `owner:*`) don't read `.env`: they use the values your shell exports, and ask for the rest (see **Set up**). Keep all of them server-side. A `VITE_` prefix would put a value in the public bundle.
+
+| Variable | What it is |
+|---|---|
+| `BETTER_AUTH_URL` | The app host's origin, with no path: `https://app.example.com`. It must be https. Only `localhost`, `127.0.0.1`, `[::1]` and `*.localhost` may use http. Sign-in accepts requests only from pages on this origin. |
+| `BETTER_AUTH_SECRET` | 32 or more random characters (`openssl rand -hex 32`). It encrypts the TOTP secrets and backup codes, and the pending setup of each invite. |
+| `DATABASE_URL` | The Postgres URL. A remote one must set `sslmode=verify-full` (or `require`). Give the host and port in the URL itself, not as query parameters. |
+| `AUTH_OWNER_EMAIL` | The owner's email. Only the account with this email and the owner role can sign in as the owner. |
+| `DATABASE_URL_UNPOOLED` | Scripts only: the direct (unpooled) URL. They fall back to `DATABASE_URL`. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`, `ALERT_TO` | The owner's alert emails. Alerts are off unless all six are set. `ALERT_TO` is the owner's private address. |
+| `SMTP_SECURE` | `true` connects over TLS from the start. Port 465 does too. Otherwise the mailer uses STARTTLS. |
+| `TRUST_PROXY_HOPS` | How many proxies in front of the API Express trusts for the IP the sign-in log records. Unset means 1 on Vercel and 0 elsewhere. |
+| `PORT` / `API_PORT`, `HOST` | Where `server/index.ts` listens: `PORT`, else `API_PORT`, else 3001. `HOST` defaults to `127.0.0.1`. The Docker image sets `0.0.0.0` itself. |
+
+The four sign-in settings work as a set. With all four unset, sign-in is off. With any of them set but one missing or wrong, sign-in stays off too, and the API logs "Sign-in is not configured." with the reason.
+
+## Set up
+
+Do these in order. `owner:create` ends by signing in to the live site, so the site must already run with the four settings and the tables.
+
+The owner scripts (`owner:create`, `owner:reset`, `owner:check`, `owner:sign-out`, `owner:invite`) ask in the terminal for each setting your shell doesn't export (`db:migrate` asks only for the database URL):
+
+- `BETTER_AUTH_URL`: press Enter for `https://app.example.com`. That is the app host, not the public site, which has no sign-in API.
+- The direct (unpooled) database URL, hidden. It serves as both `DATABASE_URL_UNPOOLED` and `DATABASE_URL`.
+- The owner's email. `owner:create` asks for it. The other scripts read it from the database (the one account with the owner role) and show it as `Owner: you@example.com`.
+- `BETTER_AUTH_SECRET`, hidden. `owner:reset` asks about it its own way, first (**Recovery**, step 3).
+
+A value your shell exports is used without asking. An exported `AUTH_OWNER_EMAIL` is still checked against the database. The scripts check exported values before they ask anything, and check each answer as you give it. A wrong one stops the script. Hidden answers don't show on screen. With piped input, the scripts ask for no settings, so a missing one is an error.
+
+1. **Database:** add a Postgres database, for example Neon from the Vercel Marketplace. Connect it to Production only: previews have no sign-in API, so they need no database. Keep the direct (unpooled) URL in your password manager. `db:migrate` and the owner scripts ask for it.
+2. **Secret:** make one with `openssl rand -hex 32`. Save it in your password manager. Add it to Vercel as `BETTER_AUTH_SECRET`, for Production only. `owner:create` needs exactly this value. If you lose your copy, sign-in keeps working, and `owner:reset` can make a new one (**Recovery**).
+3. **Hosts and settings (Vercel, Production only):** in Settings → Domains, add `www.example.com` and `app.example.com` for Production, and the DNS records Vercel shows. Wait for Valid Configuration. Then set `BETTER_AUTH_URL` to `https://app.example.com`, `AUTH_OWNER_EMAIL`, and `DATABASE_URL` with `sslmode=verify-full` (or `require`). Add the six mailer settings if you want alerts.
+4. **Tables:** run `npm run db:migrate` and paste the direct URL. It applies each file in `db/migrations/` once, in name order, each in its own transaction. Run it on the new, empty database before the first deploy, or redeploy after it: an instance that saw the tables missing keeps failing until it restarts. Run it again before you deploy a release that adds a migration. If an owner script says your email is a member account made by an owner script, the account is named Owner but has the member role (an account written without a role gets `member`). Make it the owner with `update "user" set "role" = 'owner' where "email" = lower('you@example.com') and "name" = 'Owner';`.
+5. **Rate limit:** in the Vercel project's Firewall, add a rate-limit rule on `/api/auth/sign-in/email`, with no hostname condition. Pick the limit, then Review Changes and Publish: an unpublished rule does nothing. The registration routes rely on the API's own limits (**Limits to know**).
+6. **Deploy:** redeploy production. Vercel applies changed settings only to new deployments. Then check, as a signed-out client:
+   - `GET https://app.example.com/api/auth/get-session` answers 200 (`null`). That shows the settings were read. A 503 means production runs without a valid set of the four (**Settings**).
+   - The same path on `www.example.com` answers 404.
+   - `https://app.example.com/` and `https://app.example.com/private` answer a 302 to `/sign-in`.
+7. **Owner and TOTP:** run `npm run owner:create`. Press Enter at the `BETTER_AUTH_URL` prompt, and give it `AUTH_OWNER_EMAIL` and exactly the production secret. Use a long random password from your password manager. The script:
+   - creates the account;
+   - shows a QR code and the setup key for your authenticator app (the QR code only when the output is a terminal; piped output gets the key and its `otpauth://` URI);
+   - checks a code from the app (3 tries; it uses this computer's clock, so keep it within about 30 s of the phone's);
+   - signs the owner out of every session;
+   - prints 10 backup codes, once.
+
+   The authenticator entry is named after `SITE_NAME` (`server/site.ts`) and your email, the same on every run. Only the newest works, so before you scan, delete any entry from an earlier `owner:create` or `owner:reset` against this database. Use a different email for a local or test owner, or its entry gets the same name as production's.
+
+   Until TOTP is on, the password alone gets a session, but `/api/me` and the gate refuse it.
+
+   Then the script checks that production can use the setup. It names the site and asks you to type its host (`app.example.com`). Anything else sends nothing. It also sends nothing when `NODE_TLS_REJECT_UNAUTHORIZED=0` is set, or over http to any host but `localhost`, `127.0.0.1` or `[::1]` (such as `http://app.localhost:4173`). It signs in as the browser does, reads `/api/me`, signs out, and makes sure the session is gone. The code it sends uses production's clock (the Date header), so this computer's clock may be up to 2 minutes off. The sign-in sends an "Owner sign-in" alert and uses one of the hour's 40 sign-ins. A refused code counts as a wrong code. If the check fails, the script says what is wrong and exits with an error. Setup itself is done, so keep the backup codes and the new authenticator entry. If it says the databases differ and this terminal's is the wrong one, delete them instead.
+8. **Check:** `npm run owner:check` runs the same live check again. It reads the TOTP secret with the `BETTER_AUTH_SECRET` you give it, and says so if that secret can't read it, before it asks the password. It checks the password against the database before it sends anything. Then sign in once at `https://app.example.com/sign-in` with a TOTP code (each backup code works once). The page moves to `https://app.example.com/`, the landing, in the same page. Its menu opens the private page. Sign out on either goes back to `/sign-in`. If the landing says "The app isn't built." or the private page says "The private page isn't built.", the deploy is missing that build.
+
+If the form refuses:
+
+- "Sign-in is unavailable.": run `npm run owner:check`, which says what is wrong, or read Vercel's runtime logs. "Sign-in failed to start." or "Unhandled API error." there means a start-up or database problem, not a wrong password. "Sign-in: BETTER_AUTH_SECRET can't read the owner's TOTP secret" at the code step means Vercel's secret isn't the one setup used: put that one in Vercel and redeploy, or follow **Recovery**. Putting it in Vercel locks out members who registered with Vercel's value (**Members**). `Invalid origin:` means the page's origin isn't `BETTER_AUTH_URL`: open `/sign-in` on the app host.
+- "This account is not allowed here." after a correct password and code: the account's email isn't Vercel's `AUTH_OWNER_EMAIL`. Fix Vercel's and redeploy, or change the owner account's email with `update "user" set "email" = lower('you@example.com') where "role" = 'owner';`.
+- "Wrong code.": a typo, or an entry from an earlier `owner:create` or `owner:reset` run (step 7). Retype. If it still fails, try the other entry, and once one works, delete the other.
+- "Two-factor sign-in isn't set up for this account." right after the password: `owner:create` or `owner:reset` stopped before it accepted a code. Run `npm run owner:create`.
+
+## Members
+
+Members are people you invite. They sign in at `https://app.example.com/sign-in` like the owner and land on the same landing, which shows "Member". Its menu lists the pages their role opens. Roles rank member, then family, then owner. The owner opens every page. No account can be family yet: the database allows only `owner` and `member`. Only the server sets a role: the owner scripts make the one owner, and registration makes members. The browser has no owner-only routes.
+
+These scripts ask for the settings as in **Set up**. The owner account must exist.
+
+- **Invite someone:** `npm run owner:invite someone@example.com`. It prints a link to `/sign-in` on `BETTER_AUTH_URL`, such as `https://app.example.com/sign-in#invite=…`. It works once, for 7 days. Send it yourself, over a channel you trust: anyone with the link can register as that email, and nothing checks that they own it. The invite is in the part after `#`, which the browser never sends to a server. A new invite for the same email replaces the old one. The script refuses the owner's email and any email that already has an account.
+- **See open invites:** `npm run owner:invite list`. Each line shows the email, when the invite was made and when it ends, whether setup has started, and the wrong codes so far (of 5).
+- **Cancel an invite:** `npm run owner:invite cancel someone@example.com`. The link stops working at once. If the invitee is using it at that moment, the script may ask you to run it again.
+
+**What the invitee sees.** The link opens a "Create account" panel at `/sign-in`, and the invite leaves the address bar. The panel shows the invited email, which they can't change, and asks for a password twice (12 to 128 characters). Continue shows a QR code and the setup key, with a "Copy key" button, and asks for a code from the app. The entry is named after `SITE_NAME` and their email. "Create account" makes the account and shows 10 backup codes, once. Its "Sign in" button opens the sign-in with the email filled in. Then they land on the landing.
+
+- Nothing they can use exists until the code is accepted. If they stop before that, the link keeps working until it ends. Each Continue makes a new key, so an app entry from an earlier try stops working.
+- 5 wrong codes end the invite. Send a new one.
+- A reload drops the invite and shows the sign-in. Opening the link again starts over.
+- An invite that expired, was used, cancelled or replaced, or ended after wrong codes shows a short message and a Sign in button. So does a damaged link, which sends nothing.
+
+**When an invitee reports a problem:**
+
+- "Registration failed.": the last step's database write failed and was undone, so trying again can work. With `invalid tag` next to "Registration failed." in the runtime logs, the secret changed after they started, and only opening the link again works.
+- "This invite link is damaged.": part of the link was lost or changed, often by line wrapping. Send it again on its own line, or make a new invite.
+- "Your last try may have created your account.": "Create account" got no answer, and the next try found the invite used up. If they can sign in, the first try made the account, but they never saw its backup codes: remove the member and invite them again.
+- "Registration is unavailable.": read the runtime logs. "Sign-in failed to start." or "Unhandled API error." means a database or start-up problem. `Invalid origin:` means the link's origin isn't production's: make the invite again with production's `BETTER_AUTH_URL`. "Sign-in is not configured." means production is missing a setting (Set up, step 6).
+- "Too many tries.": the registration limits (**Limits to know**).
+
+**Remove a member.** Run `delete from "user" where "email" = lower('someone@example.com') and "role" = 'member';`. It should delete one row (`DELETE 1` in psql). Zero means no member has that email. Postgres deletes their sessions, password and two-factor row with it, so they are signed out at once. The sign-in log keeps their rows. To sign a member out but keep the account, run `delete from "session" where "userId" in (select "id" from "user" where "email" = lower('someone@example.com') and "role" = 'member');`. A sign-in still waiting for its code can then finish for up to 10 minutes.
+
+**Recovery for a member.** A member who lost their device, authenticator or backup codes, or whose password leaked, has no reset. Remove the account, then send a new invite. A "New member registered" email for an invite you didn't send means someone else had the link: remove that account.
+
+**Members and the secret.** A member's TOTP secret and backup codes work only with the `BETTER_AUTH_SECRET` production had when they registered. If it changes, their code step answers "Sign-in is unavailable.", and the runtime logs say "Sign-in: BETTER_AUTH_SECRET can't read this member's TOTP secret". Remove the member and invite them again. `owner:check` signs in only the owner, so it passes while members are locked out.
+
+## What the browser can call
+
+Only on the app host (the public host answers 404 for all of `/api/auth/*` and `/api/me`):
+
+- `POST sign-in/email`, `POST sign-out`, `GET get-session`, `POST two-factor/verify-totp`, `POST two-factor/verify-backup-code`;
+- the three registration steps, `POST register/check`, `POST register/start` and `POST register/finish`;
+- `GET /api/me`, which answers 200 with the email, the role and the menu only after both sign-in steps.
+
+Any other path or method under `/api/auth` gets 404. A body must be sent as `application/json` (else 415), parse as JSON (else 400) and be at most 10 kB (else 413). The registration steps take the invite in the JSON body. They never set a cookie or make a session. Better Auth's own sign-up, 2FA setup and removal, and account changes are script-only. "Trust this device" is refused. Without the session cookie, `get-session`, `sign-out` and `/api/me` don't reach the database. The code checks don't either unless they carry the two-factor cookie.
+
+## Limits to know
+
+- Wrong passwords are rate-limited only: 3 per 10 s per IP, plus the Firewall rule from Set up step 5. Wrong codes lock the code step for 15 minutes after 10 in a row. With the password, requests sent at the same time can go past the lock.
+- All clients together get 20 sign-in requests a minute and 40 an hour (clock hours, UTC). They are counted before the per-IP limit. Past either cap, sign-in answers 429 until the minute or the hour ends. So a flood can't run enough password checks to use up Vercel Hobby's CPU allowance.
+- A flood, even from one client, can use up the hour and block sign-in until it ends. Refused requests still run the function, so only the Firewall rule keeps a flood off the CPU. Once the flood stops, you can clear the hour's count with `delete from "rateLimit" where key like 'global|/sign-in/email|hour|%';`.
+- Registration: each IP gets 5 requests a minute on each of the three steps (an IPv6 client is its /64). All clients together get 10 registration requests a minute and 30 an hour, one count for the three steps, apart from sign-in's. It is counted before the per-IP limit and before the invite is read. The Firewall rule doesn't cover these routes. Clear the hour's count with `delete from "rateLimit" where key like 'global|/register|hour|%';`. Registration hashes the password only after a correct code.
+- The per-IP limits read `X-Forwarded-For`, and use it only when it holds exactly one address. Otherwise those clients share one count. The global caps don't depend on it.
+- A TOTP code can be used again for about a minute after it appears. That includes a new member's registration code at their first sign-in.
+- A session ends 24 hours after sign-in. Nothing extends it. `npm run owner:sign-out` ends every session of the owner; members stay signed in. A sign-in still waiting for its code can finish for up to 10 minutes. For a lost or stolen device, use **Recovery**.
+- Running out of database compute takes sign-in down. Running out of Vercel Active CPU takes the whole site down. Check both usage pages now and then.
+
+## Sign-in log
+
+The `authEvent` table is the sign-in log. It keeps rows for at least 90 days: time, IP, user agent, path, status, error code, account, and a count. The log never stores a request or response body, so it holds no invite, password, code, setup key or backup code. It has no link to the user, so removing an account keeps its rows.
+
+- The account is `owner` or `member` when the row is known to be for one: a `sign-in/email` with the owner's email (`AUTH_OWNER_EMAIL`), any other `sign-in/email` 200, a code check whose session or pending sign-in the log could read, and a finished registration. Otherwise it is empty.
+- Own rows: each `sign-in/email` answer except a 429; each accepted code, and each wrong code that used up a try; each registration answer past a valid invite (a 200, or a refusal such as a wrong code, a refused password or a failed write).
+- Counted rows: the other answers on these paths, such as 429s (the global caps log as `SIGN_IN_BUDGET` and `REGISTER_BUDGET`), a locked-out code, a stale cookie, an invalid invite (`INVALID_INVITE`), a malformed body or a refused origin. One row per client, path, status, code, account and clock hour, with a count. At most 50 such rows are added each hour. After that, clients share one row per answer, with no IP or user agent.
+- Not logged: `get-session`, `sign-out`, and requests the API refuses first (a code check with neither sign-in cookie, a wrong method or content type, a body that isn't JSON or is over 10 kB).
+- Each instance deletes rows older than 90 days after its first successful log write in each clock hour.
+- If a write fails, the answer still goes out, and the logs say "Sign-in log write failed.".
+
+Read it with `select "createdAt", "ipAddress", "userAgent", "path", "status", "code", "account", "count" from "authEvent" order by "createdAt" desc limit 50;`.
+
+## Alert emails
+
+With all six mailer settings, the owner gets these at `ALERT_TO`. Each subject ends with ` — ` and `SITE_NAME`. Each body ends with the IP and the user agent on their own lines. The client sends its own user agent, so it can say anything.
+
+- "Owner sign-in": each correct code whose account is the owner or unknown. Members' sign-ins send none.
+- "Wrong sign-in code": the first wrong or locked-out code in each clock hour (UTC) whose account is the owner or unknown. Later ones that hour are only in the log. A member's wrong code doesn't use up the hour's email.
+- "New member registered": each finished registration, with the invited email.
+
+A correct password on its own sends no email. The answer waits up to 3 seconds for the email. If it takes longer, the logs say "Sign-in alert still sending after 3 s." and the email may be lost. A failed email doesn't fail the sign-in; the logs say "Sign-in alert failed.", and for a "Wrong sign-in code" email the hour's next wrong code tries again. If one of your own sign-ins sends no "Owner sign-in" email, alerts are broken: check the mailer settings.
+
+A "Wrong sign-in code" email you didn't cause means someone has the password or a live session: follow **Recovery**.
+
+## Recovery
+
+Use this for the owner's lost or stolen device, a lost authenticator, used-up backup codes, a leaked password, or a lost, leaked or possibly wrong secret. For a member, see **Members**.
+
+If you only think the secret might be wrong, run `npm run owner:check` first. It says whether the secret you give it can read the TOTP secret, then signs in to production, which fails at the code step if Vercel's can't. If only Vercel's is wrong, put the right one in Vercel and redeploy; no reset is needed. That locks out members who registered with Vercel's value.
+
+Signs of a leaked password: wrong codes you didn't send. Codes are checked only after a correct password. Look at `select "failedVerificationCount", "lockedUntil" from "twoFactor" where "userId" in (select "id" from "user" where "role" = 'owner');` before your next sign-in (a correct code resets the count), and at the [sign-in log](#sign-in-log): wrong or locked-out codes, or a `sign-in/email` 200 for the owner, that you didn't send. Each run of `owner:create`, `owner:reset` and `owner:check` adds one sign-in from this computer with the user agent `<SITE_NAME> owner live check`. Any client can send that user agent, so go by the time and IP too.
+
+The scripts ask for the settings as in **Set up**.
+
+1. If the database URL leaked, change the database password at your provider. Update Vercel's `DATABASE_URL` and the direct URL you keep, then redeploy.
+2. If the secret is lost or leaked, or no copy you have can read the TOTP secret, let `owner:reset` make a new one (step 3). Then replace your password manager's copy and Vercel's with it. A new secret ends every session and locks out every member: remove each member and invite them again (**Members**). Open invites keep working, but an invitee who already started must open their link again. Once production runs with the new secret, don't use Instant Rollback, which brings the old secret back.
+3. Run `npm run owner:reset`. It first asks `Make a new BETTER_AUTH_SECRET? (yes/no)`. Answer yes or no (or y or n); it asks again for anything else. Then it asks for the other settings.
+   - **Yes:** it needs no `BETTER_AUTH_SECRET`. Before you confirm, it says what the new secret does and how many members it locks out. After the new password, it prints the new secret on its own line. Nothing saves it. Save it in your password manager, set it as Vercel's `BETTER_AUTH_SECRET` (Production), and redeploy. After the backup codes, type `deployed` once the redeploy is Ready, and it checks the live site. Press Enter instead to check later with `npm run owner:check`. The last lines show the new secret again. If your shell exports the old one, run `unset BETTER_AUTH_SECRET` before the next owner script, so it asks for the new one. If the reset stops before the backup codes, run `npm run owner:create` once the redeploy is Ready, and paste the new secret.
+   - **No:** paste the production secret (or press Enter to use the one your shell exports). If it can't read your current TOTP secret, the reset stops before it deletes anything and says: "This secret can't read your current authenticator key, so nothing changed. Run the script again with the secret it was set up with, or answer yes to make a new one." If the reset stops before the backup codes, run `npm run owner:create` to finish.
+
+   The reset prints the session record (save it: the reset deletes the sessions; the sign-in log stays) and the database host, and asks you to type the owner email. Then it asks for a new password and refuses the current one. It deletes the owner with their sessions, password and two-factor row. Members, their sessions and open invites stay. Then it sets the account up again as `owner:create` does: delete the old authenticator entry before you scan. It ends with the same live check.
+4. Throw away the old backup codes.
+5. Sign in once at `https://app.example.com/sign-in` (Set up, step 8).
+
+## Schema changes
+
+After a Better Auth upgrade or an options change, generate the next migration from a database at the current schema, such as a local one. Set both `DATABASE_URL` and `DATABASE_URL_UNPOOLED` to it (`db:migrate` reads `DATABASE_URL_UNPOOLED` first; `db:generate` reads only `DATABASE_URL`). Run `npm run db:migrate`, then `npm run db:generate`, which prints only what is missing. Save that as the next `db/migrations/NNNN_*.sql`. Apply it to production with `npm run db:migrate` before you deploy the code that needs it.
+
+A column added to an existing table must be nullable or have a default. Better Auth refuses to run when a column it doesn't write is required, so the live release would fail until the new one is out. `db:generate` prints a required field as `not null` with no default; edit it, as `0003` does. `tests/db/migrationsPostgres.test.ts` fails if a migration breaks this rule, and `tests/db/authSchema.test.ts` fails if the committed SQL misses a table or column. Don't generate against an empty database: that prints the whole schema again.
+
+To test against a real Postgres, point `TEST_DATABASE_URL` at an empty local database and run `npm test`. Some test files make their own databases on the same server, so its user must be allowed to create databases. CI does this on every PR.
+
+## Library updates
+
+Dependabot groups Better Auth (`better-auth`, `@better-auth/*`), `pg` and `lean-qr` (it draws the QR codes of TOTP secrets) minor and patch updates into one `auth` PR, which nothing merges on its own. CI runs the Postgres suite on it. Several numbers in **Limits to know** are library defaults that no test pins (3 sign-ins per 10 s per IP, the lock after 10 wrong codes, the IPv6 /64 grouping, how long a code works, the 10-minute code step), and no test covers the TLS connection to the database, so read the release notes before you merge. If the schema test fails, add a migration on that branch (**Schema changes**).
+
+`@better-auth/utils` is the exception: Dependabot never offers it. Registration and the live check use its TOTP code, which must match the two-factor plugin's, so it stays at exactly the version `better-auth` pins. When a `better-auth` update pins a newer one, `tests/config/dependabot.test.ts` fails on the `auth` PR: set `@better-auth/utils` in `package.json` to that version on the same branch and run `npm install`.
