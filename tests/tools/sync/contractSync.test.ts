@@ -390,7 +390,7 @@ const pushEnv = {
 };
 
 /** Runs a step's script with bash as GitHub does, git sent to `remote` for github.com, and `gh` a stand-in that logs its calls. */
-function bash(stepName: string, cwd: string, remote: string, extra: Record<string, string>) {
+function bash(stepName: string, cwd: string, remote: string, extra: Record<string, string>, status = 0) {
   mkdirSync(cwd, { recursive: true });
   const temp = fresh("runner-temp");
   const bin = fresh("bin");
@@ -430,14 +430,14 @@ function bash(stepName: string, cwd: string, remote: string, extra: Record<strin
       GH_LOG: log,
     },
   });
-  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.equal(result.status, status, `${result.stdout}\n${result.stderr}`);
   const calls = existsSync(log)
     ? readFileSync(log, "utf8")
         .trim()
         .split("\n")
         .map((entry) => JSON.parse(entry))
     : [];
-  return { outputs: existsSync(outputs) ? outputsOf(readFileSync(outputs, "utf8")) : {}, calls, temp };
+  return { outputs: existsSync(outputs) ? outputsOf(readFileSync(outputs, "utf8")) : {}, calls, temp, out: result.stdout };
 }
 
 /** The push step's env, from the build job's outputs. */
@@ -449,11 +449,13 @@ const fromBuild = (outputs: Record<string, string>) => ({
   BODY: outputs.body,
 });
 
+/** tools/sync/ as files, for a main the build step runs on. */
+const tools = Object.fromEntries(["contractSync.mjs", "cases.mjs"].map((name) => [`tools/sync/${name}`, readFileSync(join(dirname(script), name), "utf8")]));
+
 const listCall = { args: ["api", "repos/owner/repo/pulls?state=open&base=kotlin&head=owner:contract-sync", "--jq", pushEnv.OPEN] };
 
 test("the workflow's steps, run with bash: the push job pushes only contract-sync, opens the PR, updates it next time, and closes it once kotlin is in step", () => {
   const remote = origin();
-  const tools = Object.fromEntries(["contractSync.mjs", "cases.mjs"].map((name) => [`tools/sync/${name}`, readFileSync(join(dirname(script), name), "utf8")]));
   const main = push(remote, "main", { ...mainFiles(), ...tools }, mainModes);
   const kotlin = push(remote, "kotlin", kotlinFiles);
 
@@ -492,4 +494,56 @@ test("the workflow's steps, run with bash: the push job pushes only contract-syn
     { args: ["api", "repos/owner/repo/issues/7/comments", "-f", "body=kotlin's contract/ already matches main's, so this PR is no longer needed.", "--jq", ".html_url"] },
     { args: ["api", "-X", "PATCH", "repos/owner/repo/pulls/7", "-f", "state=closed", "--jq", ".html_url"] },
   ]);
+});
+
+test("the push step refuses a hand-off that isn't one commit on kotlin bringing main's contract/, and pushes one whose main and kotlin moved on", () => {
+  const remote = origin();
+  const main = push(remote, "main", { ...mainFiles(), ...tools }, mainModes);
+  const kotlin = push(remote, "kotlin", kotlinFiles);
+  const { verdict, ...handOff } = bash("Build the sync commit", checkout(remote), remote, {}).outputs;
+  assert.equal(verdict, "sync");
+
+  // A repo with both branches and the hand-off's objects, to make other hand-offs in.
+  const scratch = fresh("scratch");
+  execFileSync("git", ["init", "--quiet", scratch], { env });
+  git(scratch, "fetch", "--quiet", `file://${remote}`, "refs/heads/main:refs/remotes/origin/main", "refs/heads/kotlin:refs/remotes/origin/kotlin");
+  execFileSync("git", ["unpack-objects", "-q"], { cwd: scratch, env, input: Buffer.from(handOff.objects, "base64") });
+  /** A commit on `parents` whose tree is `base`'s with `changes` (path -> content). */
+  const commit = (base: string, parents: string[], changes: Record<string, string> = {}) => {
+    const index = { ...env, GIT_INDEX_FILE: join(scratch, ".git", `index-${++count}`) };
+    execFileSync("git", ["read-tree", base], { cwd: scratch, env: index });
+    for (const [path, text] of Object.entries(changes)) {
+      const blob = execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: scratch, env, input: text, encoding: "utf8" }).trim();
+      execFileSync("git", ["update-index", "--add", "--cacheinfo", `100644,${blob},${path}`], { cwd: scratch, env: index });
+    }
+    const tree = execFileSync("git", ["write-tree"], { cwd: scratch, env: index, encoding: "utf8" }).trim();
+    return git(scratch, "commit-tree", ...parents.flatMap((parent) => ["-p", parent]), "-m", `made ${count}`, tree).trim();
+  };
+  const pack = (...commits: string[]) =>
+    execFileSync("git", ["pack-objects", "--revs", "--stdout", "-q"], { cwd: scratch, env, input: [...commits, `^${main}`, `^${kotlin}`, ""].join("\n") }).toString("base64");
+
+  const elsewhere = commit(main, []);
+  const otherKotlin = commit(kotlin, [], { "build.gradle.kts": "other\n" });
+  const handOffs: [string, Record<string, string>][] = [
+    ["names a main commit that main doesn't have", { COMMIT: commit(handOff.commit, [kotlin], { "contract/UPSTREAM": `${elsewhere}\n` }), MAIN: elsewhere, KOTLIN: kotlin }],
+    ["names a kotlin commit that kotlin doesn't have", { COMMIT: commit(handOff.commit, [otherKotlin], { "build.gradle.kts": "other\n" }), MAIN: main, KOTLIN: otherKotlin }],
+    ["doesn't have that kotlin commit as its only parent", { COMMIT: commit(handOff.commit, [kotlin, main]), MAIN: main, KOTLIN: kotlin }],
+    ["has a contract/UPSTREAM that doesn't name that main commit", { COMMIT: commit(handOff.commit, [kotlin], { "contract/UPSTREAM": `${kotlin}\n` }), MAIN: main, KOTLIN: kotlin }],
+    ["has a contract/ that differs from that main commit's", { COMMIT: commit(handOff.commit, [kotlin], { "contract/VERSION": "9.9.9\n" }), MAIN: main, KOTLIN: kotlin }],
+    ["changes kotlin outside contract/ and conformance/pending.txt", { COMMIT: commit(handOff.commit, [kotlin], { "build.gradle.kts": "other\n" }), MAIN: main, KOTLIN: kotlin }],
+  ];
+  const pushStep = "Push the sync branch and open or update its PR";
+  for (const [reason, sent] of handOffs) {
+    const objects = pack(sent.COMMIT, sent.MAIN, sent.KOTLIN);
+    const refused = bash(pushStep, fresh("workspace"), remote, { ...sent, OBJECTS: objects, BODY: handOff.body }, 1);
+    assert.equal(refused.out, `::error::Not pushed: the build job's commit ${sent.COMMIT} ${reason}.\n`);
+    assert.deepEqual(refused.calls, [], reason);
+  }
+  assert.deepEqual(git(remote, "for-each-ref", "--format=%(refname)").trim().split("\n"), ["refs/heads/kotlin", "refs/heads/main"]);
+
+  // Both branches move on while the run waits: the build job's commits are still on them, so its commit is pushed.
+  const later = [commit(main, [main], { "README.md": "# main, later\n" }), commit(kotlin, [kotlin], { "README.md": "# kotlin, later\n" })];
+  git(scratch, "push", "--quiet", `file://${remote}`, `${later[0]}:refs/heads/main`, `${later[1]}:refs/heads/kotlin`);
+  assert.equal(bash(pushStep, fresh("workspace"), remote, fromBuild(handOff)).calls.length, 2);
+  assert.equal(git(remote, "rev-parse", "refs/heads/contract-sync").trim(), handOff.commit);
 });

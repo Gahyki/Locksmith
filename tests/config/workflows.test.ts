@@ -252,8 +252,15 @@ test("only the contract sync's push job holds a write token: it runs no action, 
     "run: |",
     "  git init --quiet sync",
     "  cd sync",
-    '  git fetch --quiet --no-tags --depth=1 "https://github.com/$REPO.git" "$MAIN" "$KOTLIN"',
+    '  git fetch --quiet --no-tags "https://github.com/$REPO.git" refs/heads/main:refs/remotes/origin/main refs/heads/kotlin:refs/remotes/origin/kotlin',
     '  base64 -d <<< "$OBJECTS" | git unpack-objects -q',
+    `  refuse() { echo "::error::Not pushed: the build job's commit $COMMIT $1."; exit 1; }`,
+    `  git merge-base --is-ancestor "$MAIN" origin/main || refuse "names a main commit that main doesn't have"`,
+    `  git merge-base --is-ancestor "$KOTLIN" origin/kotlin || refuse "names a kotlin commit that kotlin doesn't have"`,
+    `  [ "$(git rev-parse "$COMMIT^@")" = "$KOTLIN" ] || refuse "doesn't have that kotlin commit as its only parent"`,
+    `  [ "$(git cat-file blob "$COMMIT:contract/UPSTREAM")" = "$MAIN" ] || refuse "has a contract/UPSTREAM that doesn't name that main commit"`,
+    `  git diff --quiet "$MAIN" "$COMMIT" -- contract ':!contract/UPSTREAM' || refuse "has a contract/ that differs from that main commit's"`,
+    `  git diff --quiet "$KOTLIN" "$COMMIT" -- . ':!contract' ':!conformance/pending.txt' || refuse "changes kotlin outside contract/ and conformance/pending.txt"`,
     '  base64 -d <<< "$BODY" > "$RUNNER_TEMP/sync-pr.md"',
     "  basic=$(printf 'x-access-token:%s' \"$GH_TOKEN\" | base64 -w0)",
     '  echo "::add-mask::$basic"',
@@ -286,9 +293,14 @@ test("only the contract sync's push job holds a write token: it runs no action, 
 });
 
 test("the drift job is read-only and passes only on the script's own words", () => {
-  assert.match(drift, /^permissions:\n {2}contents: read\n(?!\s{2}\S)/m);
+  assert.deepEqual([...drift.matchAll(/^([\w-]+):/gm)].map((found) => found[1]), ["name", "on", "permissions", "jobs"], "no workflow-wide env or defaults");
+  assert.deepEqual(top(drift, "permissions"), ["  contents: read"]);
+  assert.deepEqual(
+    [...drift.slice(drift.indexOf("\njobs:\n")).matchAll(/^ {2}([\w-]+):$/gm)].map((found) => found[1]),
+    ["drift"],
+  );
   const body = job(drift, "drift");
-  assert.doesNotMatch(body, /permissions:|token|secrets/);
+  assert.deepEqual(head(body), ["runs-on: ubuntu-latest", "timeout-minutes: 5", "steps:"]);
   const [checkout, setupNode, compare, ...more] = steps(body);
   assert.deepEqual(more, []);
   assertUses(checkout, "actions/checkout", "with:", "  ref: main", "  persist-credentials: false");

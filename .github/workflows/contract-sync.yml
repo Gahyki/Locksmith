@@ -76,15 +76,24 @@ jobs:
       # The open PR from this repo's contract-sync branch, if any.
       OPEN: '.[] | select(.head.ref == "contract-sync" and .head.repo.full_name == .base.repo.full_name) | .number'
     steps:
-      # git reads main and kotlin without the token, at the commits the build job used. A PR the token opens or
-      # updates gets its pull_request runs held until someone with write access approves them on the PR.
+      # git reads main's and kotlin's history by name, without the token. The build job's commit is pushed only if its
+      # one parent is a kotlin commit, it holds a main commit's contract/ with that commit in UPSTREAM, and it changes
+      # nothing else but pending.txt. The PR text is taken as sent. A PR the token opens or updates gets its
+      # pull_request runs held until someone with write access approves them on the PR.
       - name: Push the sync branch and open or update its PR
         if: needs.build.outputs.verdict == 'sync'
         run: |
           git init --quiet sync
           cd sync
-          git fetch --quiet --no-tags --depth=1 "https://github.com/$REPO.git" "$MAIN" "$KOTLIN"
+          git fetch --quiet --no-tags "https://github.com/$REPO.git" refs/heads/main:refs/remotes/origin/main refs/heads/kotlin:refs/remotes/origin/kotlin
           base64 -d <<< "$OBJECTS" | git unpack-objects -q
+          refuse() { echo "::error::Not pushed: the build job's commit $COMMIT $1."; exit 1; }
+          git merge-base --is-ancestor "$MAIN" origin/main || refuse "names a main commit that main doesn't have"
+          git merge-base --is-ancestor "$KOTLIN" origin/kotlin || refuse "names a kotlin commit that kotlin doesn't have"
+          [ "$(git rev-parse "$COMMIT^@")" = "$KOTLIN" ] || refuse "doesn't have that kotlin commit as its only parent"
+          [ "$(git cat-file blob "$COMMIT:contract/UPSTREAM")" = "$MAIN" ] || refuse "has a contract/UPSTREAM that doesn't name that main commit"
+          git diff --quiet "$MAIN" "$COMMIT" -- contract ':!contract/UPSTREAM' || refuse "has a contract/ that differs from that main commit's"
+          git diff --quiet "$KOTLIN" "$COMMIT" -- . ':!contract' ':!conformance/pending.txt' || refuse "changes kotlin outside contract/ and conformance/pending.txt"
           base64 -d <<< "$BODY" > "$RUNNER_TEMP/sync-pr.md"
           basic=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
           echo "::add-mask::$basic"
