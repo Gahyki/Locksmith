@@ -1,0 +1,177 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readConfig } from "../../src/config/compose.js";
+import { fromEnv } from "../../src/config/env.js";
+import { LocksmithConfigError } from "../../src/config/errors.js";
+import { parseSettingsFile } from "../../src/config/file.js";
+import { smtpAdapterPresent } from "../../src/config/mail.js";
+import type { CodeConfig } from "../../src/config/types.js";
+import { totp } from "../../src/totp/module.js";
+import { BASE_ENV, GOOGLE_ENV, mailer, OWNER_ENV, pool, read, rules, SMTP_ENV, started } from "../helpers/config.js";
+
+const ACME = { siteName: "Acme" };
+const CLIENT_SECRET = { google: { clientSecret: GOOGLE_ENV.LOCKSMITH_GOOGLE_CLIENT_SECRET } };
+const GOOGLE_SITE = { siteName: "Acme", signIn: ["password", "google"], google: { link: true } };
+
+test("a key in two parts: no conflict when each part's rules read the same value, V23 when they don't", () => {
+  const google = GOOGLE_SITE;
+  const pairs: [string, Record<string, unknown>, Record<string, string>, CodeConfig, Record<string, unknown>, Record<string, string>, CodeConfig][] = [
+    ["google.clientId", { ...google, google: { link: true, clientId: "id-1" } }, { ...OWNER_ENV, ...GOOGLE_ENV, LOCKSMITH_GOOGLE_CLIENT_ID: "id-1" }, {}, { ...google, google: { link: true, clientId: "id-2" } }, { ...OWNER_ENV, ...GOOGLE_ENV, LOCKSMITH_GOOGLE_CLIENT_ID: "id-1" }, {}],
+    ["alerts.to", { ...ACME, alerts: { to: "Alerts@Acme.example" } }, { ...OWNER_ENV, ...SMTP_ENV, LOCKSMITH_ALERT_TO: "alerts@acme.example" }, {}, { ...ACME, alerts: { to: "boss@acme.example" } }, { ...OWNER_ENV, ...SMTP_ENV, LOCKSMITH_ALERT_TO: "alerts@acme.example" }, {}],
+    ["network.allowedHosts", { ...ACME, network: { allowedHosts: ["b.example", "acme.example"] } }, { ...OWNER_ENV, LOCKSMITH_ALLOWED_HOSTS: "acme.example,b.example" }, {}, { ...ACME, network: { allowedHosts: ["acme.example"] } }, { ...OWNER_ENV, LOCKSMITH_ALLOWED_HOSTS: "acme.example,b.example" }, {}],
+    ["network.trustProxyHops", { ...ACME, network: { trustProxyHops: "auto" } }, { ...OWNER_ENV, LOCKSMITH_TRUST_PROXY_HOPS: "auto" }, {}, { ...ACME, network: { trustProxyHops: 0 } }, { ...OWNER_ENV, LOCKSMITH_TRUST_PROXY_HOPS: "auto" }, {}],
+    ["baseURL", ACME, OWNER_ENV, { baseURL: "HTTPS://acme.example:443/" }, ACME, OWNER_ENV, { baseURL: "https://www.acme.example" }],
+    ["secret", ACME, OWNER_ENV, { secret: BASE_ENV.LOCKSMITH_SECRET }, ACME, OWNER_ENV, { secret: "another-secret-0123456789-abcdefghij-xyz" }],
+    ["database.url", ACME, OWNER_ENV, { database: { url: BASE_ENV.LOCKSMITH_DATABASE_URL } }, ACME, OWNER_ENV, { database: { url: "postgres://locksmith:other@127.0.0.1:5432/locksmith" } }],
+    ["google.clientSecret", google, { ...OWNER_ENV, ...GOOGLE_ENV }, CLIENT_SECRET, google, { ...OWNER_ENV, ...GOOGLE_ENV }, { google: { clientSecret: "another-google-client-secret" } }],
+  ];
+  for (const [key, sameFile, sameEnv, sameCode, otherFile, otherEnv, otherCode] of pairs) {
+    assert.deepEqual(rules(read(sameFile, sameEnv, sameCode)), [], `${key}: same`);
+    const conflict = read(otherFile, otherEnv, otherCode);
+    assert.deepEqual(rules(conflict), ["V23"], `${key}: different`);
+    assert.ok(!("thrown" in conflict) && !conflict.on && conflict.problems.some((problem) => problem.setting === key), key);
+  }
+});
+
+test("each part may hold only the keys whose homes include it", () => {
+  // The settings file: a secret-class key is V22, another key without the file home V19, and under relax V18.
+  for (const [file, rule] of [
+    [{ ...ACME, database: { url: BASE_ENV.LOCKSMITH_DATABASE_URL } }, "V22"],
+    [{ ...GOOGLE_SITE, google: { link: true, clientSecret: "x" } }, "V22"],
+    [{ ...ACME, baseURL: "https://acme.example" }, "V19"],
+    [{ ...ACME, twoFactor: { totp: {} } }, "V19"],
+    [{ ...ACME, onInvalid: "throw" }, "V19"],
+    [{ ...GOOGLE_SITE, google: { link: true, name: "x" } }, "V19"],
+    [{ ...ACME, limits: { signIn: { perDay: 5 } } }, "V19"],
+    [{ ...ACME, limits: { login: { perHour: 5 } } }, "V19"],
+    [{ ...ACME, pages: "/sign-in" }, "V19"],
+    [{ ...ACME, copy: { invite: "Hello" } }, "V19"],
+    [{ ...ACME, relax: true }, "V18"],
+  ] as const) {
+    assert.deepEqual(rules(read(file, { ...OWNER_ENV, ...("google" in file ? GOOGLE_ENV : {}) })), [rule], JSON.stringify(file));
+  }
+  // Code: a key without the code home is V19, and V18 under relax.
+  const codes: [Record<string, unknown>, string][] = [
+    [{ siteName: "Acme" }, "V19"],
+    [{ roles: ["member"] }, "V19"],
+    [{ relax: { passwordMinLength: 8 } }, "V18"],
+    [{ copy: {} }, "V19"],
+    [{ unknown: true }, "V19"],
+  ];
+  for (const [code, rule] of codes) {
+    assert.deepEqual(rules(read(ACME, OWNER_ENV, code as CodeConfig)), [rule], JSON.stringify(code));
+  }
+  assert.deepEqual(rules(read(ACME, OWNER_ENV, { twoFactor: null, onEvent: undefined })), []);
+  assert.deepEqual(rules(read({ ...ACME, owner: null }, OWNER_ENV)), ["V19"]);
+});
+
+test("the required keys, and database.url not required next to a consumer pool", () => {
+  const without = (name: keyof typeof BASE_ENV) => readConfig({ file: ACME, env: fromEnv({ ...BASE_ENV, ...OWNER_ENV, [name]: "" }) });
+  for (const name of ["LOCKSMITH_BASE_URL", "LOCKSMITH_SECRET", "LOCKSMITH_DATABASE_URL"] as const) assert.deepEqual(rules(without(name)), ["V10"], name);
+  assert.deepEqual(rules(read({}, OWNER_ENV)), ["V12"]);
+  const consumer = readConfig({ file: ACME, env: fromEnv({ ...BASE_ENV, ...OWNER_ENV, LOCKSMITH_DATABASE_URL: "" }), code: { relax: { consumerDatabase: pool } } });
+  const { settings, relaxations } = started(consumer);
+  assert.equal(settings.database.url, null);
+  assert.equal(settings.database.consumer?.reveal(), pool);
+  assert.deepEqual(relaxations, ["consumerDatabase"]);
+  assert.deepEqual(rules(read(ACME, OWNER_ENV, { relax: { consumerDatabase: {} as never } })), ["V18"]);
+});
+
+test("an empty env value counts as unset", () => {
+  assert.equal(started(read(ACME, { ...OWNER_ENV, LOCKSMITH_ALERT_TO: "", LOCKSMITH_SMTP_HOST: "", LOCKSMITH_OIDC_CLIENTS: "" })).settings.alerts.to, null);
+  assert.deepEqual(rules(read(ACME, { LOCKSMITH_OWNER_EMAIL: "", BETTER_AUTH_SECRETS: "" })), []);
+  assert.deepEqual(rules(read(ACME, { BETTER_AUTH_TRUSTED_ORIGINS: "https://x.example" })), ["V11"]);
+});
+
+test("onInvalid: off leaves the config off, throw throws every problem, any other value is V19 and throws", () => {
+  const off = read(ACME, { LOCKSMITH_BASE_URL: "http://acme.example" });
+  assert.ok(!("thrown" in off) && !off.on);
+  assert.deepEqual(rules(off), ["V10"]);
+  const thrown = read(ACME, { LOCKSMITH_BASE_URL: "http://acme.example" }, { onInvalid: "throw" });
+  assert.ok("thrown" in thrown);
+  assert.deepEqual(rules(thrown), ["V10"]);
+  const bad = read(ACME, OWNER_ENV, { onInvalid: "loud" as never });
+  assert.ok("thrown" in bad);
+  assert.deepEqual(rules(bad), ["V19"]);
+  // V28 alone, under either, and with no code part at all.
+  assert.ok(!("thrown" in read("{", OWNER_ENV)));
+  assert.ok("thrown" in read("{", OWNER_ENV, { onInvalid: "throw" }));
+  assert.equal(readConfig({ file: parseSettingsFile("{"), env: fromEnv(BASE_ENV) }).on, false);
+  assert.equal(readConfig({ file: { siteName: "Acme", invites: { days: 8 } }, env: fromEnv({ ...BASE_ENV, ...OWNER_ENV }) }).on, false);
+});
+
+test("V24: any oidc part makes the config reader throw a LocksmithConfigError, also under onInvalid off", () => {
+  const parts: [string, Record<string, unknown>, Record<string, string>, Record<string, unknown>][] = [
+    ["the file block", { ...ACME, oidc: {} }, {}, {}],
+    ["a file block that isn't an object", { ...ACME, oidc: true }, {}, {}],
+    ["an env name", ACME, { LOCKSMITH_OIDC_SIGNING_KEY: "x" }, {}],
+    ["any LOCKSMITH_OIDC_ name", ACME, { LOCKSMITH_OIDC_ISSUER: "x" }, {}],
+    ["code", ACME, {}, { oidc: { clients: "[]" } }],
+  ];
+  for (const [what, file, env, code] of parts) {
+    for (const onInvalid of [undefined, "off", "throw"] as const) {
+      assert.throws(
+        () => readConfig({ file, env: fromEnv({ ...BASE_ENV, ...OWNER_ENV, ...env }), code: { ...code, ...(onInvalid === undefined ? {} : { onInvalid }) } as CodeConfig }),
+        (error) => error instanceof LocksmithConfigError && error.problems.some((problem) => problem.rule === "V24") && /the OIDC provider is Kotlin-only in this version/.test(error.message),
+        `${what}, onInvalid ${onInvalid}`,
+      );
+    }
+  }
+  // It lists the other problems with it, V26 included.
+  const thrown = read({ ...ACME, oidc: { basePath: "/sign-in" } }, OWNER_ENV);
+  assert.deepEqual(rules(thrown), ["V24", "V26"]);
+});
+
+test("mail is a Mailer in code, or the SMTP env with its adapter resolving; the adapter is only resolved, and only with the SMTP env", () => {
+  const openPassword = { ...ACME, signUp: ["password"] };
+  assert.equal(smtpAdapterPresent(), true);
+  assert.equal(
+    smtpAdapterPresent(() => {
+      throw new Error("not found");
+    }),
+    false,
+  );
+  // SMTP env set, adapter missing: no mail, so V2 and V6.
+  const missing = { smtpAdapter: () => false };
+  assert.deepEqual(rules(readConfig({ file: openPassword, env: fromEnv({ ...BASE_ENV, ...SMTP_ENV }) }, missing)), ["V2"]);
+  assert.deepEqual(rules(readConfig({ file: ACME, env: fromEnv({ ...BASE_ENV, ...OWNER_ENV, ...SMTP_ENV, LOCKSMITH_ALERT_TO: "a@acme.example" }) }, missing)), ["V6"]);
+  const smtp = started(readConfig({ file: openPassword, env: fromEnv({ ...BASE_ENV, ...SMTP_ENV }) }));
+  assert.deepEqual({ ...smtp.settings.mail.transport, password: undefined }, { kind: "smtp", host: "127.0.0.1", port: 2525, user: "locksmith", password: undefined, from: "sign-in@acme.example", secure: false });
+  let asked = 0;
+  const counting = { smtpAdapter: () => ++asked > 0 };
+  const withMailer = started(readConfig({ file: openPassword, env: fromEnv(BASE_ENV), code: { mail: { transport: mailer } } }, counting));
+  assert.equal(asked, 0);
+  assert.equal(withMailer.settings.mail.transport?.kind, "mailer");
+  assert.deepEqual(rules(read(openPassword, {}, { mail: { transport: {} as never } })), ["V10"]);
+  // Half an SMTP env never starts; each name keeps its own rule.
+  assert.deepEqual(rules(read(ACME, { ...OWNER_ENV, LOCKSMITH_SMTP_USER: "locksmith" })), ["V10"]);
+  assert.deepEqual(rules(read(ACME, { ...OWNER_ENV, ...SMTP_ENV, LOCKSMITH_MAIL_FROM: "sign-in@acme-.example" })), ["V10"]);
+  assert.deepEqual(rules(read(ACME, { ...OWNER_ENV, ...SMTP_ENV, LOCKSMITH_SMTP_PORT: "0" })), ["V14"]);
+});
+
+test("trustProxyHops auto resolves once: 1 when VERCEL is set, else 0, and the fingerprint keeps auto", () => {
+  const vercel = started(read(ACME, { ...OWNER_ENV, VERCEL: "1" }));
+  const plain = started(read(ACME, OWNER_ENV));
+  assert.equal(vercel.settings.network.hops, 1);
+  assert.equal(plain.settings.network.hops, 0);
+  assert.equal(vercel.settings.network.trustProxyHops, "auto");
+  assert.equal(vercel.fingerprint, plain.fingerprint);
+  assert.equal(started(read({ ...ACME, network: { trustProxyHops: 2 } }, { ...OWNER_ENV, VERCEL: "1" })).settings.network.hops, 2);
+});
+
+test("a settings object passed in code meets every rule but V28 and the integer rule's text part", () => {
+  assert.deepEqual(rules(readConfig({ file: { ...ACME, selfInviteMinutes: 60.0 }, env: fromEnv({ ...BASE_ENV, ...OWNER_ENV }) })), []);
+  assert.deepEqual(rules(readConfig({ file: parseSettingsFile('{"siteName":"Acme","selfInviteMinutes":60.0}'), env: fromEnv({ ...BASE_ENV, ...OWNER_ENV }) })), ["V14"]);
+  assert.deepEqual(rules(readConfig({ file: { ...ACME, secret: BASE_ENV.LOCKSMITH_SECRET }, env: fromEnv({ ...BASE_ENV, ...OWNER_ENV }) })), ["V22"]);
+  assert.deepEqual(rules(readConfig({ file: [] as never, env: fromEnv({ ...BASE_ENV, ...OWNER_ENV }) })), ["V12", "V19"]);
+});
+
+test("the TOTP module's options: requiredFor (V25), setup (V16), issuer (V12), and no other key", () => {
+  assert.deepEqual(rules(read(ACME, OWNER_ENV, { twoFactor: totp({ requiredFor: ["owner", "owner"] }) })), ["V25"]);
+  assert.deepEqual(rules(read(ACME, OWNER_ENV, { twoFactor: totp({ setup: "always" as never }) })), ["V16"]);
+  assert.deepEqual(rules(read(ACME, OWNER_ENV, { twoFactor: totp({ issuer: "Acme: TOTP" }) })), ["V12"]);
+  assert.deepEqual(rules(read(ACME, OWNER_ENV, { twoFactor: { totp: { requiredFor: ["owner"], period: 30 } } as never })), ["V19"]);
+  assert.deepEqual(rules(read(ACME, OWNER_ENV, { twoFactor: { webauthn: {} } as never })), ["V19"]);
+  const { settings } = started(read(ACME, OWNER_ENV, { twoFactor: totp({ requiredFor: ["owner", "member"], setup: "at-sign-in", issuer: "Acme Sign-in" }) }));
+  assert.deepEqual(settings.twoFactor, { totp: { requiredFor: ["owner", "member"], setup: "at-sign-in", issuer: "Acme Sign-in" } });
+});
