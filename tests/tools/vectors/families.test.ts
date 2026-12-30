@@ -302,6 +302,19 @@ test("email: zod gives every account-rule result, the new-email rule written aga
   assert.ok(cases.some(({ email, newEmail }: { email: string; newEmail: boolean }) => newEmail && email.length === 254));
 });
 
+test("config cases: V9 exactly where owner.email or alerts.to fails the new-email rule written again", () => {
+  type Case = { id: string; input: { file: { owner?: { email?: string }; alerts?: { to?: string } }; env: Record<string, string> }; ts: { problems: string[] } | null; kotlin: { problems: string[] } | null };
+  const { cases } = JSON.parse(readFileSync(new URL("../../../contract/config/cases.json", import.meta.url), "utf8")) as { cases: Case[] };
+  let refused = 0;
+  for (const { id, input, ts, kotlin } of cases) {
+    const emails = [input.env.LOCKSMITH_OWNER_EMAIL, input.env.LOCKSMITH_ALERT_TO, input.file.owner?.email, input.file.alerts?.to].filter((email) => email !== undefined);
+    const v9 = emails.some((email) => !isNewEmail(email));
+    for (const expect of [ts, kotlin]) if (expect !== null) assert.equal(expect.problems.includes("V9"), v9, id);
+    if (v9) refused += 1;
+  }
+  assert.ok(refused >= 4, String(refused));
+});
+
 test("surrogate refusal: refused exactly when the string holds U+FFFD or doesn't survive UTF-8", () => {
   const { cases } = vector("surrogate-refusal.json");
   for (const { name, utf16, refused } of cases) {

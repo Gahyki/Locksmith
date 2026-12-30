@@ -49,6 +49,8 @@ test("equal effective settings give equal fingerprints, and the cases that say s
   assert.equal(by["same-value-in-two-parts"], by.today);
   assert.equal(by["a-open-password-mailer"], by["a-open-password"]);
   assert.equal(by["owner-email-mixed-case"], by.today);
+  assert.equal(by["owner-email-case-in-two-parts"], by.today);
+  assert.equal(by["oidc-env-empty"], by.today);
   assert.equal(by["oidc-other-clients"], by["oidc-on"]);
   for (const [a, b] of [
     ["today", "today-without-totp"],
@@ -57,6 +59,7 @@ test("equal effective settings give equal fingerprints, and the cases that say s
     ["oidc-on", "oidc-base-path"],
     ["today-without-totp", "hops-and-hosts"],
     ["today", "non-defaults"],
+    ["today-without-totp", "alerts-to-mixed-case"],
   ]) {
     assert.notEqual(by[a], by[b], `${a} and ${b}`);
   }

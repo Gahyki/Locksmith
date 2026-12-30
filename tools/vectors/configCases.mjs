@@ -282,6 +282,18 @@ export const CONFIG_CASES = [
     { effective: TODAY, both: on(TODAY_ROUTES) },
   ),
   configCase(
+    "owner-email-case-in-two-parts",
+    "The owner email in the file in mixed case and in the env in lower case: V23 compares emails lowercased, so no conflict.",
+    { file: { siteName: "Acme", owner: { email: "Owner@Acme.Example" } }, env: OWNER_ENV, twoFactor: { totp: {} } },
+    { effective: TODAY, both: on(TODAY_ROUTES) },
+  ),
+  configCase(
+    "alerts-to-mixed-case",
+    "An alert address in mixed case is recorded lowercased.",
+    { file: { siteName: "Acme" }, env: { ...OWNER_ENV, ...SMTP_ENV, LOCKSMITH_ALERT_TO: "Alerts@Acme.Example" } },
+    { effective: effective(WITH_OWNER, { alerts: { to: "alerts@acme.example" } }), both: on(["R1", "R2", "R3", "R4", "R7", "R9"]) },
+  ),
+  configCase(
     "non-defaults",
     "The today routes with many fields away from their defaults: a consumer pool instead of the database URL (left out of the fingerprint), relaxations (sets sorted), pages, basePath, alerts, a role label, the TOTP issuer and roles, lengths, invites, two limits, and hops from the env.",
     {
@@ -365,6 +377,12 @@ export const CONFIG_CASES = [
     { both: off("V19") },
   ),
   configCase(
+    "v19-mail-transport-in-file",
+    "mail.transport in the settings file: only its env name LOCKSMITH_SMTP_PASSWORD is secret-class, so the key is V19, not V22.",
+    { file: { siteName: "Acme", mail: { transport: { host: "127.0.0.1" } } }, env: OWNER_ENV },
+    { both: off("V19") },
+  ),
+  configCase(
     "v20-google-without-roles",
     "Google sign-in with no Google sign-up, no Google invites and no linking.",
     { file: { siteName: "Acme", signIn: ["password", "google"], signUp: ["password"] }, env: { ...SMTP_ENV, ...GOOGLE_ENV } },
@@ -421,6 +439,12 @@ export const CONFIG_CASES = [
     { both: off("V9") },
   ),
   configCase(
+    "v9-alerts-to-label-hyphen",
+    "An alert address whose domain label ends with a hyphen: the account email rule takes it, the new-email rule doesn't.",
+    { file: { siteName: "Acme" }, env: { ...OWNER_ENV, ...SMTP_ENV, LOCKSMITH_ALERT_TO: "alerts@acme-.example" } },
+    { both: off("V9") },
+  ),
+  configCase(
     "v10-http-base-url",
     "An http baseURL off loopback.",
     { file: { siteName: "Acme" }, env: { ...OWNER_ENV, LOCKSMITH_BASE_URL: "http://acme.example" } },
@@ -436,6 +460,12 @@ export const CONFIG_CASES = [
     "v10-smtp-incomplete",
     "Open password sign-up with only LOCKSMITH_SMTP_HOST: half an SMTP env is refused, not taken as no mail.",
     { file: { siteName: "Acme", signUp: ["password"] }, env: { LOCKSMITH_SMTP_HOST: "127.0.0.1" } },
+    { both: off("V10") },
+  ),
+  configCase(
+    "v10-allowed-host-upper-case",
+    "An allowed host with an upper-case letter.",
+    { file: { siteName: "Acme" }, env: { ...OWNER_ENV, LOCKSMITH_ALLOWED_HOSTS: "Acme.example" } },
     { both: off("V10") },
   ),
   configCase(
@@ -500,6 +530,18 @@ export const CONFIG_CASES = [
     { both: off("V18") },
   ),
   configCase(
+    "v18-relax-key-out-of-home",
+    "relax.consumerDatabase, a code-only key, in the settings file: a problem under relax is V18, not V19.",
+    { file: { siteName: "Acme", relax: { consumerDatabase: true } }, env: OWNER_ENV },
+    { both: off("V18") },
+  ),
+  configCase(
+    "v18-relax-out-of-range",
+    "relax.sessionMaxAgeSeconds below 300: a problem under relax is V18, not V14.",
+    { file: { siteName: "Acme", relax: { sessionMaxAgeSeconds: 100 } }, env: OWNER_ENV },
+    { both: off("V18") },
+  ),
+  configCase(
     "v23-smtp-env-and-mailer",
     "The SMTP env and a Mailer in code: two parts of mail.transport.",
     { file: { siteName: "Acme", signUp: ["password"] }, env: SMTP_ENV, mailer: true },
@@ -549,6 +591,12 @@ export const CONFIG_CASES = [
     "The LOCKSMITH_OIDC_* env names with neither the block nor the option.",
     { file: { siteName: "Acme" }, env: { ...OWNER_ENV, ...OIDC_ENV }, twoFactor: { totp: {} } },
     { kotlin: off("V24"), ts: tsThrows("V24") },
+  ),
+  configCase(
+    "oidc-env-empty",
+    "The LOCKSMITH_OIDC_* env names set to empty text count as unset: no oidc part, so both readers start with today's fingerprint.",
+    { file: { siteName: "Acme" }, env: { ...OWNER_ENV, LOCKSMITH_OIDC_SIGNING_KEY: "", LOCKSMITH_OIDC_CLIENTS: "" }, twoFactor: { totp: {} } },
+    { effective: TODAY, both: on(TODAY_ROUTES) },
   ),
   configCase(
     "oidc-base-path-overlap",

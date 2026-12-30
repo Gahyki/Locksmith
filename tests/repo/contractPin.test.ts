@@ -122,13 +122,16 @@ test("CONTRACT.md's mapping of Better Auth's codes lists exactly errors.json's m
   assert.match(paragraph, new RegExp(`anything else → \`${errors.betterAuthErrors.otherwise}\`\\.$`));
 });
 
-test("CONTRACT.md names every code and fragment code, and no code errors.json lacks", () => {
+test("CONTRACT.md names every code and fragment code, no code errors.json lacks, and exactly its log codes", () => {
   const codes = [...Object.keys(errors.codes), ...errors.logCodes.list];
   for (const code of codes) assert.ok(quoted.has(code), `CONTRACT.md names ${code}`);
-  // Env names and Spring's forwarded-header strategy are the other UPPER_SNAKE words it quotes.
-  const notCodes = /^(LOCKSMITH_|BETTER_AUTH_|NODE_|DATABASE_URL$|WEB_SERVER$)/;
-  const unknown = [...quoted].filter((token) => /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$/.test(token) && !notCodes.test(token) && !codes.includes(token));
+  // Env names, Spring's forwarded-header strategies, file names, an HTTP method and the letters of A-Z are the other upper-case words it quotes.
+  const notCodes = /^(LOCKSMITH_|BETTER_AUTH_|NODE_|(DATABASE_URL|WEB_SERVER|FRAMEWORK|VERCEL|SHA256SUMS|VERSION|TRACE|[A-Z])$)/;
+  const unknown = [...quoted].filter((token) => /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$/.test(token) && !notCodes.test(token) && !codes.includes(token));
   assert.deepEqual(unknown, []);
+  const logList = text.match(/For R13 it is the fragment's error code, or (.+) \(`errors\.json`, `logCodes`\)\./);
+  assert.ok(logList, "the log code list");
+  assert.deepEqual(ticks(logList[1]), errors.logCodes.list);
   const list = text.match(/\*\*Fragment codes\*\* are lowercase, from one list \(`errors.json`, `fragments`\): (.+)\.\n/);
   assert.ok(list, "the fragment list");
   assert.deepEqual([...list[1].matchAll(/`([a-z_]+)`/g)].map(([, code]) => code), errors.fragments.errors);
@@ -255,8 +258,19 @@ test("options.json: unique keys and env names, secrets never in the file, every 
     assert.ok(quoted.has(env), `CONTRACT.md names ${env}`);
   }
   for (const option of list) if (option.secret === true) assert.ok(!option.homes.includes("file"), option.key);
+  const secretClass = section("### Sources and value rules").match(/never holds a secret-class key \(V22\): (.+?), the keys `config\/options\.json` marks `secret: true`\./)?.[1];
+  assert.ok(secretClass, "V22's list");
+  assert.deepEqual(ticks(secretClass), list.filter((option) => option.secret === true).map((option) => option.key));
   for (const id of Object.keys(options.verdicts)) assert.match(text, new RegExp(`^- \\*\\*${id}\\b`, "m"));
   for (const reader of ["ts", "kotlin"]) for (const id of options.readers[reader]) assert.ok(options.verdicts[id], `${reader}: ${id}`);
+});
+
+test("CONTRACT.md and options.json give the SMTP env the same TLS rule: STARTTLS off implicit TLS", () => {
+  const rule = (options.options as (Option & { rule?: string })[]).find((option) => option.key === "mail.transport")?.rule ?? "";
+  const tls = rule.match(/Implicit TLS [^.]*\./)?.[0];
+  assert.ok(tls, "the TLS rule");
+  assert.match(tls, /port 465; otherwise STARTTLS is required, and a server that doesn't offer it fails the send\.$/);
+  assert.ok(section("### Startup validation").replaceAll("`", "").includes(tls), "CONTRACT.md has the same words");
 });
 
 test("cases.json: known verdicts, routes and env names; a fingerprint exactly when a case starts", () => {
@@ -280,6 +294,10 @@ test("cases.json: known verdicts, routes and env names; a fingerprint exactly wh
       for (const id of [...expect.problems, ...(expect.warnings ?? []), ...(expect.oidcOff ?? [])]) assert.ok(options.readers[reader].includes(id), `${item.id} ${reader}: ${id}`);
       for (const id of expect.routes ?? []) assert.ok(routeIds.has(id), `${item.id}: ${id}`);
       assert.equal(expect.throws === true, reader === "ts" && expect.problems.includes("V24"), `${item.id}: only TypeScript's V24 throws`);
+      // An oidc part is the file block, a non-empty LOCKSMITH_OIDC_* env name, or on Kotlin the Oidc() option.
+      const oidcEnv = Object.entries(item.input.env).some(([name, value]) => name.startsWith("LOCKSMITH_OIDC_") && value !== "");
+      const v24 = reader === "ts" ? "oidc" in item.input.file || oidcEnv : ("oidc" in item.input.file) !== item.input.code.oidc || (oidcEnv && !oidcBoth);
+      assert.equal(expect.problems.includes("V24"), v24, `${item.id} ${reader}: V24`);
       // The cases' OIDC secrets are placeholders, so Kotlin reports V27 exactly where the block and the option are both given.
       assert.deepEqual(expect.oidcOff, reader === "kotlin" && oidcBoth ? ["V27"] : undefined, `${item.id} ${reader}: oidcOff`);
     }
@@ -326,6 +344,38 @@ function derived(settings: Effective): Record<string, boolean> {
   return values;
 }
 
+/** The home verdicts {V18, V19, V22} a case's settings file earns by options.json alone: unknown keys and keys outside their homes. */
+function homeVerdicts(file: Record<string, unknown>) {
+  const byKey = new Map((options.options as Option[]).map((option) => [option.key, option]));
+  const verdicts = new Set<string>();
+  const outOfHome = (option: Option | undefined, relax: boolean) => {
+    if (option?.homes.includes("file")) return;
+    verdicts.add(relax ? "V18" : option?.secret === true ? "V22" : "V19");
+  };
+  for (const [key, value] of Object.entries(file)) {
+    const nested = [...byKey.keys()].some((name) => name.startsWith(`${key}.`));
+    if (byKey.has(key) || !nested) outOfHome(byKey.get(key), false);
+    // Budget keys are written as limits.<budget>, so they aren't looked up by name.
+    if (!nested || key === "limits" || typeof value !== "object" || value === null || Array.isArray(value)) continue;
+    for (const sub of Object.keys(value)) outOfHome(byKey.get(`${key}.${sub}`), key === "relax");
+  }
+  return verdicts;
+}
+
+test("each case's settings file earns exactly the home verdicts options.json gives it: V22 only for secret: true, V18 and never V19 under relax", () => {
+  let checked = 0;
+  for (const item of cases) {
+    const earned = homeVerdicts(item.input.file);
+    for (const [reader, expect] of [["ts", item.ts], ["kotlin", item.kotlin]] as const) {
+      if (expect === null) continue;
+      for (const id of earned) assert.ok(expect.problems.includes(id), `${item.id} ${reader}: ${id}`);
+      for (const id of ["V19", "V22"]) assert.equal(expect.problems.includes(id), earned.has(id), `${item.id} ${reader}: ${id}`);
+      if (earned.size > 0) checked += 1;
+    }
+  }
+  assert.ok(checked >= 10, String(checked));
+});
+
 test("each starting case's routes are the routes whose routes.json predicate holds for its effective settings", () => {
   let checked = 0;
   for (const item of cases) {
@@ -354,5 +404,7 @@ test("every case's effective settings have exactly the keys of CONTRACT.md's fin
       Object.entries(budgets).map(([name, { perMinute, perHour, perClientPerHour }]) => [name, { perClientPerHour, perHour, perMinute, ...given[name] }]),
     );
     assert.deepEqual(item.effective.limits, limits, item.id);
+    const emails = [(item.effective.owner as { email?: string } | null)?.email, (item.effective.alerts as { to: string | null }).to];
+    for (const email of emails) if (typeof email === "string") assert.equal(email, email.toLowerCase(), `${item.id}: emails are recorded lowercased`);
   }
 });

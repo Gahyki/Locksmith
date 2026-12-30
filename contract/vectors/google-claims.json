@@ -1,5 +1,5 @@
 {
-  "description": "The Google claim checks, on the decoded ID-token payload; the first that fails names the fragment code. First, an email that isn't a non-empty string is unsupported_email. Then, in this order, 1: email_verified is the JSON boolean true, else email_not_verified. 2: email is a string of printable ASCII (^[\\x21-\\x7e]+$) that passes the account email rule (zod 4.6.7's z.email()), else unsupported_email. 3: with google.hostedDomain set, hd is a string equal to it, else wrong_domain. 4: sub is a string of 1-255 printable ASCII characters other than space (^[\\x21-\\x7e]{1,255}$), else oauth_failed. 5: when a user is created without an invite (flow create-user, invite false) and relax.googleSignUpAnyVerifiedEmail is off, Google is authoritative for the email: its domain, ASCII-lowercased, is gmail.com or googlemail.com, or the token carries hd as a non-empty string; else signup_disabled. The signature is never checked. An ID token that doesn't decode to a JSON object is server_error; only the payload segment is read, never the header or the signature.",
+  "description": "The Google claim checks, on the decoded ID-token payload; the first that fails names the fragment code. First, an email that isn't a non-empty string is unsupported_email. Then, in this order, 1: email_verified is the JSON boolean true, else email_not_verified. 2: email is a string of printable ASCII (^[\\x21-\\x7e]+$) that passes the account email rule (zod 4.6.7's z.email()), else unsupported_email. 3: with google.hostedDomain set, hd is a string equal to it, else wrong_domain. 4: sub is a string of 1-255 printable ASCII characters other than space (^[\\x21-\\x7e]{1,255}$), else oauth_failed. 5: when a user is created without an invite (flow create-user, invite false) and relax.googleSignUpAnyVerifiedEmail is off, Google is authoritative for the email: its domain, ASCII-lowercased, is gmail.com or googlemail.com, or the token carries hd as a non-empty string; else signup_disabled. Each pattern matches the whole string, so a line break at the end fails it. The signature is never checked. An ID token that doesn't decode to a JSON object is server_error; only the payload segment is read, never the header or the signature.",
   "claims": [
     {
       "name": "a Gmail sign-in",
@@ -155,6 +155,21 @@
       "claims": {
         "sub": "109876543210987654321",
         "email": "ana@localhost",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "unsupported_email"
+    },
+    {
+      "name": "a line break after the email",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@gmail.com\n",
         "email_verified": true
       },
       "context": {
@@ -478,6 +493,21 @@
       "name": "sub with a space",
       "claims": {
         "sub": "1098 7654",
+        "email": "ana@gmail.com",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "oauth_failed"
+    },
+    {
+      "name": "a line break after sub",
+      "claims": {
+        "sub": "109876543210987654321\n",
         "email": "ana@gmail.com",
         "email_verified": true
       },

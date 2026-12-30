@@ -55,10 +55,10 @@ A config is merged from three parts:
 - **code**: secrets from anywhere, the `Mailer`, listeners, a consumer pool, and the modules (the TOTP module; Kotlin's `Oidc()` option).
 
 Rules:
-- A key given in two parts with different values is V23. Nothing wins silently. Equal values are no conflict.
-- The settings file never holds a secret-class key (V22): `secret`, `database.url`, `database.migrationUrl`, `google.clientSecret`, `oidc.signingKey` and `oidc.clients`, the keys `config/options.json` marks `secret`. Any other key the file holds without the file among its homes is V19, as an unknown key is.
+- A key given in two parts with different values is V23. Nothing wins silently. Equal values are no conflict, and emails are compared lowercased (Emails).
+- The settings file never holds a secret-class key (V22): `secret`, `database.url`, `database.migrationUrl`, `google.clientSecret`, `oidc.signingKey` and `oidc.clients`, the keys `config/options.json` marks `secret: true`. `mail.transport` isn't one: only its env name `LOCKSMITH_SMTP_PASSWORD` is secret-class. Any other key the file holds without the file among its homes is V19, as an unknown key is, and V18 under `relax`.
 - Kotlin reads no `locksmith.*` Spring properties. With any present, Locksmith is off with "move locksmith.* settings into locksmith.json". Only `EnumerablePropertySource` names that literally start with `locksmith.` count, and the `systemEnvironment` source is skipped.
-- Value rules: an integer's text matches `^(0|[1-9][0-9]{0,8})$`, in env text and as the number's own text in the file, so `10.0`, `1e1`, `-1` and ten digits are refused (V14); booleans exactly `true` or `false`; lists with no duplicates; nothing trimmed; U+FFFD and unpaired UTF-16 surrogates refused in every string (`vectors/surrogate-refusal.json`); unknown keys refused at any level (V19).
+- Value rules: an integer's text matches `^(0|[1-9][0-9]{0,8})$`, in env text and as the number's own text in the file, so `10.0`, `1e1`, `-1` and ten digits are refused (V14); booleans exactly `true` or `false`; lists with no duplicates; nothing trimmed; U+FFFD and unpaired UTF-16 surrogates refused in every string (`vectors/surrogate-refusal.json`); unknown keys refused at any level (V19, and V18 under `relax`).
 
 Every key, its homes, env name, rule and default is in `config/options.json`. The env names are `LOCKSMITH_BASE_URL`, `LOCKSMITH_SECRET`, `LOCKSMITH_DATABASE_URL`, `LOCKSMITH_DATABASE_URL_UNPOOLED`, `LOCKSMITH_OWNER_EMAIL`, `LOCKSMITH_GOOGLE_CLIENT_ID`, `LOCKSMITH_GOOGLE_CLIENT_SECRET`, `LOCKSMITH_SMTP_HOST`, `LOCKSMITH_SMTP_PORT`, `LOCKSMITH_SMTP_USER`, `LOCKSMITH_SMTP_PASSWORD`, `LOCKSMITH_SMTP_SECURE`, `LOCKSMITH_MAIL_FROM`, `LOCKSMITH_ALERT_TO`, `LOCKSMITH_TRUST_PROXY_HOPS`, `LOCKSMITH_ALLOWED_HOSTS`, and on Kotlin with OIDC `LOCKSMITH_OIDC_SIGNING_KEY` and `LOCKSMITH_OIDC_CLIENTS`. There is no `DATABASE_URL` fallback.
 
@@ -67,9 +67,9 @@ The CLI reads the file named by `LOCKSMITH_CONFIG` (else `./locksmith.json`; Kot
 ### Emails
 
 - **The account email rule** is zod 4.6.7's `z.email()` pattern, `^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$`. R4 and Google claim 2 use it.
-- **The new-email rule** is the account email rule plus: at most 254 characters; a local part of at most 64; every domain label before the last matches `[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?`; the last label is 2-63 letters. `owner.email` (V9), `alerts.to`, `LOCKSMITH_MAIL_FROM`, R11 and `invite create` use it.
-- Both rules accept only printable ASCII, so an email that isn't plain ASCII fails both.
-- Emails are stored and compared ASCII-lowercased (`A`-`Z` to `a`-`z`, nothing else): `user.email`, invite emails, `owner.email` (its effective value, so the fingerprint records it lowercased), the R11 slot key, and every comparison between them. Nothing is trimmed, so an email with a space fails both rules.
+- **The new-email rule** is the account email rule plus: at most 254 characters; a local part of at most 64; every domain label before the last matches `[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?`; the last label is 2-63 letters. `owner.email` and `alerts.to` (V9), `LOCKSMITH_MAIL_FROM` (V10), R11 and `invite create` use it.
+- Both rules accept only printable ASCII, so an email that isn't plain ASCII fails both. Each pattern matches the whole value, so a line break at the end fails both too.
+- Emails are stored and compared ASCII-lowercased (`A`-`Z` to `a`-`z`, nothing else): `user.email`, invite emails, `owner.email` and `alerts.to` (their effective values, so the fingerprint records them lowercased), the R11 slot key, and every comparison between them, V23's included. Nothing is trimmed, so an email with a space fails both rules.
 - Vectors: `vectors/email.json`.
 
 ### The TOTP module
@@ -130,8 +130,8 @@ Any failure turns the instance off: every request Locksmith owns (Wire conventio
 - **V6** `alerts.to` requires mail.
 - **V7** `signUp` empty and no owner: "no way to make an account".
 - **V8** Roles: at least one, unique names, the name pattern. `signUpRole` is listed and isn't `ownerRole`; `owner.role` is listed; `signUp ∋ invite` needs at least one invitable role.
-- **V9** `owner.email` passes the new-email rule (Emails).
-- **V10** The `baseURL`, `secret`, `database.url` and SMTP env rules (`config/options.json`; What counts as mail).
+- **V9** `owner.email` and `alerts.to` pass the new-email rule (Emails).
+- **V10** The `baseURL`, `secret`, `database.url`, `network.allowedHosts` and SMTP env rules (`config/options.json`; What counts as mail).
 - **V11** The environment defines `BETTER_AUTH_SECRETS` or `BETTER_AUTH_TRUSTED_ORIGINS`. Better Auth reads both itself: the first switches the cookie key and turns encryption into `$ba$` envelopes, the second widens trusted origins.
 - **V12** The character rules of `siteName`, the TOTP issuer, `cookiePrefix` (an empty slug included) and role labels.
 - **V13** The `basePath` and `pages` rules: sign-in never redirects to itself.
@@ -139,20 +139,20 @@ Any failure turns the instance off: every request Locksmith owns (Wire conventio
 - **V15** `google.hostedDomain` is a lowercase domain: what follows the `@` of an address the new-email rule accepts, with no upper-case letter.
 - **V16** The TOTP module with `setup: "at-sign-in"` while `totpUsed` is false.
 - **V17** Retired.
-- **V18** An unknown `relax` key, or one failing its own rule.
-- **V19** An unknown config key at any level, or a key in the settings file whose homes don't include the file and that isn't secret-class.
+- **V18** A key under `relax` that is unknown, sits in a home it doesn't have (`relax.consumerDatabase` in the settings file), or fails its own rule. Every problem with a key under `relax` is V18, never V14 or V19.
+- **V19** Outside `relax`: an unknown config key at any level, or a key in the settings file whose homes don't include the file and that isn't secret-class.
 - **V20** `signIn ∋ google` while `googleRoles` is empty and `!linkOn`.
 - **V21 (warning)** `google.hostedDomain` with `signUp ∋ password`.
 - **V22** A secret-class key in the settings file.
-- **V23** A key given in two parts with different values. The SMTP env names and a `Mailer` in code are two parts of `mail.transport`. `mail.notifyAccount` is another key, so a file `mail` block next to a `Mailer` is no conflict.
-- **V24** TypeScript: any `oidc` part (the file block, or a `LOCKSMITH_OIDC_*` env name) makes `createLocksmith` throw `LocksmithConfigError` with "the OIDC provider is Kotlin-only in this version", whatever `onInvalid` says. Kotlin: off when the file has an `oidc` block and the code passes no `Oidc()` option, the other way round, or a `LOCKSMITH_OIDC_*` env name is set without both.
+- **V23** A key given in two parts with different values. Emails are compared lowercased. The SMTP env names and a `Mailer` in code are two parts of `mail.transport`. `mail.notifyAccount` is another key, so a file `mail` block next to a `Mailer` is no conflict.
+- **V24** TypeScript: any `oidc` part (the file block, or a non-empty `LOCKSMITH_OIDC_*` env name) makes `createLocksmith` throw `LocksmithConfigError` with "the OIDC provider is Kotlin-only in this version", whatever `onInvalid` says. Kotlin: off when the file has an `oidc` block and the code passes no `Oidc()` option, the other way round, or a non-empty `LOCKSMITH_OIDC_*` env name without both. An empty one counts as unset.
 - **V25** `requiredFor` empty, or naming a role that isn't listed.
 - **V26** `oidc.basePath` fails the `basePath` pattern (`^(/[a-z0-9-]+)+$`, at most 64 characters), overlaps `basePath` (equal, or one under the other), or equals or sits under `pages.signIn` or `pages.afterSignIn`. Both readers check it; on TypeScript it comes with V24's throw.
 - **V27** (Kotlin) With the `oidc` block and `Oidc()` both given, a missing, blank or unparsable `LOCKSMITH_OIDC_SIGNING_KEY` or `LOCKSMITH_OIDC_CLIENTS` turns only OIDC off: every path under `oidc.basePath` answers 503 `NOT_CONFIGURED`, one log line says `Locksmith OIDC is off: <setting>: <reason>`, and `check` reports it. The shared routes stay on. With `onInvalid: throw` it throws.
 - On Kotlin, when `basePath` fails V13, the off surface is `/api/auth`.
 
 **What counts as mail** (V2, V6). Mail is given when the code passes a `Mailer`, or when the SMTP env is set and the branch's SMTP adapter is present:
-- **The SMTP env** is set when any of `LOCKSMITH_SMTP_HOST`, `LOCKSMITH_SMTP_PORT`, `LOCKSMITH_SMTP_USER`, `LOCKSMITH_SMTP_PASSWORD`, `LOCKSMITH_SMTP_SECURE` and `LOCKSMITH_MAIL_FROM` is non-empty. Then all but `LOCKSMITH_SMTP_SECURE` must be non-empty, `LOCKSMITH_MAIL_FROM` must pass the new-email rule and `LOCKSMITH_SMTP_SECURE` be `true` or `false` when set (V10), and the port must be 1-65535 (V14). TLS is on with `LOCKSMITH_SMTP_SECURE=true` or on port 465. A site with half an SMTP env never starts.
+- **The SMTP env** is set when any of `LOCKSMITH_SMTP_HOST`, `LOCKSMITH_SMTP_PORT`, `LOCKSMITH_SMTP_USER`, `LOCKSMITH_SMTP_PASSWORD`, `LOCKSMITH_SMTP_SECURE` and `LOCKSMITH_MAIL_FROM` is non-empty. Then all but `LOCKSMITH_SMTP_SECURE` must be non-empty, `LOCKSMITH_MAIL_FROM` must pass the new-email rule and `LOCKSMITH_SMTP_SECURE` be `true` or `false` when set (V10), and the port must be 1-65535 (V14). Implicit TLS with `LOCKSMITH_SMTP_SECURE=true` or on port 465; otherwise STARTTLS is required, and a server that doesn't offer it fails the send. A site with half an SMTP env never starts.
 - **TypeScript:** `emailjs`, an optional peer, resolves at startup. Startup only resolves it and never connects; the adapter loads at the first send.
 - **Kotlin:** the `SmtpMailer` class is on the classpath. A `Mailer` bean the consumer defines is a `Mailer` in code. The starter's own beans never are: the one it builds from the SMTP env is the env part, and the one it makes without the env is no mail.
 
@@ -478,14 +478,14 @@ Always a 302. In order:
 
 No signature check on Google's ID token, on either branch: a token fetched straight from Google's token endpoint over TLS, with the client secret, is trusted. There is no JWKS fetch.
 
-The checks, on the decoded payload, on every Google path (an already-linked sign-in included); the first that fails names the fragment code (`vectors/google-claims.json`). First, an `email` that isn't a non-empty string → `unsupported_email`, before any rule below: on TypeScript Better Auth refuses such a token itself (`email_not_found`). Then, in this order:
+The checks, on the decoded payload, on every Google path (an already-linked sign-in included); the first that fails names the fragment code (`vectors/google-claims.json`). First, an `email` that isn't a non-empty string → `unsupported_email`, before any rule below. On TypeScript Locksmith checks this before Better Auth uses the user info; `email_not_found` → `unsupported_email` is only a fallback. Then, in this order:
 1. `email_verified === true`, a JSON boolean → else `email_not_verified`. The string `"true"` is refused.
 2. The email is plain printable ASCII (`^[\x21-\x7e]+$`) and passes the account email rule → else `unsupported_email`. A Kelvin sign would otherwise lowercase to `k`.
 3. With `google.hostedDomain` set, `hd` is a string equal to it → else `wrong_domain`. Locksmith checks `hd` itself and doesn't send one.
 4. `sub` is 1-255 printable ASCII characters other than space (`^[\x21-\x7e]{1,255}$`) → else `oauth_failed`.
 5. When a user is created without an invite, Google is authoritative for the email (its domain, lowercased, is `gmail.com` or `googlemail.com`, or the token carries `hd` as a non-empty string) unless `relax.googleSignUpAnyVerifiedEmail` → else `signup_disabled`.
 
-An ID token that doesn't decode to a JSON object → `server_error`. Only the payload segment is read: the header and the signature never are. A payload with a duplicate key is not shared behaviour.
+Each pattern matches the whole string, so a line break at the end fails it. An ID token that doesn't decode to a JSON object → `server_error`. Only the payload segment is read: the header and the signature never are. A payload with a duplicate key is not shared behaviour.
 
 ### Google decisions
 

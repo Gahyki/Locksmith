@@ -1,5 +1,5 @@
 {
-  "description": "The account email rule is zod 4.6.7's z.email() pattern, ^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$. The new-email rule is the account email rule plus: at most 254 characters, a local part of at most 64, every domain label before the last matching [A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?, and a last label of 2-63 letters. Both accept only printable ASCII. Emails are stored and compared ASCII-lowercased; nothing is trimmed.",
+  "description": "The account email rule is zod 4.6.7's z.email() pattern, ^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$. The new-email rule is the account email rule plus: at most 254 characters, a local part of at most 64, every domain label before the last matching [A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?, and a last label of 2-63 letters. Both accept only printable ASCII. Each pattern matches the whole value, so a line break at the end fails it. Emails are stored and compared ASCII-lowercased; nothing is trimmed.",
   "cases": [
     {
       "email": "ana@acme.example",
@@ -162,6 +162,18 @@
       "account": false,
       "newEmail": false,
       "why": "a trailing dot"
+    },
+    {
+      "email": "ana@acme.example\n",
+      "account": false,
+      "newEmail": false,
+      "why": "a line break at the end: each pattern matches the whole value"
+    },
+    {
+      "email": "ana@acme.example\r\n",
+      "account": false,
+      "newEmail": false,
+      "why": "CR LF at the end"
     },
     {
       "email": "ana@@acme.example",
