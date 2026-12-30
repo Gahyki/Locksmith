@@ -31,6 +31,7 @@ object NodeText {
      * String.prototype.normalize("NFKC") as Node 26 (Unicode 17) does it for each code point alone, which a test pins.
      * Java 25 knows Unicode 16. It leaves U+A7F1 alone where Unicode 17 makes it S, which is patched here. It also reads
      * 34 marks new in Unicode 17 as starters, so next to another mark they can stay where Node moves them. Not patched.
+     * On Java 26 and 27 the JDK's own NFKC already gives Node's digest, so the patch changes nothing there.
      */
     fun nfkc(text: String): String = Normalizer.normalize(text.replace('\ua7f1', 'S'), Normalizer.Form.NFKC)
 }

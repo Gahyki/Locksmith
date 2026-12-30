@@ -5,7 +5,6 @@ import com.gahyki.locksmith.validation.ConstantTime
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
-import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.Locale
@@ -44,6 +43,13 @@ class CryptoTest {
             .hasMessage("The value uses Better Auth's versioned-secret envelope.")
         assertThatThrownBy { box.decrypt(totpCipher.uppercase()) }.isInstanceOf(Unreadable::class.java)
         assertThatThrownBy { box.decrypt("00") }.isInstanceOf(Unreadable::class.java)
+    }
+
+    @Test
+    fun `HOTP codes are RFC 4226's`() {
+        val key = Totp.key("12345678901234567890")
+        val codes = listOf("755224", "287082", "359152", "969429", "338314", "254676", "287922", "162583", "399871", "520489")
+        for ((step, code) in codes.withIndex()) assertThat(Totp.code(key, step.toLong())).`as`("step %d", step).isEqualTo(code)
     }
 
     @Test
@@ -264,22 +270,5 @@ class CryptoTest {
         for (i in first.indices) assertThat(other[i]).`as`("item %d", i).isNotEqualTo(first[i])
         assertThat(PasswordHash().verify("correct horse battery staple", first[0] as String)).isTrue()
         assertThat(SecretBox(secret).decrypt(first[1] as String)).isEqualTo("hello")
-    }
-
-    @Test
-    fun `NFKC matches Node 26's on each code point alone`() {
-        val expected = javaClass.getResourceAsStream("/nfkc-node.txt")!!.use { it.readBytes().toString(Charsets.UTF_8) }
-            .lines().first { it.startsWith("sha256 ") }.removePrefix("sha256 ")
-        val digest = MessageDigest.getInstance("SHA-256")
-        val head = java.nio.ByteBuffer.allocate(8)
-        for (codePoint in 0..0x10FFFF) {
-            if (codePoint in 0xD800..0xDFFF) continue
-            val bytes = NodeText.nfkc(String(Character.toChars(codePoint))).toByteArray(Charsets.UTF_8)
-            head.clear()
-            head.putInt(codePoint).putInt(bytes.size)
-            digest.update(head.array())
-            digest.update(bytes)
-        }
-        assertThat(Hex.encode(digest.digest())).isEqualTo(expected)
     }
 }

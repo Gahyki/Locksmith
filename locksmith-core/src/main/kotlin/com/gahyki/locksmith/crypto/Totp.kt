@@ -1,24 +1,23 @@
 package com.gahyki.locksmith.crypto
 
-import com.eatthepath.otp.HmacOneTimePasswordGenerator
 import com.gahyki.locksmith.text.JsUri
 import com.gahyki.locksmith.validation.ConstantTime
 import org.bouncycastle.util.encoders.Base32
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
 import java.util.Locale
+import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 /**
  * Better Auth's TOTP: HMAC-SHA1 keyed with the secret's UTF-8 bytes (not a base32 decode), six
- * digits, 30 s steps, and a window of one step either side. java-otp's string methods depend on
- * the default locale, so only its int method is used.
+ * digits, 30 s steps, and a window of one step either side.
  */
 object Totp {
     const val PERIOD_MS = 30_000L
     const val DIGITS = 6
     private const val BASE32_PREFIX = "base32:"
-
-    private val generator = HmacOneTimePasswordGenerator(DIGITS)
+    private const val MODULUS = 1_000_000
 
     /** The HMAC key for a stored (decrypted) secret. One that gives no bytes is unreadable, since HMAC needs a key. */
     fun key(secret: String): ByteArray {
@@ -30,10 +29,13 @@ object Totp {
 
     fun step(nowMs: Long): Long = Math.floorDiv(nowMs, PERIOD_MS)
 
-    /** The code for one step, as six ASCII digits. */
+    /** RFC 4226's HOTP for one step: HMAC-SHA1 over the step as 8 big-endian bytes, cut to six ASCII digits. */
     fun code(key: ByteArray, step: Long): String {
-        val value = generator.generateOneTimePassword(SecretKeySpec(key, "HmacSHA1"), step)
-        return String.format(Locale.ROOT, "%06d", value)
+        val mac = Mac.getInstance("HmacSHA1").apply { init(SecretKeySpec(key, "HmacSHA1")) }
+        val hash = mac.doFinal(ByteBuffer.allocate(Long.SIZE_BYTES).putLong(step).array())
+        val offset = hash.last().toInt() and 0x0f
+        val value = ByteBuffer.wrap(hash, offset, Int.SIZE_BYTES).int and 0x7fffffff
+        return (value % MODULUS).toString().padStart(DIGITS, '0')
     }
 
     /**

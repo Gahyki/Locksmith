@@ -1,0 +1,81 @@
+{
+  "description": "One verification row per pending step. identifier = \"pending:\" + 20 letters and digits, stored as base64url-nopad(SHA-256(UTF-8 identifier)); the pending cookie's signed value is the unhashed identifier. value is strict JSON with exactly the keys kind, userId, firstFactor, tries, and, for kind setup only, setup {secret, backupCodes}, each encrypted as in encryption.json; writers write the keys in this order. The row lives 600 s.",
+  "secret": "contract-vector-secret-0123456789-abcdef",
+  "identifierPattern": "^pending:[A-Za-z0-9]{20}$",
+  "rows": [
+    {
+      "identifier": "pending:Pq7Rs8Tu9Vw0Xy1Za2Bc",
+      "storedIdentifier": "_XNLsN7rmDAy-UnlV--ttPMVtqN_qI5izXyW7bVDVYo",
+      "value": "{\"kind\":\"code\",\"userId\":\"U5er1d0123456789abcdefABCDEFGHIJ\",\"firstFactor\":\"password\",\"tries\":0}"
+    },
+    {
+      "identifier": "pending:Zz9Yy8Xx7Ww6Vv5Uu4Tt",
+      "storedIdentifier": "C2AF6UBWkIHaE9FTeiOPHAclVxRLXNaGfUh7SNLA1ME",
+      "value": "{\"kind\":\"code\",\"userId\":\"U5er1d0123456789abcdefABCDEFGHIJ\",\"firstFactor\":\"google\",\"tries\":3}"
+    },
+    {
+      "identifier": "pending:Aa1Bb2Cc3Dd4Ee5Ff6Gg",
+      "storedIdentifier": "pHPtBbHpVZYrnMun4FLw2uoqqiKn4MPScfuEw3rqvMM",
+      "value": "{\"kind\":\"setup\",\"userId\":\"U5er1d0123456789abcdefABCDEFGHIJ\",\"firstFactor\":\"google\",\"tries\":0,\"setup\":{\"secret\":\"5d5a1c9bc4363f596eec0714694fb6b592b3fb7fa6e4d26bcaa33cfede231ce1830e334dc18e075acef4d17f7df1f5425f1f180e2c9ea8233a534fc5a2d8a8633cb0238d2ce88f75\",\"backupCodes\":\"e16ff6c2b772db07a3ff899e545ffd0cede6c47e959e2ce2dcedecdefaf038d0bca0f066741be25bc900ea852af5323f1bb1a34bb651f86a8d4d575b86e5ae50ef618512d05d3306e5caaf36d4df026fb210e18540dfbcd5aaa19b42012f60f556e96f96fe46940547f448566bc6f21ce1f9230bf880808326050c41b0c5c952e13560fb32d3b1ff5d4fdb00724c5f9a1edefe0f1e655982112a02b0407d6f13a84b37d5dff9363884af2c26ab2af4f92d91ce44e8\"}}"
+    }
+  ],
+  "plain": {
+    "secret": "Tq7mR2xV9pLk4sWz8nB1cY6dF3gH5jK0",
+    "backupCodes": [
+      "a1b2c-d3e4f",
+      "G5h6J-k7L8m",
+      "n9P0q-R1s2T",
+      "u3V4w-X5y6Z",
+      "7a8B9-c0D1e",
+      "F2g3H-4i5J6",
+      "k7L8m-9N0o1",
+      "P2q3R-s4T5u",
+      "6V7w8-X9y0Z",
+      "aB1cD-2eF3g"
+    ]
+  },
+  "refusedIdentifiers": [
+    "invite:Pq7Rs8Tu9Vw0Xy1Za2Bc",
+    "pending:Pq7Rs8Tu9Vw0Xy1Za2B",
+    "pending:Pq7Rs8Tu9Vw0Xy1Za2Bcd",
+    "pending:Pq7Rs8Tu9Vw0Xy1Za2-c"
+  ],
+  "refusedValues": [
+    {
+      "value": "{\"kind\":\"invite\",\"userId\":\"U5er1d0123456789abcdefABCDEFGHIJ\",\"firstFactor\":\"password\",\"tries\":0}",
+      "reason": "an unknown kind"
+    },
+    {
+      "value": "{\"kind\":\"code\",\"userId\":\"U5er1d0123456789abcdefABCDEFGHIJ\",\"firstFactor\":\"password\",\"tries\":6}",
+      "reason": "tries above 5"
+    },
+    {
+      "value": "{\"kind\":\"code\",\"userId\":\"U5er1d0123456789abcdefABCDEFGHIJ\",\"firstFactor\":\"password\",\"tries\":\"0\"}",
+      "reason": "tries as a string"
+    },
+    {
+      "value": "{\"kind\":\"code\",\"userId\":\"U5er1d0123456789abcdefABCDEFGHIJ\",\"firstFactor\":\"passkey\",\"tries\":0}",
+      "reason": "an unknown first factor"
+    },
+    {
+      "value": "{\"kind\":\"code\",\"firstFactor\":\"password\",\"tries\":0}",
+      "reason": "no userId"
+    },
+    {
+      "value": "{\"kind\":\"code\",\"userId\":\"U5er1d0123456789abcdefABCDEFGHIJ\",\"firstFactor\":\"password\",\"tries\":0,\"setup\":{\"secret\":\"5d5a1c9bc4363f596eec0714694fb6b592b3fb7fa6e4d26bcaa33cfede231ce1830e334dc18e075acef4d17f7df1f5425f1f180e2c9ea8233a534fc5a2d8a8633cb0238d2ce88f75\",\"backupCodes\":\"e16ff6c2b772db07a3ff899e545ffd0cede6c47e959e2ce2dcedecdefaf038d0bca0f066741be25bc900ea852af5323f1bb1a34bb651f86a8d4d575b86e5ae50ef618512d05d3306e5caaf36d4df026fb210e18540dfbcd5aaa19b42012f60f556e96f96fe46940547f448566bc6f21ce1f9230bf880808326050c41b0c5c952e13560fb32d3b1ff5d4fdb00724c5f9a1edefe0f1e655982112a02b0407d6f13a84b37d5dff9363884af2c26ab2af4f92d91ce44e8\"}}",
+      "reason": "setup on a code row"
+    },
+    {
+      "value": "{\"kind\":\"setup\",\"userId\":\"U5er1d0123456789abcdefABCDEFGHIJ\",\"firstFactor\":\"google\",\"tries\":0}",
+      "reason": "a setup row without setup"
+    },
+    {
+      "value": "{\"kind\":\"code\",\"userId\":\"U5er1d0123456789abcdefABCDEFGHIJ\",\"firstFactor\":\"password\",\"tries\":0,\"extra\":true}",
+      "reason": "an unknown key"
+    },
+    {
+      "value": "{\"kind\":\"code\",\"kind\":\"setup\",\"userId\":\"U5er1d0123456789abcdefABCDEFGHIJ\",\"firstFactor\":\"password\",\"tries\":0}",
+      "reason": "a duplicate key"
+    }
+  ]
+}

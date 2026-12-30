@@ -7,13 +7,14 @@ plugins {
 
 val repoRules = tasks.register("repoRules") {
     group = LifecycleBasePlugin.VERIFICATION_GROUP
-    description = "Checks that dependency verification stays on and that the workflows stay safe for pull requests from forks."
+    description = "Checks that dependency verification stays on, that the workflows stay safe for pull requests from forks, and that contract-pin runs."
     val root = layout.projectDirectory.asFile
     val buildScripts = fileTree(root) {
         include("**/*.gradle.kts", "**/*.gradle")
         exclude("**/build/**", ".gradle/**")
     }
     val mode = gradle.startParameter.dependencyVerificationMode
+    val javaRange = "locksmith-core/src/main/kotlin/com/gahyki/locksmith/crypto/JavaRange.kt"
     doLast {
         val problems = mutableListOf<String>()
         fun rule(ok: Boolean, problem: String) {
@@ -123,12 +124,52 @@ val repoRules = tasks.register("repoRules") {
                 checkJob.split(steps).drop(1).any { gradle.matches(it) },
                 "ci-kotlin.yml: no step in the check job runs only `./gradlew check` (or build) with no flag but --no-daemon, --stacktrace, --info, --continue or --warning-mode=",
             )
+
+            val pinJob = Regex("^jobs:\n(?: .*\n)*?  contract-pin:\n((?: {4}.*\n)*)", RegexOption.MULTILINE).find(ci)?.groupValues?.get(1).orEmpty()
+            rule(pinJob.isNotEmpty(), "ci-kotlin.yml has no contract-pin job")
+            rule(!Regex("^ {4}(?:if|continue-on-error):", RegexOption.MULTILINE).containsMatchIn(pinJob), "ci-kotlin.yml: the contract-pin job has if: or continue-on-error")
+            rule(pinJob.split(steps).drop(1).any { it == "run: tools/contract-pin.sh\n" }, "ci-kotlin.yml: no step in the contract-pin job runs only tools/contract-pin.sh")
+            val range = root.resolve(javaRange).takeIf { it.isFile }?.readText()?.let { source ->
+                val bound = { name: String -> Regex("const val $name = (\\d+)\n").find(source)?.groupValues?.get(1)?.toInt() }
+                bound("OLDEST")?.let { oldest -> bound("NEWEST")?.let { newest -> (oldest..newest).toList() } }
+            }
+            rule(range != null, "$javaRange has no OLDEST and NEWEST to read")
+            val installed = Regex("^ {10}java-version: \\|\n((?: {12}\\d+\n)+)", RegexOption.MULTILINE).find(pinJob)?.groupValues?.get(1)
+                ?.lines()?.filter { it.isNotBlank() }?.map { it.trim().toInt() }
+            val tested = Regex("^ {10}for java in ([\\d ]+); do\n", RegexOption.MULTILINE).find(pinJob)?.groupValues?.get(1)?.split(" ")?.map { it.toInt() }
+            rule(
+                range != null && installed?.sorted() == range && tested == range,
+                "ci-kotlin.yml: the contract-pin job doesn't install and test exactly the Java majors JavaRange allows, $range, in a `for java in` loop",
+            )
         }
 
         if (problems.isNotEmpty()) throw GradleException(problems.joinToString("\n", "Broken repo rules (see AGENTS.md):\n") { "- $it" })
     }
 }
 
+val verifyContract = tasks.register("verifyContract") {
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    description = "Checks contract/migrations/SHA256SUMS against the migrations, and that contract/UPSTREAM names one commit."
+    val contract = layout.projectDirectory.dir("contract").asFile
+    doLast {
+        val problems = mutableListOf<String>()
+        val migrations = contract.resolve("migrations")
+        val names = migrations.list { _, name -> name.endsWith(".sql") }.orEmpty().sorted()
+        val sums = names.joinToString("") { name ->
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(migrations.resolve(name).readBytes())
+            "${java.util.HexFormat.of().formatHex(digest)}  $name\n"
+        }
+        if (names.isEmpty()) problems += "contract/migrations holds no migration"
+        if (migrations.resolve("SHA256SUMS").takeIf { it.isFile }?.readText() != sums) {
+            problems += "contract/migrations/SHA256SUMS doesn't list exactly the migrations with their sha256, in name order"
+        }
+        if (!Regex("[0-9a-f]{40}\n").matches(contract.resolve("UPSTREAM").takeIf { it.isFile }?.readText().orEmpty())) {
+            problems += "contract/UPSTREAM doesn't hold one full commit id from main, in lowercase hex, and a line end"
+        }
+        if (problems.isNotEmpty()) throw GradleException(problems.joinToString("\n", "Broken contract copy (see AGENTS.md):\n") { "- $it" })
+    }
+}
+
 tasks.check {
-    dependsOn(repoRules)
+    dependsOn(repoRules, verifyContract)
 }

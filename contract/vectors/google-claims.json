@@ -1,0 +1,833 @@
+{
+  "description": "The Google claim checks, on the decoded ID-token payload; the first that fails names the fragment code. First, an email that isn't a non-empty string is unsupported_email. Then, in this order, 1: email_verified is the JSON boolean true, else email_not_verified. 2: email is a string of printable ASCII (^[\\x21-\\x7e]+$) that passes the account email rule (zod 4.6.7's z.email()), else unsupported_email. 3: with google.hostedDomain set, hd is a string equal to it, else wrong_domain. 4: sub is a string of 1-255 printable ASCII characters other than space (^[\\x21-\\x7e]{1,255}$), else oauth_failed. 5: when a user is created without an invite (flow create-user, invite false) and relax.googleSignUpAnyVerifiedEmail is off, Google is authoritative for the email: its domain, ASCII-lowercased, is gmail.com or googlemail.com, or the token carries hd as a non-empty string; else signup_disabled. Each pattern matches the whole string, so a line break at the end fails it. The signature is never checked. An ID token that doesn't decode to a JSON object is server_error; only the payload segment is read, never the header or the signature.",
+  "claims": [
+    {
+      "name": "a Gmail sign-in",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@gmail.com",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "ok"
+    },
+    {
+      "name": "email_verified false",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@gmail.com",
+        "email_verified": false
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "email_not_verified"
+    },
+    {
+      "name": "email_verified as the string true",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@gmail.com",
+        "email_verified": "true"
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "email_not_verified"
+    },
+    {
+      "name": "email_verified missing",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@gmail.com"
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "email_not_verified"
+    },
+    {
+      "name": "email_verified 1",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@gmail.com",
+        "email_verified": 1
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "email_not_verified"
+    },
+    {
+      "name": "rule 1 before rule 2",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "änne@gmail.com",
+        "email_verified": false
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "email_not_verified"
+    },
+    {
+      "name": "a Kelvin sign in the email",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "Kim@gmail.com",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "unsupported_email"
+    },
+    {
+      "name": "a non-ASCII local part",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "änne@gmail.com",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "unsupported_email"
+    },
+    {
+      "name": "a non-ASCII domain",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@bücher.example",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "unsupported_email"
+    },
+    {
+      "name": "a space",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana @gmail.com",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "unsupported_email"
+    },
+    {
+      "name": "no top-level domain",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@localhost",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "unsupported_email"
+    },
+    {
+      "name": "a line break after the email",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@gmail.com\n",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "unsupported_email"
+    },
+    {
+      "name": "email missing",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "unsupported_email"
+    },
+    {
+      "name": "email missing before rule 1",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email_verified": false
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "unsupported_email"
+    },
+    {
+      "name": "email empty before rule 1",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "",
+        "email_verified": false
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "unsupported_email"
+    },
+    {
+      "name": "email null before rule 1",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": null,
+        "email_verified": "true"
+      },
+      "context": {
+        "flow": "link",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "unsupported_email"
+    },
+    {
+      "name": "email not a string before rule 1",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": [
+          "ana@gmail.com"
+        ],
+        "email_verified": false
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "unsupported_email"
+    },
+    {
+      "name": "email 0 before rule 1",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": 0,
+        "email_verified": false
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "unsupported_email"
+    },
+    {
+      "name": "email not a string",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": [
+          "ana@gmail.com"
+        ],
+        "email_verified": true
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "unsupported_email"
+    },
+    {
+      "name": "upper case is ASCII",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "Ana.Lee@Gmail.com",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "ok"
+    },
+    {
+      "name": "the hosted domain",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@acme.example",
+        "email_verified": true,
+        "hd": "acme.example"
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": "acme.example",
+        "anyVerifiedEmail": false
+      },
+      "result": "ok"
+    },
+    {
+      "name": "no hd with a hosted domain",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@acme.example",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": "acme.example",
+        "anyVerifiedEmail": false
+      },
+      "result": "wrong_domain"
+    },
+    {
+      "name": "another hd",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@other.example",
+        "email_verified": true,
+        "hd": "other.example"
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": "acme.example",
+        "anyVerifiedEmail": false
+      },
+      "result": "wrong_domain"
+    },
+    {
+      "name": "hd in another case",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@acme.example",
+        "email_verified": true,
+        "hd": "Acme.example"
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": "acme.example",
+        "anyVerifiedEmail": false
+      },
+      "result": "wrong_domain"
+    },
+    {
+      "name": "rule 2 before rule 3",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "änne@acme.example",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": "acme.example",
+        "anyVerifiedEmail": false
+      },
+      "result": "unsupported_email"
+    },
+    {
+      "name": "hd without a hosted domain",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@acme.example",
+        "email_verified": true,
+        "hd": "acme.example"
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "ok"
+    },
+    {
+      "name": "hd null with a hosted domain",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@acme.example",
+        "email_verified": true,
+        "hd": null
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": "acme.example",
+        "anyVerifiedEmail": false
+      },
+      "result": "wrong_domain"
+    },
+    {
+      "name": "hd a number with a hosted domain",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@acme.example",
+        "email_verified": true,
+        "hd": 1
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": "acme.example",
+        "anyVerifiedEmail": false
+      },
+      "result": "wrong_domain"
+    },
+    {
+      "name": "hd empty with a hosted domain",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@acme.example",
+        "email_verified": true,
+        "hd": ""
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": "acme.example",
+        "anyVerifiedEmail": false
+      },
+      "result": "wrong_domain"
+    },
+    {
+      "name": "sub empty",
+      "claims": {
+        "sub": "",
+        "email": "ana@gmail.com",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "oauth_failed"
+    },
+    {
+      "name": "sub 255 characters",
+      "claims": {
+        "sub": "111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+        "email": "ana@gmail.com",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "ok"
+    },
+    {
+      "name": "sub 256 characters",
+      "claims": {
+        "sub": "1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+        "email": "ana@gmail.com",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "oauth_failed"
+    },
+    {
+      "name": "sub with a space",
+      "claims": {
+        "sub": "1098 7654",
+        "email": "ana@gmail.com",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "oauth_failed"
+    },
+    {
+      "name": "a line break after sub",
+      "claims": {
+        "sub": "109876543210987654321\n",
+        "email": "ana@gmail.com",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "oauth_failed"
+    },
+    {
+      "name": "sub a number",
+      "claims": {
+        "sub": 109876543210,
+        "email": "ana@gmail.com",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "oauth_failed"
+    },
+    {
+      "name": "sub missing",
+      "claims": {
+        "email": "ana@gmail.com",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "oauth_failed"
+    },
+    {
+      "name": "rule 3 before rule 4",
+      "claims": {
+        "sub": "",
+        "email": "ana@gmail.com",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": "acme.example",
+        "anyVerifiedEmail": false
+      },
+      "result": "wrong_domain"
+    },
+    {
+      "name": "open sign-up with Gmail",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@gmail.com",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "create-user",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "ok"
+    },
+    {
+      "name": "open sign-up with Googlemail",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@googlemail.com",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "create-user",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "ok"
+    },
+    {
+      "name": "open sign-up with Gmail in upper case",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "Ana@GMAIL.COM",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "create-user",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "ok"
+    },
+    {
+      "name": "open sign-up with hd",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@acme.example",
+        "email_verified": true,
+        "hd": "acme.example"
+      },
+      "context": {
+        "flow": "create-user",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "ok"
+    },
+    {
+      "name": "open sign-up, not authoritative",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@acme.example",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "create-user",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "signup_disabled"
+    },
+    {
+      "name": "open sign-up, hd empty",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@acme.example",
+        "email_verified": true,
+        "hd": ""
+      },
+      "context": {
+        "flow": "create-user",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "signup_disabled"
+    },
+    {
+      "name": "open sign-up, hd null",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@acme.example",
+        "email_verified": true,
+        "hd": null
+      },
+      "context": {
+        "flow": "create-user",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "signup_disabled"
+    },
+    {
+      "name": "open sign-up, hd a number",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@acme.example",
+        "email_verified": true,
+        "hd": 1
+      },
+      "context": {
+        "flow": "create-user",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "signup_disabled"
+    },
+    {
+      "name": "open sign-up, a Gmail look-alike domain",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@gmail.com.example",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "create-user",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "signup_disabled"
+    },
+    {
+      "name": "open sign-up with any verified email",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@acme.example",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "create-user",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": true
+      },
+      "result": "ok"
+    },
+    {
+      "name": "an invite needs no authoritative email",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@acme.example",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "create-user",
+        "invite": true,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "ok"
+    },
+    {
+      "name": "rule 5 only at create-user",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@acme.example",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "sign-in",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "ok"
+    },
+    {
+      "name": "rule 5 not on a link",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@acme.example",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "link",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "ok"
+    },
+    {
+      "name": "rule 4 before rule 5",
+      "claims": {
+        "sub": "",
+        "email": "ana@acme.example",
+        "email_verified": true
+      },
+      "context": {
+        "flow": "create-user",
+        "invite": false,
+        "hostedDomain": null,
+        "anyVerifiedEmail": false
+      },
+      "result": "oauth_failed"
+    }
+  ],
+  "idTokens": [
+    {
+      "name": "three base64url segments with a JSON object",
+      "idToken": "eyJhbGciOiJSUzI1NiIsImtpZCI6ImNvbnRyYWN0IiwidHlwIjoiSldUIn0.eyJzdWIiOiIxMDk4NzY1NDMyMTA5ODc2NTQzMjEiLCJlbWFpbCI6ImFuYUBnbWFpbC5jb20iLCJlbWFpbF92ZXJpZmllZCI6dHJ1ZX0.bm90LWEtc2lnbmF0dXJl",
+      "result": "claims",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@gmail.com",
+        "email_verified": true
+      }
+    },
+    {
+      "name": "a header that isn't JSON",
+      "idToken": "bm90IGpzb24.eyJzdWIiOiIxMDk4NzY1NDMyMTA5ODc2NTQzMjEiLCJlbWFpbCI6ImFuYUBnbWFpbC5jb20iLCJlbWFpbF92ZXJpZmllZCI6dHJ1ZX0.eA",
+      "result": "claims",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@gmail.com",
+        "email_verified": true
+      }
+    },
+    {
+      "name": "an empty header",
+      "idToken": ".eyJzdWIiOiIxMDk4NzY1NDMyMTA5ODc2NTQzMjEiLCJlbWFpbCI6ImFuYUBnbWFpbC5jb20iLCJlbWFpbF92ZXJpZmllZCI6dHJ1ZX0.x",
+      "result": "claims",
+      "claims": {
+        "sub": "109876543210987654321",
+        "email": "ana@gmail.com",
+        "email_verified": true
+      }
+    },
+    {
+      "name": "no dots",
+      "idToken": "eyJhbGciOiJSUzI1NiJ9",
+      "result": "server_error"
+    },
+    {
+      "name": "two segments",
+      "idToken": "eyJhbGciOiJSUzI1NiIsImtpZCI6ImNvbnRyYWN0IiwidHlwIjoiSldUIn0.eyJzdWIiOiIxMDk4NzY1NDMyMTA5ODc2NTQzMjEiLCJlbWFpbCI6ImFuYUBnbWFpbC5jb20iLCJlbWFpbF92ZXJpZmllZCI6dHJ1ZX0",
+      "result": "server_error"
+    },
+    {
+      "name": "a payload that isn't JSON",
+      "idToken": "eyJhbGciOiJSUzI1NiJ9.bm90IGpzb24.eA",
+      "result": "server_error"
+    },
+    {
+      "name": "a payload that is a JSON array",
+      "idToken": "eyJhbGciOiJSUzI1NiJ9.WzFd.eA",
+      "result": "server_error"
+    }
+  ]
+}
