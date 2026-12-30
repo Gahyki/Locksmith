@@ -12,14 +12,6 @@ updates:
     ignore:
       - dependency-name: "@better-auth/utils"
     groups:
-      # Majors for lockstep ecosystems must land in ONE PR — separate
-      # vite/plugin-react PRs deadlock on each other's peer ranges.
-      vite-major:
-        patterns: ["vite", "@vitejs/*", "@tailwindcss/vite"]
-        update-types: [major]
-      react-major:
-        patterns: ["react", "react-dom", "@types/react", "@types/react-dom"]
-        update-types: [major]
       # Not auto-merged: no test pins most library defaults or the TLS path
       # (docs/sign-in.md, Library updates). lean-qr draws TOTP secrets.
       auth:

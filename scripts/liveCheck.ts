@@ -138,8 +138,7 @@ function passwordStepProblem(answer: Answer, { ownerEmail: email, baseURL: url, 
   }
   if (answer.status === 404) {
     return new LiveCheckError(
-      `${url} answered 404 for sign-in. Check that BETTER_AUTH_URL here is the sign-in host, not the public site,` +
-        ` which has no sign-in API, ${RECHECK}.`,
+      `${url} answered 404 for sign-in. Check that BETTER_AUTH_URL here is the sign-in host, where this API runs, ${RECHECK}.`,
     );
   }
   if (answer.status === 429) {

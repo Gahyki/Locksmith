@@ -1,7 +1,0 @@
-@import "tailwindcss";
-
-/* The base font and color scheme, which the browser draws before src/ui/theme.ts's classes; the rest is theme.ts's. */
-:root {
-  color-scheme: light;
-  font-family: ui-sans-serif, system-ui, sans-serif;
-}

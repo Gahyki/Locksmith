@@ -10,41 +10,42 @@ import { interceptedMemory, MEMBER_EMAIL } from "./registrationHarness.js";
 const env = authEnv();
 const DAY = 24 * 60 * 60_000;
 
-/** The session cookie Better Auth would set for `token`, signed with the test secret. */
-const sessionCookie = (token: string) =>
-  `better-auth.session_token=${encodeURIComponent(`${token}.${createHmac("sha256", env.BETTER_AUTH_SECRET ?? "").update(token).digest("base64")}`)}`;
+/** The session cookie Better Auth would set for `token`, signed with `secret`. */
+const sessionCookie = (token: string, name = "better-auth.session_token", secret = env.BETTER_AUTH_SECRET ?? "") =>
+  `${name}=${encodeURIComponent(`${token}.${createHmac("sha256", secret).update(token).digest("base64")}`)}`;
 
 type Case = { role?: unknown; email: string; twoFactorEnabled?: boolean | null; twoFactorVerified?: boolean; expired?: boolean };
+
+let id = 0;
+/** A user and a live session for them in `db`, written the way Better Auth stores them. */
+function signedIn(db: ReturnType<typeof emptyMemoryDb>, { role, email, twoFactorEnabled = true, twoFactorVerified = true, expired = false }: Case) {
+  id += 1;
+  const now = Date.now();
+  (db.user as unknown[]).push({
+    id: `user-${id}`,
+    email,
+    name: "Someone",
+    emailVerified: false,
+    twoFactorEnabled,
+    createdAt: new Date(now),
+    updatedAt: new Date(now),
+    ...(role === undefined ? {} : { role }),
+  });
+  (db.session as unknown[]).push({
+    id: `session-${id}`,
+    token: `token-${id}`,
+    userId: `user-${id}`,
+    expiresAt: new Date(expired ? now - 1 : now + DAY),
+    createdAt: new Date(now),
+    updatedAt: new Date(now),
+    twoFactorVerified,
+  });
+  return sessionCookie(`token-${id}`);
+}
 
 describe("/api/me", () => {
   const db = emptyMemoryDb();
   let api: Awaited<ReturnType<typeof startApiServer>>;
-  let id = 0;
-  /** A user and a live session for them, written the way Better Auth stores them. */
-  const signedIn = ({ role, email, twoFactorEnabled = true, twoFactorVerified = true, expired = false }: Case) => {
-    id += 1;
-    const now = Date.now();
-    (db.user as unknown[]).push({
-      id: `user-${id}`,
-      email,
-      name: "Someone",
-      emailVerified: false,
-      twoFactorEnabled,
-      createdAt: new Date(now),
-      updatedAt: new Date(now),
-      ...(role === undefined ? {} : { role }),
-    });
-    (db.session as unknown[]).push({
-      id: `session-${id}`,
-      token: `token-${id}`,
-      userId: `user-${id}`,
-      expiresAt: new Date(expired ? now - 1 : now + DAY),
-      createdAt: new Date(now),
-      updatedAt: new Date(now),
-      twoFactorVerified,
-    });
-    return sessionCookie(`token-${id}`);
-  };
   const me = (cookie?: string) => fetch(`${api.baseUrl}/api/me`, { headers: cookie ? { cookie } : {} });
 
   before(async () => {
@@ -56,8 +57,8 @@ describe("/api/me", () => {
     t.mock.method(console, "warn", () => {});
     const other = "someone@example.com";
     for (const [account, expected] of [
-      [{ role: "owner", email: OWNER_EMAIL }, { email: OWNER_EMAIL, role: "owner", menu: [{ path: "/private", label: "Private page" }] }],
-      [{ role: "member", email: MEMBER_EMAIL }, { email: MEMBER_EMAIL, role: "member", menu: [{ path: "/private", label: "Private page" }] }],
+      [{ role: "owner", email: OWNER_EMAIL }, { email: OWNER_EMAIL, role: "owner" }],
+      [{ role: "member", email: MEMBER_EMAIL }, { email: MEMBER_EMAIL, role: "member" }],
       [{ role: "owner", email: other }, "not_allowed"],
       [{ role: "member", email: OWNER_EMAIL }, "not_allowed"],
       [{ role: "admin", email: other }, "not_allowed"],
@@ -76,7 +77,7 @@ describe("/api/me", () => {
       [{ role: "member", email: MEMBER_EMAIL, twoFactorEnabled: false }, "two_factor_required"],
       [{ role: "member", email: MEMBER_EMAIL, expired: true }, "signed_out"],
     ] as [Case, string | object][]) {
-      const response = await me(signedIn(account));
+      const response = await me(signedIn(db, account));
       const body = await response.json();
       const label = JSON.stringify(account);
       if (typeof expected === "object") {
@@ -91,13 +92,68 @@ describe("/api/me", () => {
 
   test("no session, a made-up one or one signed with another secret is 401", async () => {
     // A live session, so only the signature can refuse the copies made from its token.
-    assert.equal((await me(signedIn({ role: "owner", email: OWNER_EMAIL }))).status, 200);
+    assert.equal((await me(signedIn(db, { role: "owner", email: OWNER_EMAIL }))).status, 200);
     const token = `token-${id}`;
-    const forged = `better-auth.session_token=${encodeURIComponent(`${token}.${createHmac("sha256", "another secret of the same kind!").update(token).digest("base64")}`)}`;
+    const forged = sessionCookie(token, undefined, "another secret of the same kind!");
     for (const cookie of [undefined, "theme=dark", `better-auth.session_token=${token}`, sessionCookie("no-such-token"), forged]) {
       const response = await me(cookie);
       assert.equal(response.status, 401, cookie);
       assert.equal((await response.json()).code, "signed_out");
+    }
+  });
+
+  test("a session cookie with a bad or missing signature makes no database read", async () => {
+    let reads = 0;
+    const counted = interceptedMemory(emptyMemoryDb(), (_method, _input, call) => {
+      reads += 1;
+      return call();
+    });
+    // On https the cookies carry the __Secure- prefix.
+    const secure = await startApiServer(createApp({ env: { ...env, BETTER_AUTH_URL: "https://app.example" }, authDatabase: counted }));
+    const name = "__Secure-better-auth.session_token";
+    const meAt = (cookie: string) => fetch(`${secure.baseUrl}/api/me`, { headers: { cookie } });
+    try {
+      for (const cookie of [
+        "better-auth.session_token=x",
+        `${name}=x`,
+        `${name}=x.forged`,
+        sessionCookie("x", name, "another secret of the same kind!"),
+        "__Secure-better-auth.two_factor=x",
+        "__Secure-better-auth.session_data=x",
+      ]) {
+        const response = await meAt(cookie);
+        assert.equal(response.status, 401, cookie);
+        assert.equal((await response.json()).code, "signed_out", cookie);
+        assert.equal(reads, 0, cookie);
+      }
+      // Validly signed, so the session lookup runs, and finds no such session.
+      const response = await meAt(sessionCookie("x", name));
+      assert.equal(response.status, 401);
+      assert.ok(reads > 0);
+    } finally {
+      await secure.close();
+    }
+  });
+});
+
+describe("paths the API doesn't serve", () => {
+  const db = emptyMemoryDb();
+  let api: Awaited<ReturnType<typeof startApiServer>>;
+  before(async () => {
+    api = await startApiServer(createApp({ env, authDatabase: memoryAdapter(db) }));
+  });
+  after(() => api.close());
+
+  test("are a JSON 404, signed in or not, and no file is served", async () => {
+    const cookie = signedIn(db, { role: "owner", email: OWNER_EMAIL });
+    assert.equal((await fetch(`${api.baseUrl}/api/me`, { headers: { cookie } })).status, 200);
+    // package.json and server/app.ts exist on disk, so a file server would find them.
+    for (const path of ["/", "/index.html", "/sign-in", "/private", "/private-assets/main.js", "/package.json", "/server/app.ts", "/api", "/api/", "/api/x", "/API/x"]) {
+      for (const headers of [{}, { cookie }] as Record<string, string>[]) {
+        const response = await fetch(`${api.baseUrl}${path}`, { headers });
+        assert.equal(response.status, 404, path);
+        assert.deepEqual(await response.json(), { error: "Not found." }, path);
+      }
     }
   });
 });

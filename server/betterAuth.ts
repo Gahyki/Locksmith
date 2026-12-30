@@ -204,7 +204,7 @@ export function createAuthOptions(
       twoFactor({
         issuer: TOTP_ISSUER,
         backupCodeOptions: { storeBackupCodes: "encrypted" },
-        // Better Auth's default, set here because the sign-in form's lock message says 15 minutes.
+        // Better Auth's default, set here because docs/sign-in.md (Limits to know) says 15 minutes.
         accountLockout: { durationSeconds: 15 * 60 },
       }),
       registration({ ownerEmail: config.ownerEmail }),

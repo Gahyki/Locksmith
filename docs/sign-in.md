@@ -2,17 +2,15 @@
 
 The site has one owner account and member accounts. The owner makes members by sending invites. There is no public sign-up.
 
-Everyone signs in at `https://app.example.com/sign-in`, the app host: a password, then a TOTP code or a backup code. Then they land on `https://app.example.com/`, the landing. It shows their email, their role, Sign out, and a menu of the private pages their role opens. The example private page is `/private`. `server/appPages.ts` lists each page and the lowest role that opens it.
-
-`www.example.com` is the public site. Its `/sign-in` redirects to the app host, and it has no sign-in API. Better Auth runs inside the Express API under `/api/auth/*`. Its data lives in Postgres.
+Everyone signs in at `https://app.example.com/sign-in`, the sign-in host: a password, then a TOTP code or a backup code. The site's own pages call this API. Better Auth runs inside the Express API under `/api/auth/*`. Its data lives in Postgres.
 
 ## Settings
 
-The API reads these from its environment: Vercel's settings in production, `.env` when `server/index.ts` runs it (`npm run dev`, `dev:api`, `start:api`). The scripts (`db:migrate`, `owner:*`) don't read `.env`: they use the values your shell exports, and ask for the rest (see **Set up**). Keep all of them server-side. A `VITE_` prefix would put a value in the public bundle.
+The API reads these from its environment: Vercel's settings in production, `.env` when `server/index.ts` runs it (`dev:api`, `start:api`). The scripts (`db:migrate`, `owner:*`) don't read `.env`: they use the values your shell exports, and ask for the rest (see **Set up**). Keep all of them server-side.
 
 | Variable | What it is |
 |---|---|
-| `BETTER_AUTH_URL` | The app host's origin, with no path: `https://app.example.com`. It must be https. Only `localhost`, `127.0.0.1`, `[::1]` and `*.localhost` may use http. Sign-in accepts requests only from pages on this origin. |
+| `BETTER_AUTH_URL` | The sign-in host's origin, with no path: `https://app.example.com`. It must be https. Only `localhost`, `127.0.0.1`, `[::1]` and `*.localhost` may use http. Sign-in accepts requests only from pages on this origin. |
 | `BETTER_AUTH_SECRET` | 32 or more random characters (`openssl rand -hex 32`). It encrypts the TOTP secrets and backup codes, and the pending setup of each invite. |
 | `DATABASE_URL` | The Postgres URL. A remote one must set `sslmode=verify-full` (or `require`). Give the host and port in the URL itself, not as query parameters. |
 | `AUTH_OWNER_EMAIL` | The owner's email. Only the account with this email and the owner role can sign in as the owner. |
@@ -20,32 +18,33 @@ The API reads these from its environment: Vercel's settings in production, `.env
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`, `ALERT_TO` | The owner's alert emails. Alerts are off unless all six are set. `ALERT_TO` is the owner's private address. |
 | `SMTP_SECURE` | `true` connects over TLS from the start. Port 465 does too. Otherwise the mailer uses STARTTLS. |
 | `TRUST_PROXY_HOPS` | How many proxies in front of the API Express trusts for the IP the sign-in log records. Unset means 1 on Vercel and 0 elsewhere. |
-| `PORT` / `API_PORT`, `HOST` | Where `server/index.ts` listens: `PORT`, else `API_PORT`, else 3001. `HOST` defaults to `127.0.0.1`. The Docker image sets `0.0.0.0` itself. |
+| `PORT` / `API_PORT`, `HOST` | Where `server/index.ts` listens: `PORT`, else `API_PORT`, else 3001. `HOST` defaults to `127.0.0.1`, also when it is empty. |
 
 The four sign-in settings work as a set. With all four unset, sign-in is off. With any of them set but one missing or wrong, sign-in stays off too, and the API logs "Sign-in is not configured." with the reason.
 
 ## Set up
 
+This repo is only the API. It has no sign-in page and no deploy files. A site serves its own page at `/sign-in`, and runs this API on the sign-in host under `/api`. Steps 1 to 6 use a Vercel deploy as the example; this repo has no Vercel files of its own for now. Where this guide quotes the sign-in form or the invite panel, it quotes the page this repo used to ship. A site's page may word those messages its own way. What the API itself says is in the `error` or `message` of its JSON answers.
+
 Do these in order. `owner:create` ends by signing in to the live site, so the site must already run with the four settings and the tables.
 
 The owner scripts (`owner:create`, `owner:reset`, `owner:check`, `owner:sign-out`, `owner:invite`) ask in the terminal for each setting your shell doesn't export (`db:migrate` asks only for the database URL):
 
-- `BETTER_AUTH_URL`: press Enter for `https://app.example.com`. That is the app host, not the public site, which has no sign-in API.
+- `BETTER_AUTH_URL`: press Enter for `https://app.example.com`. That is the sign-in host.
 - The direct (unpooled) database URL, hidden. It serves as both `DATABASE_URL_UNPOOLED` and `DATABASE_URL`.
 - The owner's email. `owner:create` asks for it. The other scripts read it from the database (the one account with the owner role) and show it as `Owner: you@example.com`.
 - `BETTER_AUTH_SECRET`, hidden. `owner:reset` asks about it its own way, first (**Recovery**, step 3).
 
 A value your shell exports is used without asking. An exported `AUTH_OWNER_EMAIL` is still checked against the database. The scripts check exported values before they ask anything, and check each answer as you give it. A wrong one stops the script. Hidden answers don't show on screen. With piped input, the scripts ask for no settings, so a missing one is an error.
 
-1. **Database:** add a Postgres database, for example Neon from the Vercel Marketplace. Connect it to Production only: previews have no sign-in API, so they need no database. Keep the direct (unpooled) URL in your password manager. `db:migrate` and the owner scripts ask for it.
+1. **Database:** add a Postgres database, for example Neon from the Vercel Marketplace. Connect it to Production only. Keep the direct (unpooled) URL in your password manager. `db:migrate` and the owner scripts ask for it.
 2. **Secret:** make one with `openssl rand -hex 32`. Save it in your password manager. Add it to Vercel as `BETTER_AUTH_SECRET`, for Production only. `owner:create` needs exactly this value. If you lose your copy, sign-in keeps working, and `owner:reset` can make a new one (**Recovery**).
-3. **Hosts and settings (Vercel, Production only):** in Settings → Domains, add `www.example.com` and `app.example.com` for Production, and the DNS records Vercel shows. Wait for Valid Configuration. Then set `BETTER_AUTH_URL` to `https://app.example.com`, `AUTH_OWNER_EMAIL`, and `DATABASE_URL` with `sslmode=verify-full` (or `require`). Add the six mailer settings if you want alerts.
+3. **Hosts and settings (Vercel, Production only):** in Settings → Domains, add `app.example.com` for Production, and the DNS records Vercel shows. Wait for Valid Configuration. Then set `BETTER_AUTH_URL` to `https://app.example.com`, `AUTH_OWNER_EMAIL`, and `DATABASE_URL` with `sslmode=verify-full` (or `require`). Add the six mailer settings if you want alerts.
 4. **Tables:** run `npm run db:migrate` and paste the direct URL. It applies each file in `db/migrations/` once, in name order, each in its own transaction. Run it on the new, empty database before the first deploy, or redeploy after it: an instance that saw the tables missing keeps failing until it restarts. Run it again before you deploy a release that adds a migration. If an owner script says your email is a member account made by an owner script, the account is named Owner but has the member role (an account written without a role gets `member`). Make it the owner with `update "user" set "role" = 'owner' where "email" = lower('you@example.com') and "name" = 'Owner';`.
 5. **Rate limit:** in the Vercel project's Firewall, add a rate-limit rule on `/api/auth/sign-in/email`, with no hostname condition. Pick the limit, then Review Changes and Publish: an unpublished rule does nothing. The registration routes rely on the API's own limits (**Limits to know**).
 6. **Deploy:** redeploy production. Vercel applies changed settings only to new deployments. Then check, as a signed-out client:
    - `GET https://app.example.com/api/auth/get-session` answers 200 (`null`). That shows the settings were read. A 503 means production runs without a valid set of the four (**Settings**).
-   - The same path on `www.example.com` answers 404.
-   - `https://app.example.com/` and `https://app.example.com/private` answer a 302 to `/sign-in`.
+   - `GET https://app.example.com/api/me` answers 401.
 7. **Owner and TOTP:** run `npm run owner:create`. Press Enter at the `BETTER_AUTH_URL` prompt, and give it `AUTH_OWNER_EMAIL` and exactly the production secret. Use a long random password from your password manager. The script:
    - creates the account;
    - shows a QR code and the setup key for your authenticator app (the QR code only when the output is a terminal; piped output gets the key and its `otpauth://` URI);
@@ -55,21 +54,21 @@ A value your shell exports is used without asking. An exported `AUTH_OWNER_EMAIL
 
    The authenticator entry is named after `SITE_NAME` (`server/site.ts`) and your email, the same on every run. Only the newest works, so before you scan, delete any entry from an earlier `owner:create` or `owner:reset` against this database. Use a different email for a local or test owner, or its entry gets the same name as production's.
 
-   Until TOTP is on, the password alone gets a session, but `/api/me` and the gate refuse it.
+   Until TOTP is on, the password alone gets a session, but `/api/me` refuses it.
 
-   Then the script checks that production can use the setup. It names the site and asks you to type its host (`app.example.com`). Anything else sends nothing. It also sends nothing when `NODE_TLS_REJECT_UNAUTHORIZED=0` is set, or over http to any host but `localhost`, `127.0.0.1` or `[::1]` (such as `http://app.localhost:4173`). It signs in as the browser does, reads `/api/me`, signs out, and makes sure the session is gone. The code it sends uses production's clock (the Date header), so this computer's clock may be up to 2 minutes off. The sign-in sends an "Owner sign-in" alert and uses one of the hour's 40 sign-ins. A refused code counts as a wrong code. If the check fails, the script says what is wrong and exits with an error. Setup itself is done, so keep the backup codes and the new authenticator entry. If it says the databases differ and this terminal's is the wrong one, delete them instead.
-8. **Check:** `npm run owner:check` runs the same live check again. It reads the TOTP secret with the `BETTER_AUTH_SECRET` you give it, and says so if that secret can't read it, before it asks the password. It checks the password against the database before it sends anything. Then sign in once at `https://app.example.com/sign-in` with a TOTP code (each backup code works once). The page moves to `https://app.example.com/`, the landing, in the same page. Its menu opens the private page. Sign out on either goes back to `/sign-in`. If the landing says "The app isn't built." or the private page says "The private page isn't built.", the deploy is missing that build.
+   Then the script checks that production can use the setup. It names the site and asks you to type its host (`app.example.com`). Anything else sends nothing. It also sends nothing when `NODE_TLS_REJECT_UNAUTHORIZED=0` is set, or over http to any host but `localhost`, `127.0.0.1` or `[::1]` (such as `http://app.localhost:3001`). It signs in as the browser does, reads `/api/me`, signs out, and makes sure the session is gone. The code it sends uses production's clock (the Date header), so this computer's clock may be up to 2 minutes off. The sign-in sends an "Owner sign-in" alert and uses one of the hour's 40 sign-ins. A refused code counts as a wrong code. If the check fails, the script says what is wrong and exits with an error. Setup itself is done, so keep the backup codes and the new authenticator entry. If it says the databases differ and this terminal's is the wrong one, delete them instead.
+8. **Check:** `npm run owner:check` runs the same live check again. It reads the TOTP secret with the `BETTER_AUTH_SECRET` you give it, and says so if that secret can't read it, before it asks the password. It checks the password against the database before it sends anything. Then sign in once at `https://app.example.com/sign-in` with a TOTP code (each backup code works once).
 
 If the form refuses:
 
-- "Sign-in is unavailable.": run `npm run owner:check`, which says what is wrong, or read Vercel's runtime logs. "Sign-in failed to start." or "Unhandled API error." there means a start-up or database problem, not a wrong password. "Sign-in: BETTER_AUTH_SECRET can't read the owner's TOTP secret" at the code step means Vercel's secret isn't the one setup used: put that one in Vercel and redeploy, or follow **Recovery**. Putting it in Vercel locks out members who registered with Vercel's value (**Members**). `Invalid origin:` means the page's origin isn't `BETTER_AUTH_URL`: open `/sign-in` on the app host.
+- "Sign-in is unavailable.": run `npm run owner:check`, which says what is wrong, or read Vercel's runtime logs. "Sign-in failed to start." or "Unhandled API error." there means a start-up or database problem, not a wrong password. "Sign-in: BETTER_AUTH_SECRET can't read the owner's TOTP secret" at the code step means Vercel's secret isn't the one setup used: put that one in Vercel and redeploy, or follow **Recovery**. Putting it in Vercel locks out members who registered with Vercel's value (**Members**). `Invalid origin:` means the page's origin isn't `BETTER_AUTH_URL`: open `/sign-in` on the sign-in host.
 - "This account is not allowed here." after a correct password and code: the account's email isn't Vercel's `AUTH_OWNER_EMAIL`. Fix Vercel's and redeploy, or change the owner account's email with `update "user" set "email" = lower('you@example.com') where "role" = 'owner';`.
 - "Wrong code.": a typo, or an entry from an earlier `owner:create` or `owner:reset` run (step 7). Retype. If it still fails, try the other entry, and once one works, delete the other.
 - "Two-factor sign-in isn't set up for this account." right after the password: `owner:create` or `owner:reset` stopped before it accepted a code. Run `npm run owner:create`.
 
 ## Members
 
-Members are people you invite. They sign in at `https://app.example.com/sign-in` like the owner and land on the same landing, which shows "Member". Its menu lists the pages their role opens. Roles rank member, then family, then owner. The owner opens every page. No account can be family yet: the database allows only `owner` and `member`. Only the server sets a role: the owner scripts make the one owner, and registration makes members. The browser has no owner-only routes.
+Members are people you invite. They sign in at `https://app.example.com/sign-in` like the owner, and `/api/me` gives their role as `member`. The database allows only `owner` and `member`. Only the server sets a role: the owner scripts make the one owner, and registration makes members. The browser has no owner-only routes.
 
 These scripts ask for the settings as in **Set up**. The owner account must exist.
 
@@ -77,7 +76,7 @@ These scripts ask for the settings as in **Set up**. The owner account must exis
 - **See open invites:** `npm run owner:invite list`. Each line shows the email, when the invite was made and when it ends, whether setup has started, and the wrong codes so far (of 5).
 - **Cancel an invite:** `npm run owner:invite cancel someone@example.com`. The link stops working at once. If the invitee is using it at that moment, the script may ask you to run it again.
 
-**What the invitee sees.** The link opens a "Create account" panel at `/sign-in`, and the invite leaves the address bar. The panel shows the invited email, which they can't change, and asks for a password twice (12 to 128 characters). Continue shows a QR code and the setup key, with a "Copy key" button, and asks for a code from the app. The entry is named after `SITE_NAME` and their email. "Create account" makes the account and shows 10 backup codes, once. Its "Sign in" button opens the sign-in with the email filled in. Then they land on the landing.
+**What the invitee sees.** The link opens a "Create account" panel at `/sign-in`, and the invite leaves the address bar. The panel shows the invited email, which they can't change, and asks for a password twice (12 to 128 characters). Continue shows a QR code and the setup key, with a "Copy key" button, and asks for a code from the app. The entry is named after `SITE_NAME` and their email. "Create account" makes the account and shows 10 backup codes, once. Its "Sign in" button opens the sign-in with the email filled in.
 
 - Nothing they can use exists until the code is accepted. If they stop before that, the link keeps working until it ends. Each Continue makes a new key, so an app entry from an earlier try stops working.
 - 5 wrong codes end the invite. Send a new one.
@@ -100,11 +99,11 @@ These scripts ask for the settings as in **Set up**. The owner account must exis
 
 ## What the browser can call
 
-Only on the app host (the public host answers 404 for all of `/api/auth/*` and `/api/me`):
+On the sign-in host:
 
 - `POST sign-in/email`, `POST sign-out`, `GET get-session`, `POST two-factor/verify-totp`, `POST two-factor/verify-backup-code`;
 - the three registration steps, `POST register/check`, `POST register/start` and `POST register/finish`;
-- `GET /api/me`, which answers 200 with the email, the role and the menu only after both sign-in steps.
+- `GET /api/me`, which answers 200 with the email and the role only after both sign-in steps.
 
 Any other path or method under `/api/auth` gets 404. A body must be sent as `application/json` (else 415), parse as JSON (else 400) and be at most 10 kB (else 413). The registration steps take the invite in the JSON body. They never set a cookie or make a session. Better Auth's own sign-up, 2FA setup and removal, and account changes are script-only. "Trust this device" is refused. Without the session cookie, `get-session`, `sign-out` and `/api/me` don't reach the database. The code checks don't either unless they carry the two-factor cookie.
 

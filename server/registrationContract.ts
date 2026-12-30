@@ -1,24 +1,13 @@
-// What the registration routes, the owner scripts and the sign-in page share. Imports only site.ts, which has none: the page bundles this file.
+// What the registration routes and the owner scripts share. Imports only site.ts, which has none.
 import { SITE_NAME } from "./site.js";
 
-/** The app host's sign-in page, which also runs an invite link's registration. */
+/** The site's sign-in page, which also runs an invite link's registration. */
 export const SIGN_IN_PATH = "/sign-in";
 
 export type AccountRole = "owner" | "member";
 
-/** How pages name each role. */
-export const ROLE_LABELS: Readonly<Record<AccountRole, string>> = { owner: "Owner", member: "Member" };
-
-/** Whether `value` is a role an account can hold. */
-export function isAccountRole(value: unknown): value is AccountRole {
-  return typeof value === "string" && Object.keys(ROLE_LABELS).includes(value);
-}
-
-/** An app-host page the account may open, as its menu lists it. */
-export type MenuItem = { path: string; label: string };
-
-/** GET /api/me's 200 body; `menu` is server/appPages.ts's list for the role. */
-export type MeResponse = { email: string; role: AccountRole; menu: MenuItem[] };
+/** GET /api/me's 200 body. */
+export type MeResponse = { email: string; role: AccountRole };
 
 export const PASSWORD_MIN_LENGTH = 12;
 export const PASSWORD_MAX_LENGTH = 128;
@@ -63,7 +52,7 @@ export function inviteLink(baseURL: string, token: string) {
   return `${new URL(baseURL).origin}${SIGN_IN_PATH}#${INVITE_FRAGMENT}=${token}`;
 }
 
-/** The token in a location.hash such as "#invite=…", or null. */
+/** How a site's sign-in page reads the token from a location.hash such as "#invite=…": the token, or null. */
 export function readInviteFragment(hash: string) {
   const token = new URLSearchParams(hash.replace(/^#/, "")).get(INVITE_FRAGMENT);
   return token !== null && INVITE_TOKEN.test(token) ? token : null;

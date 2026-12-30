@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { createApp } from "./app.js";
 
 const port = Number(process.env.PORT ?? process.env.API_PORT ?? 3001);
@@ -8,11 +9,12 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 }
 
 const server = createServer(createApp());
-// Private by default: local dev stays on loopback. Deployment platforms
-// that need a wider bind (e.g. the Docker image) set HOST explicitly.
-const host = process.env.HOST ?? "127.0.0.1";
+// Private by default: unset or empty, HOST is loopback. A deployment that
+// needs a wider bind sets HOST to that address.
+const host = process.env.HOST || "127.0.0.1";
 server.listen(port, host, () => {
-  console.log(`API listening on ${host}:${port}`);
+  const bound = server.address() as AddressInfo;
+  console.log(`API listening on ${bound.address}:${bound.port}`);
 });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

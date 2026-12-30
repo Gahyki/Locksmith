@@ -341,8 +341,8 @@ describe("the live check", () => {
     });
     assert.equal(
       await check(other.baseUrl),
-      `${other.baseUrl} answered 404 for sign-in. Check that BETTER_AUTH_URL here is the sign-in host, not the public site,` +
-        " which has no sign-in API, then run npm run owner:check.",
+      `${other.baseUrl} answered 404 for sign-in. Check that BETTER_AUTH_URL here is the sign-in host, where this API runs,` +
+        " then run npm run owner:check.",
     );
     answer = (response) => void response.writeHead(200, { "content-type": "text/html" }).end("<!doctype html>");
     assert.equal(
