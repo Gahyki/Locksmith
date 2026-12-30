@@ -3,37 +3,76 @@ name: Dependabot auto-merge
 # Merges dependabot PRs only AFTER the CI workflow has completed
 # successfully, and only at the commit that CI tested, so there is no
 # merge-before-green race and no need for branch protection or the
-# repo-level auto-merge setting. Scoped to low-risk groups: the
+# repo-level auto-merge setting. Scoped to low-risk groups into main: the
 # minor-and-patch npm group and grouped GitHub Actions bumps, majors
-# included. npm majors and the auth group wait for review.
+# included. npm majors, the auth group and any PR that changes a package
+# in Better Auth's dependency tree wait for review.
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
-  merge:
+  # Read-only: runs main's code, never the PR's, and reads the PR's lockfile only as data.
+  tree:
     if: >
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.pull_requests[0].base.ref == 'main' &&
       (contains(github.event.workflow_run.head_branch, 'minor-and-patch') ||
        startsWith(github.event.workflow_run.head_branch, 'dependabot/github_actions/'))
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.tree.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Find changes to Better Auth's dependency tree
+        id: tree
+        # Compared with main's lockfile, not the PR's base: a PR based before a tree change on main waits too.
+        run: |
+          git fetch --no-tags --depth=1 origin "$HEAD_SHA"
+          git show "$HEAD_SHA:package-lock.json" > "$RUNNER_TEMP/head-lock.json"
+          changes=$(node tools/gate/betterAuthTree.mjs changes package-lock.json "$RUNNER_TEMP/head-lock.json")
+          printf '%s\n' "$changes"
+          if [ "$changes" = unchanged ]; then changed=false; else changed=true; fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          if [ "$changed" = true ]; then
+            echo "::notice::Better Auth's dependency tree differs between main and this PR (main's version -> the PR's), so the PR waits for review. If only main moved, rebase the PR."
+          fi
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+
+  # The only job with a write token. It runs no action, only gh.
+  merge:
+    needs: tree
+    if: needs.tree.outputs.changed == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - name: Merge the dependabot PR for this branch
-        # Branch names can match by chance; the author check stops that.
+        # Branch names can match by chance: the author and base checks read the PR that gets merged.
         run: |
-          author=$(gh pr view "$BRANCH" --repo "$REPO" --json author --jq .author.login)
+          pr=$(gh pr view "$BRANCH" --repo "$REPO" --json number,author,baseRefName --jq '"\(.number) \(.author.login) \(.baseRefName)"')
+          read -r number author base <<< "$pr"
           if [ "$author" != "app/dependabot" ] && [ "$author" != "dependabot[bot]" ]; then
             echo "PR author is '$author', not dependabot — skipping."
             exit 0
           fi
-          gh pr merge --squash --match-head-commit "$HEAD_SHA" --repo "$REPO" "$BRANCH"
+          if [ "$base" != main ]; then
+            echo "PR #$number is into '$base', not main — skipping."
+            exit 0
+          fi
+          gh pr merge --squash --match-head-commit "$HEAD_SHA" --repo "$REPO" "$number"
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}

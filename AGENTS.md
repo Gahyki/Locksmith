@@ -18,7 +18,7 @@ Words used below:
 - Roles: `owner` and `member`.
 - A sign-in log in Postgres (`authEvent`, 90 days), and alert emails to the owner (sign-ins, wrong codes, new members).
 - Terminal scripts: make, reset, check and sign out the owner; make, list and cancel invites; a live check of production.
-- CI: lint, typecheck, build, unit and Postgres tests.
+- CI: lint, typecheck, build, unit and Postgres tests, and the Better Auth gate.
 
 ## 2. Run it locally
 
@@ -33,7 +33,7 @@ Words used below:
 
 ## 3. Security rules
 
-Rules 1 to 10 live in `server/`, rule 11 in `scripts/` and rule 12 in `.gitignore`. Keep each one as it is.
+Rules 1 to 10 live in `server/`, rule 11 in `scripts/`, rule 12 in `.gitignore` and rule 13 in `package.json`, `.npmrc`, `tools/gate/` and `.github/`. Keep each one as it is.
 
 1. **The browser's auth routes are a fixed list** (`HTTP_AUTH_ROUTES` in `server/betterAuth.ts`): sign-in, sign-out, get-session, the two code checks, the three registration steps. Sign-up, 2FA setup and removal, and account changes stay script-only.
 2. **The API filters first** (`server/app.ts`): 503 when sign-in isn't configured, 404 for any route or method off the list, 415 for a body whose Content-Type isn't JSON, 400 for malformed JSON, 413 for a JSON body over 10 kB. Better Auth's limiter stores a row for every path it sees, and a cross-site HTML form can't send a JSON body.
@@ -47,6 +47,7 @@ Rules 1 to 10 live in `server/`, rule 11 in `scripts/` and rule 12 in `.gitignor
 10. **The log keeps no secrets.** `server/authLog.ts` never stores a body: no password, code, invite, setup key or backup code.
 11. **The scripts protect what they handle.** Hidden prompts; the live check refuses `NODE_TLS_REJECT_UNAUTHORIZED=0` and http to any host but loopback, and sends nothing until you type the host.
 12. **Secrets stay server-side.** `.env` is ignored by git.
+13. **Better Auth updates wait for the gate and a review.** Every version in `package.json` is exact (`.npmrc` sets `save-exact`). `tools/gate/betterAuthTree.mjs` decides what is in Better Auth's dependency tree. Better Auth and the packages of its tree that `package.json` names are in Dependabot's `auth` group, which nothing merges on its own. A PR that changes any package in the tree runs `better-auth-gate`, and auto-merge leaves it for review (`docs/sign-in.md`, Library updates). `tests/config/dependabot.test.ts`, `tests/config/workflows.test.ts` and `tests/tools/gate/betterAuthTree.test.ts` hold this.
 
 ## 4. Add a role
 
@@ -82,7 +83,8 @@ This is security work, and TypeScript flags none of it. Find every place by hand
 | `scripts/ownerSetup.ts`, `ownerScript.ts`, `inviteCommand.ts`, `liveCheck.ts`, `terminalQr.ts` | What the owner scripts do: setup, prompts, invites, the live check, the terminal QR code. |
 | `scripts/db-migrate.ts`, `db-generate-migration.ts` | `npm run db:migrate` and `npm run db:generate`. |
 | `tests/` | Unit and Postgres tests, one folder per source folder, plus `tests/config/` (pins). |
-| `.github/` | CI, Dependabot, and auto-merge for low-risk Dependabot groups. |
+| `tools/gate/betterAuthTree.mjs` | Lists the packages in Better Auth's dependency tree from `package-lock.json`, and the ones two lockfiles differ on. Plain Node, no dependencies. Security rule 13. |
+| `.github/` | CI, Dependabot, and auto-merge for low-risk Dependabot groups into `main`. |
 
 ## 6. Tests
 
@@ -97,14 +99,15 @@ TEST_DATABASE_URL=postgres://postgres:localtest@127.0.0.1:5433/postgres npm test
 
 `tests/server/authPostgres.test.ts` migrates that database and leaves its tables, so empty it before each run: `docker exec test-db psql -U postgres -c 'drop schema public cascade; create schema public;'`. The other suites make and drop their own databases.
 
-**CI** (`.github/workflows/ci.yml`): `lint-typecheck-build`, and `backend-tests` (with a Postgres container).
+**CI** (`.github/workflows/ci.yml`): `lint-typecheck-build`, `backend-tests` (with a Postgres container), and `better-auth-gate`, a required check that runs `npm test` when a change touches a package in Better Auth's dependency tree (section 3, rule 13).
 
 **Pins (edit both sides together):**
 
 | Test | Holds together |
 |---|---|
 | `tests/config/unitTests.test.ts` | Test file layout and the `npm test` glob. |
-| `tests/config/dependabot.test.ts` | `.github/dependabot.yml`'s `auth` group, `package.json`, and `@better-auth/utils`'s version. |
+| `tests/config/dependabot.test.ts` | `.github/dependabot.yml`'s `auth` group, `package.json`'s exact versions (`.npmrc` sets `save-exact`), Better Auth's tree in `package-lock.json`, and the versions of `@better-auth/core` and `@better-auth/utils`. |
+| `tests/config/workflows.test.ts` | The guards in `.github/workflows/`: each tree step and the steps before it, word for word apart from comments and action versions; `better-auth-gate` (no job-level `if`, the same Postgres step as `backend-tests`); auto-merge's start condition, author and base checks, and write token. |
 | `tests/db/authSchema.test.ts`, `migrationsPostgres.test.ts` | `db/migrations/` and the auth options. |
 | `tests/scripts/ownerScripts.test.ts` | `APP_HOST` and `docs/sign-in.md`'s `BETTER_AUTH_URL` line. |
 | Tests that read `docs/sign-in.md` | Its quoted prompts, log lines and SQL (`auth.test.ts`, `ownerScripts*.test.ts`, `registrationPostgres.test.ts`, `migrationsPostgres.test.ts`). |

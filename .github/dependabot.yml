@@ -5,6 +5,8 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # package.json holds exact versions (tests/config/dependabot.test.ts); never widen them into ranges.
+    versioning-strategy: increase
     # Auto-merged updates run next to the production auth secrets; give bad releases time to be pulled.
     cooldown:
       default-days: 7
@@ -14,12 +16,14 @@ updates:
     groups:
       # Not auto-merged: no test pins most library defaults or the TLS path
       # (docs/sign-in.md, Library updates). lean-qr draws TOTP secrets.
+      # Every package.json dependency in better-auth's own tree is here too, zod included
+      # (tools/gate/betterAuthTree.mjs; tests/config/dependabot.test.ts).
       auth:
-        patterns: ["better-auth", "@better-auth/*", "pg", "lean-qr"]
+        patterns: ["better-auth", "@better-auth/*", "pg", "lean-qr", "zod"]
         update-types: [minor, patch]
       minor-and-patch:
         # Same as auth's patterns: a group with no patterns takes them too.
-        exclude-patterns: ["better-auth", "@better-auth/*", "pg", "lean-qr"]
+        exclude-patterns: ["better-auth", "@better-auth/*", "pg", "lean-qr", "zod"]
         update-types: [minor, patch]
 
   - package-ecosystem: github-actions
