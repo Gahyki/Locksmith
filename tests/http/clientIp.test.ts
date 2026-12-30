@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { isIP } from "node:net";
 import { test } from "node:test";
-import { clientIpReader, ipKeyPart } from "../../src/http/clientIp.js";
+import { canonicalIp, clientIpReader, forwardedClient, ipKeyPart } from "../../src/http/clientIp.js";
 import { OWNER_ENV, read, started } from "../helpers/config.js";
 
 const xff = (...lines: string[]) => {
@@ -54,4 +55,54 @@ test("trustProxyHops auto reads X-Forwarded-For only when VERCEL is set, and key
   assert.equal(ipKeyPart(null), "no-trusted-ip");
   assert.equal(ipKeyPart("2001:0db8:0001:0002:0003:0004:0005:0006"), "2001:0db8:0001:0002:0000:0000:0000:0000");
   assert.equal(ipKeyPart("192.0.2.1"), "192.0.2.1");
+});
+
+test("the parser is strict where the vectors don't reach: the IPv4 tail, what :: stands for, and the mapped prefix", () => {
+  for (const text of ["::ffff:192.0.2.256", "::ffff:192.0.2.01", "::ffff:1.2.3.4.5", "1:2:3:4::5:6:7:8"]) assert.equal(canonicalIp(text), null, text);
+  assert.equal(canonicalIp("::ffff:c000:201"), "192.0.2.1");
+  assert.equal(canonicalIp("::1:ffff:c000:201"), "0000:0000:0000:0000:0001:ffff:c000:0201");
+  assert.equal(canonicalIp("1::ffff:192.0.2.1"), "0001:0000:0000:0000:0000:ffff:c000:0201");
+  assert.equal(canonicalIp("2001:db8::ffff:c000:201"), "2001:0db8:0000:0000:0000:ffff:c000:0201");
+});
+
+test("an X-Forwarded-For entry is trimmed of spaces and tabs only", () => {
+  assert.equal(forwardedClient(" \t198.51.100.1\t ", 1), "198.51.100.1");
+  for (const entry of ["\u00a0198.51.100.1", "198.51.100.1\v", "198.51.100.1\u3000"]) assert.equal(forwardedClient(entry, 1), null, JSON.stringify(entry));
+});
+
+/** The canonical form, from Node's isIP and the URL parser's own IPv6 reading. */
+function canonicalByUrl(text: string) {
+  if (isIP(text) === 4) return text;
+  const host = new URL(`http://[${text}]/`).hostname.slice(1, -1);
+  const [left, right] = host.split("::").map((half) => (half === "" ? [] : half.split(":")));
+  const groups = (right === undefined ? left : [...left, ...Array<string>(8 - left.length - right.length).fill("0"), ...right]).map((group) => Number.parseInt(group, 16));
+  if (groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff) return `${groups[6] >> 8}.${groups[6] & 0xff}.${groups[7] >> 8}.${groups[7] & 0xff}`;
+  return groups.map((group) => group.toString(16).padStart(4, "0")).join(":");
+}
+
+test("canonicalIp agrees with Node's isIP and the URL parser on generated addresses", () => {
+  let seed = 0x9e3779b9;
+  const random = (n: number) => {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    return Math.floor(((seed >>> 0) / 2 ** 32) * n);
+  };
+  const pick = <T>(items: readonly T[]) => items[random(items.length)];
+  let valid = 0;
+  for (let index = 0; index < 20_000; index += 1) {
+    const groups = Array.from({ length: random(10) }, () => pick(["0", "00", "0000", "1", "ffff", "FFFF", "c000", "201", "db8", "12345", "g1"]));
+    // An empty group joins as "::": two times in three, and now and then a second one.
+    if (random(3) > 0) groups.splice(random(groups.length + 1), 0, "");
+    if (random(10) === 0) groups.splice(random(groups.length + 1), 0, "");
+    let text = groups.join(":").replace(/^:(?!:)/, "::").replace(/(?<!:):$/, "::");
+    if (random(3) === 0) text += `${text === "" || text.endsWith(":") ? "" : ":"}${Array.from({ length: pick([3, 4, 4, 5]) }, () => pick(["0", "1", "01", "192", "255", "256"])).join(".")}`;
+    if (isIP(text) === 0) {
+      assert.equal(canonicalIp(text), null, text);
+      continue;
+    }
+    valid += 1;
+    assert.equal(canonicalIp(text), canonicalByUrl(text), text);
+  }
+  assert.ok(valid > 2000, `${valid} valid addresses`);
 });

@@ -1,31 +1,16 @@
 // Locksmith's own TOTP (CONTRACT.md, Database: Stored formats; vectors/otpauth.json): HMAC-SHA1, 6 digits, 30 s steps.
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { base32Decode } from "./base32.js";
 
 export const STEP_MS = 30_000;
 
-const BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-
-/** RFC 4648 base32 without padding, in either case, or undefined. A length no byte string encodes to is refused. */
-function base32Decode(text: string): Buffer | undefined {
-  if (!/^[A-Za-z2-7]*$/.test(text) || ![0, 2, 4, 5, 7].includes(text.length % 8)) return undefined;
-  const bytes: number[] = [];
-  let buffer = 0;
-  let bits = 0;
-  for (const char of text.toUpperCase()) {
-    const value = BASE32.indexOf(char);
-    buffer = ((buffer << 5) | value) & 0xfff;
-    bits += 5;
-    if (bits >= 8) {
-      bits -= 8;
-      bytes.push((buffer >> bits) & 0xff);
-    }
-  }
-  return Buffer.from(bytes);
-}
-
-/** The HMAC key of a stored secret: its UTF-8, or after base32: the bytes the rest decodes to. Undefined when that fails. */
+/**
+ * The HMAC key of a stored secret: its UTF-8, or after base32: the bytes the rest decodes to. Undefined when that fails
+ * or the key is empty, since anyone can work out an empty key's codes.
+ */
 export function totpKey(stored: string): Buffer | undefined {
-  return stored.startsWith("base32:") ? base32Decode(stored.slice("base32:".length)) : Buffer.from(stored, "utf8");
+  const key = stored.startsWith("base32:") ? base32Decode(stored.slice("base32:".length)) : Buffer.from(stored, "utf8");
+  return key?.length ? key : undefined;
 }
 
 /** RFC 4226's HOTP, cut to 6 digits. */

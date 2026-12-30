@@ -51,11 +51,14 @@ export type ErrorCode = keyof typeof STATUS;
 /** The codes whose status is 429, which carry X-Retry-After. */
 export type RetryCode = { [C in ErrorCode]: (typeof STATUS)[C] extends 429 ? C : never }[ErrorCode];
 
-/** A refusal before any answer is built: the code and its message. Message text is not shared. */
+/** A refusal before any answer is built: the code and its message. No refusal is a 429. */
 export interface Refusal {
-  readonly code: ErrorCode;
+  readonly code: Exclude<ErrorCode, RetryCode>;
   readonly message: string;
 }
+
+/** What new Headers() takes, from Node's own types, so this file needs no DOM types. */
+type HeadersInit = ConstructorParameters<typeof Headers>[0];
 
 const FIXED_HEADERS = [
   ["cache-control", "no-store"],
@@ -85,7 +88,7 @@ export function errorReply(code: RetryCode, message: string, options: { retryAft
 export function errorReply(code: Exclude<ErrorCode, RetryCode>, message: string, options?: { headers?: HeadersInit }): Response;
 export function errorReply(code: ErrorCode, message: string, options: { retryAfter?: number; headers?: HeadersInit } = {}) {
   const status = STATUS[code];
-  const headers = headersOf(options.headers);
+  const headers = new Headers(options.headers);
   if (status === 429) {
     const { retryAfter } = options;
     if (retryAfter === undefined || !Number.isSafeInteger(retryAfter) || retryAfter < 0) throw new TypeError(`${code} needs a retryAfter in whole seconds`);
@@ -94,7 +97,7 @@ export function errorReply(code: ErrorCode, message: string, options: { retryAft
   return jsonReply(status, { code, message }, headers);
 }
 
-/** A bodiless 302 to baseURL's origin + target, a path that starts with one "/" and no "\". */
+/** A bodiless 302 to baseURL's origin + target, a path whose first "/" isn't followed by "/" or "\". */
 export function redirectReply(origin: string, target: string, init?: HeadersInit) {
   if (!/^\/(?![/\\])/.test(target)) throw new TypeError("a redirect target is a path on baseURL's origin");
   const headers = headersOf(init);

@@ -1,7 +1,8 @@
 // The client's address (CONTRACT.md, Wire conventions: Client IP; vectors/ip-normalize.json). The parser is
 // Locksmith's own, since new URL() writes IPv6 bracketed and compressed.
 
-const V4 = /^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])$/;
+/** IPv4 as the URL standard writes it out: four numbers 0-255, no leading zero. */
+export const IPV4 = /^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])$/;
 const GROUP = /^[0-9A-Fa-f]{1,4}$/;
 
 /** The eight 16-bit groups of an IPv6 literal, or undefined. A trailing dotted IPv4 counts as two groups. */
@@ -12,7 +13,7 @@ function v6Groups(text: string): number[] | undefined {
   const lastColon = body.lastIndexOf(":");
   const last = body.slice(lastColon + 1);
   if (last.includes(".")) {
-    if (!V4.test(last)) return undefined;
+    if (!IPV4.test(last)) return undefined;
     const [a, b, c, d] = last.split(".").map(Number);
     tail = [(a << 8) | b, (c << 8) | d];
     body = `${body.slice(0, lastColon + 1)}0:0`;
@@ -43,7 +44,7 @@ const hex4 = (group: number) => group.toString(16).padStart(4, "0");
 
 /** IPv4 as written; IPv4-mapped IPv6 as IPv4; any other IPv6 as 8 lowercase groups of 4; else null (a zone id too). */
 export function canonicalIp(text: string): string | null {
-  if (V4.test(text)) return text;
+  if (IPV4.test(text)) return text;
   const groups = v6Groups(text);
   if (groups === undefined) return null;
   if (groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff) {

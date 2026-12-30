@@ -1,4 +1,5 @@
 // The value rules of CONTRACT.md (Config, Sources and value rules; Emails) and the text rules of single keys.
+import { IPV4 } from "../http/clientIp.js";
 
 /** A number in the settings file's text that fails the integer rule, such as 10.0, 1e1 or -1. */
 export class NumberText {
@@ -52,10 +53,6 @@ export const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.
 
 /** A host the URL standard reads as an IP address: [::1], or one whose last label is a number (digits, or 0x and hex digits). */
 export const isIpHost = (host: string) => host === "[::1]" || /(?:^|\.)(?:[0-9]+|0x[0-9a-f]*)$/.test(host);
-
-const IPV4_PART = "(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])";
-/** An IPv4 address as the URL standard writes it out: four numbers 0-255, no leading zero. */
-const IPV4 = new RegExp(`^${IPV4_PART}(?:\\.${IPV4_PART}){3}$`);
 
 const BASE_URL = /^([Hh][Tt][Tt][Pp]([Ss]?)):\/\/(\[::1\]|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)(?::([1-9][0-9]{0,4}))?\/?$/;
 

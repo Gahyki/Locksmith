@@ -1,5 +1,5 @@
 // The body rule (CONTRACT.md, Wire conventions: Body rule; Pre-filter steps 3 and 4).
-import { strictJsonObject } from "./json.js";
+import { STRICT_UTF8, strictJsonObject } from "./json.js";
 import type { Refusal } from "./reply.js";
 
 export const MAX_BODY_BYTES = 10240;
@@ -12,8 +12,8 @@ const BAD_JSON: Refusal = { code: "INVALID_JSON", message: "Request body must be
 /** A request has no body when it carries neither Content-Length nor Transfer-Encoding. */
 export const declaresBody = (headers: Headers) => headers.has("content-length") || headers.has("transfer-encoding");
 
-/** Step 3: a GET with Content-Length above 0, or one that isn't a number, or any Transfer-Encoding. */
-export function getBodyRefusal(headers: Headers): Refusal | undefined {
+/** Step 3, for a GET: Content-Length above 0, or one that isn't a number, or any Transfer-Encoding. */
+export function bodyOnGetRefusal(headers: Headers): Refusal | undefined {
   const length = headers.get("content-length");
   if (headers.has("transfer-encoding") || (length !== null && !/^0+$/.test(length))) {
     return { code: "BODY_NOT_ALLOWED", message: "A GET request has no body." };
@@ -34,7 +34,7 @@ function jsonTypeRefusal(header: string | null): Refusal | undefined {
   return undefined;
 }
 
-/** Up to one byte past the cap, so a longer body shows. */
+/** The body cut to one byte past the cap, so a longer one shows. Reading stops after the chunk that passes the cap. */
 async function readCapped(body: ReadableStream<Uint8Array>) {
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
@@ -52,8 +52,6 @@ async function readCapped(body: ReadableStream<Uint8Array>) {
   return Buffer.concat(chunks, Math.min(size, MAX_BODY_BYTES + 1));
 }
 
-const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-
 /**
  * Step 4: a POST's body as an object. No declared body, or an empty JSON-typed one, reads as {}. In order: the type,
  * the encoding, the size, then strict JSON in strict UTF-8.
@@ -67,7 +65,7 @@ export async function readJsonBody(request: Request): Promise<{ body: Record<str
   if (encoding !== null && encoding.trim().toLowerCase() !== "identity") return { refused: UNREADABLE };
   const length = headers.get("content-length");
   if (length !== null && /^[0-9]+$/.test(length) && Number(length) > MAX_BODY_BYTES) return { refused: TOO_LARGE };
-  if (request.bodyUsed) throw new TypeError("the request body was already read");
+  if (request.bodyUsed || request.body?.locked) throw new TypeError("the request body was already read or locked");
   let bytes: Buffer;
   try {
     bytes = request.body === null ? Buffer.alloc(0) : await readCapped(request.body);
@@ -78,7 +76,7 @@ export async function readJsonBody(request: Request): Promise<{ body: Record<str
   if (bytes.byteLength === 0) return { body: {} };
   let text: string;
   try {
-    text = UTF8.decode(bytes);
+    text = STRICT_UTF8.decode(bytes);
   } catch {
     return { refused: BAD_JSON };
   }

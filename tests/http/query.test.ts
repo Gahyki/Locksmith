@@ -7,12 +7,13 @@ test("the reader lists exactly R13's keys and caps the raw query at 4096 charact
   assert.equal(MAX_QUERY_LENGTH, 4096);
 });
 
-test("a listed value is form-encoded visible ASCII: a raw space, a control character or a raw non-ASCII one is invalid_request", () => {
+test("a listed value is form-encoded visible ASCII, its %XX in either case: a raw space, a control character or a raw non-ASCII one is invalid_request", () => {
   for (const raw of ["code=a b&state=s", "code=a\tb", "code=\u00e9", "code=c&state=\u0000", "code=c&hd=acme.example\u212A"]) {
     assert.equal(readCallbackQuery(raw), undefined, JSON.stringify(raw));
   }
   assert.deepEqual(readCallbackQuery("code=c&utm=\u00e9 x&state=s"), { params: { code: "c", state: "s" }, use: "code" });
   assert.deepEqual(readCallbackQuery("code=%7E!*'()&state=s"), { params: { code: "~!*'()", state: "s" }, use: "code" });
+  assert.deepEqual(readCallbackQuery("code=4%2f0A%2F&state=s"), { params: { code: "4/0A/", state: "s" }, use: "code" });
 });
 
 test("an encoded BOM or line break is kept as sent, and error alone is enough", () => {

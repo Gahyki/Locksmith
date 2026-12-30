@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { readJsonBody } from "../../src/http/body.js";
+import { originRefusal } from "../../src/http/origin.js";
 import { errorReply, jsonReply, redirectReply, setFixedHeaders, STATUS } from "../../src/http/reply.js";
 
 const errors = JSON.parse(readFileSync(new URL("../../contract/errors.json", import.meta.url), "utf8"));
@@ -24,6 +26,15 @@ test("an error is exactly {code, message} with the code's status, the fixed head
   assert.deepEqual(response.headers.getSetCookie(), ["a=; Max-Age=0"]);
   assert.ok(noCors(response));
   assert.equal(await response.text(), '{"code":"BODY_TOO_LARGE","message":"Request body is too large."}');
+});
+
+test("a refusal is answered as it is, with no retry time", async () => {
+  const origin = originRefusal(new Headers(), { baseURL: "https://acme.example" });
+  assert.ok(origin);
+  assert.deepEqual(await errorReply(origin.code, origin.message).json(), origin);
+  const read = await readJsonBody(new Request("https://acme.example/x", { method: "POST", headers: { "content-type": "text/plain", "content-length": "2" }, body: "{}" }));
+  assert.ok("refused" in read);
+  assert.equal(errorReply(read.refused.code, read.refused.message).status, 415);
 });
 
 test("a 429 carries X-Retry-After in seconds, and can't be made without it", () => {

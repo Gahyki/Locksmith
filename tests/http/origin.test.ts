@@ -16,8 +16,11 @@ test("Origin missing or null is MISSING_OR_NULL_ORIGIN, and Referer never stands
   assert.equal(codeOf({ referer: "https://acme.example/sign-in" }), "MISSING_OR_NULL_ORIGIN");
 });
 
-test("any other origin is INVALID_ORIGIN, compared as sent: case, port, path and a second value included", () => {
+test("any other origin is INVALID_ORIGIN, compared as sent to baseURL's and each extra one: case, port, path and a second value included", () => {
   for (const origin of ["", "NULL", "https://evil.example", "https://ACME.example", "http://acme.example", "https://acme.example:443", "https://acme.example/", "https://acme.example.evil.example", "https://acme.example, https://acme.example"]) {
+    assert.equal(codeOf({ origin }), "INVALID_ORIGIN", origin);
+  }
+  for (const origin of ["https://APP.acme.example", "http://app.acme.example", "https://app.acme.example:443", "https://app.acme.example/", "https://app.acme.example.evil.example"]) {
     assert.equal(codeOf({ origin }), "INVALID_ORIGIN", origin);
   }
   assert.equal(codeOf({ origin: "https://app.acme.example" }, { baseURL: "https://acme.example" }), "INVALID_ORIGIN");

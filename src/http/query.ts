@@ -1,4 +1,5 @@
 // R13's query reader (CONTRACT.md, R13 step 1; vectors/callback-query.json).
+import { STRICT_UTF8 } from "./json.js";
 
 export const MAX_QUERY_LENGTH = 4096;
 
@@ -6,7 +7,6 @@ export const CALLBACK_KEYS = ["code", "state", "error", "error_description", "sc
 export type CallbackKey = (typeof CALLBACK_KEYS)[number];
 
 const LISTED: ReadonlySet<string> = new Set(CALLBACK_KEYS);
-const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /** A form-encoded value: visible ASCII, "+" for a space, "%" and two hex digits, decoding to strict UTF-8. */
 function formValue(text: string): string | undefined {
@@ -23,7 +23,7 @@ function formValue(text: string): string | undefined {
     else return undefined;
   }
   try {
-    return UTF8.decode(new Uint8Array(bytes));
+    return STRICT_UTF8.decode(new Uint8Array(bytes));
   } catch {
     return undefined;
   }

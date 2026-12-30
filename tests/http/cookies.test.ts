@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
-import { test } from "node:test";
+import crypto, { createHmac } from "node:crypto";
+import { syncBuiltinESMExports } from "node:module";
+import { mock, test } from "node:test";
 import { createAuthEndpoint } from "better-auth/api";
 import { parseCookies, signedCookie, singleCookie, unsignCookie } from "../../src/http/cookies.js";
 
@@ -44,7 +45,16 @@ test("a name sent twice is no cookie, even when both copies are validly signed; 
   assert.equal(signedCookie(cookies, "pending", SECRET), undefined);
   assert.equal(singleCookie(cookies, "other"), "1");
   assert.ok((await betterAuthCookie(header, "pending"))?.startsWith("pending:Aa1Bb2"));
-  assert.equal(signedCookie(parseCookies("pending=a; pending=a"), "pending", SECRET), undefined);
+  const same = parseCookies(`pending=${sign("pending:Aa1Bb2Cc3Dd4Ee5Ff6Gg")}; pending=${sign("pending:Aa1Bb2Cc3Dd4Ee5Ff6Gg")}`);
+  assert.equal(singleCookie(same, "pending"), undefined);
+  assert.equal(signedCookie(same, "pending", SECRET), undefined);
+});
+
+test("a name sent many times parses in linear time", () => {
+  const header = "a=;".repeat(21_845);
+  const started = performance.now();
+  assert.equal(parseCookies(header).get("a")?.length, 21_845);
+  assert.ok(performance.now() - started < 250, "parseCookies copies the values on every repeat");
 });
 
 test("the signature covers the value only, with any secret but its own refused", () => {
@@ -70,6 +80,21 @@ test("a signature that isn't 43 base64 characters and = is refused before any co
   ]) {
     assert.equal(unsignCookie(`${value}.${bad}`, SECRET), undefined, bad);
   }
-  assert.equal(unsignCookie(`.${signature}`, SECRET), undefined);
+  assert.equal(unsignCookie(`.${signatureOf("")}`, SECRET), undefined);
   assert.equal(unsignCookie("", SECRET), undefined);
+});
+
+test("the signature is compared once, in constant time", () => {
+  const value = "value.with.dots";
+  const signature = createHmac("sha256", SECRET).update(value).digest("base64");
+  const compare = mock.method(crypto, "timingSafeEqual");
+  syncBuiltinESMExports();
+  try {
+    assert.equal(unsignCookie(`${value}.${signature}`, SECRET), value);
+    assert.equal(unsignCookie(`${value}.${signature[0] === "A" ? "B" : "A"}${signature.slice(1)}`, SECRET), undefined);
+    assert.equal(compare.mock.callCount(), 2);
+  } finally {
+    mock.restoreAll();
+    syncBuiltinESMExports();
+  }
 });

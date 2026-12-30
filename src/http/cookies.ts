@@ -31,7 +31,9 @@ export function parseCookies(header: string | null): ReadonlyMap<string, readonl
     const name = header.slice(index, eq).trim();
     let value = header.slice(eq + 1, end).trim();
     if (value.codePointAt(0) === 34) value = value.slice(1, -1);
-    cookies.set(name, [...(cookies.get(name) ?? []), tryDecode(value)]);
+    const values = cookies.get(name);
+    if (values === undefined) cookies.set(name, [tryDecode(value)]);
+    else values.push(tryDecode(value));
     index = end + 1;
   }
   return cookies;
