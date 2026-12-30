@@ -92,9 +92,11 @@ class JsonTest {
         assertThat(JsUri.encodeComponent("-_.!~*'()")).isEqualTo("-_.!~*'()")
         assertThat(JsUri.decodeComponent("a%2Fb%C3%A9")).isEqualTo("a/b\u00e9")
         // Character.digit reads full-width and Arabic-Indic digits as hex; decodeURIComponent doesn't.
-        for (bad in listOf("%E9", "%Z1", "%\uff11\uff11", "%\u0661\u0661")) {
+        for (bad in listOf("%E9", "%Z1", "%4", "%\uff11\uff11", "%1\uff11", "%\u0661\u0661")) {
             assertThatThrownBy { JsUri.decodeComponent(bad) }.`as`(bad).isInstanceOf(UriError::class.java)
         }
-        assertThatThrownBy { JsUri.encodeComponent("\ud800") }.isInstanceOf(UriError::class.java)
+        for (bad in listOf("\ud800", "\udc00", "\ud800x")) {
+            assertThatThrownBy { JsUri.encodeComponent(bad) }.`as`(bad).isInstanceOf(UriError::class.java)
+        }
     }
 }

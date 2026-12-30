@@ -15,7 +15,7 @@ class Unreadable(message: String) : RuntimeException(message)
  * Auth writes only with versioned secrets, is refused as unreadable.
  */
 class SecretBox(secret: String, private val random: SecureRandom = SecureRandom()) {
-    private val key: ByteArray = MessageDigest.getInstance("SHA-256").digest(secret.toByteArray(Charsets.UTF_8))
+    private val key: ByteArray = MessageDigest.getInstance("SHA-256").digest(NodeText.utf8(secret))
 
     fun encrypt(plain: String): String {
         val nonce = ByteArray(NONCE).also(random::nextBytes)

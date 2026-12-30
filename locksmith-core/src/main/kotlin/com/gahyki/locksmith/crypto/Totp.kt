@@ -20,10 +20,13 @@ object Totp {
 
     private val generator = HmacOneTimePasswordGenerator(DIGITS)
 
-    /** The HMAC key for a stored (decrypted) secret. */
-    fun key(secret: String): ByteArray =
-        if (secret.startsWith(BASE32_PREFIX)) Base32Text.decode(secret.substring(BASE32_PREFIX.length).uppercase(Locale.ROOT))
-        else secret.toByteArray(Charsets.UTF_8)
+    /** The HMAC key for a stored (decrypted) secret. One that gives no bytes is unreadable, since HMAC needs a key. */
+    fun key(secret: String): ByteArray {
+        val key = if (secret.startsWith(BASE32_PREFIX)) Base32Text.decode(secret.substring(BASE32_PREFIX.length).uppercase(Locale.ROOT))
+        else NodeText.utf8(secret)
+        if (key.isEmpty()) throw Unreadable("The secret gives an empty key.")
+        return key
+    }
 
     fun step(nowMs: Long): Long = Math.floorDiv(nowMs, PERIOD_MS)
 

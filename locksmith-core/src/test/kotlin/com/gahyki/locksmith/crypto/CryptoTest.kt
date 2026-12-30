@@ -37,6 +37,8 @@ class CryptoTest {
         assertThat(sealed).matches("[0-9a-f]+")
         assertThat(box.decrypt(sealed)).isEqualTo("hello \u00fc")
         assertThat(sealed).isNotEqualTo(box.encrypt("hello \u00fc"))
+        assertThat(box.encrypt("")).hasSize(80)
+        assertThat(box.decrypt(box.encrypt(""))).isEmpty()
         assertThatThrownBy { SecretBox("another secret of the same kind, 32+ chars").decrypt(totpCipher) }.isInstanceOf(Unreadable::class.java)
         assertThatThrownBy { box.decrypt("\$ba\$1\$$totpCipher") }.isInstanceOf(Unreadable::class.java)
             .hasMessage("The value uses Better Auth's versioned-secret envelope.")
@@ -89,13 +91,15 @@ class CryptoTest {
     }
 
     @Test
-    fun `a base32 secret reads as Better Auth decodes it`() {
+    fun `a base32 secret reads as Better Auth decodes it, and a secret with no key bytes is unreadable`() {
         val encoded = Base32Text.encode(totpSecret.toByteArray())
         assertThat(Totp.key("base32:" + encoded.lowercase())).isEqualTo(totpSecret.toByteArray())
-        for ((text, hex) in listOf("JBSWY3DPEHPK3PXP" to "48656c6c6f21deadbeef", "ABC" to "00", "AB=CD" to "00", "ABCDEF" to "004432", "A" to "")) {
+        for ((text, hex) in listOf("JBSWY3DPEHPK3PXP" to "48656c6c6f21deadbeef", "ABC" to "00", "AB=CD" to "00", "ABCDEF" to "004432")) {
             assertThat(Hex.encode(Totp.key("base32:$text"))).`as`(text).isEqualTo(hex)
         }
         assertThatThrownBy { Totp.key("base32:AB1C") }.isInstanceOf(Unreadable::class.java)
+        assertThat(Base32Text.decode("A")).isEmpty()
+        for (secret in listOf("base32:A", "base32:", "")) assertThatThrownBy { Totp.key(secret) }.`as`(secret).isInstanceOf(Unreadable::class.java)
     }
 
     @Test
@@ -124,8 +128,11 @@ class CryptoTest {
     }
 
     @Test
-    fun `an unpaired surrogate is hashed as Node's U+FFFD bytes`() {
+    fun `an unpaired surrogate is hashed and keyed as Node's U+FFFD bytes`() {
         assertThat(NodeText.utf8("a\ud800b")).isEqualTo(byteArrayOf(0x61, 0xEF.toByte(), 0xBF.toByte(), 0xBD.toByte(), 0x62))
+        assertThat(CookieSigner("s\ud800").sign("v")).isEqualTo(CookieSigner("s\ufffd").sign("v"))
+        assertThat(SecretBox("s\ufffd").decrypt(SecretBox("s\ud800").encrypt("v"))).isEqualTo("v")
+        assertThat(Totp.key("s\ud800")).isEqualTo(Totp.key("s\ufffd"))
     }
 
     @Test
@@ -220,6 +227,17 @@ class CryptoTest {
         }
     }
 
+    /** Gives these bytes once. */
+    private class Bytes(private vararg val values: Int) : SecureRandom() {
+        private var given = false
+
+        override fun nextBytes(bytes: ByteArray) {
+            check(!given && bytes.size == values.size)
+            given = true
+            for (i in bytes.indices) bytes[i] = values[i].toByte()
+        }
+    }
+
     @Test
     fun `random text is what Better Auth makes from the same bytes`() {
         // generateId(), generateRandomString(64) and the backup codes, from Better Auth 1.7.30 with getRandomValues filling FixedBytes' bytes.
@@ -228,6 +246,8 @@ class CryptoTest {
         assertThat(BackupCodes.generate(RandomText(FixedBytes()))).containsExactly(
             "5gHsT-48jKv", "fGrS3-eFiJu", "qR2dE-pQtU5", "1cDoP-04fGr", "CnOza-BeFqR", "NyZAl-MpQ1c", "Y9kLw-X0bCn", "jKvW7-aBmNy", "uV6hI-lMxY9", "5gHsT-wX8jK",
         )
+        // 248 is the cut-off itself: Better Auth's generateId(1) skips it and reads 247 as "9".
+        assertThat(RandomText(Bytes(248, 247)).id(1)).isEqualTo("9")
         assertThatThrownBy { RandomText().string(1, "x".repeat(257)) }.isInstanceOf(IllegalArgumentException::class.java)
     }
 
@@ -247,7 +267,7 @@ class CryptoTest {
     }
 
     @Test
-    fun `NFKC matches Node 26's on every code point`() {
+    fun `NFKC matches Node 26's on each code point alone`() {
         val expected = javaClass.getResourceAsStream("/nfkc-node.txt")!!.use { it.readBytes().toString(Charsets.UTF_8) }
             .lines().first { it.startsWith("sha256 ") }.removePrefix("sha256 ")
         val digest = MessageDigest.getInstance("SHA-256")

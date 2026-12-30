@@ -8,7 +8,7 @@ import javax.crypto.spec.SecretKeySpec
 
 /** better-call's signed cookies: `encodeURIComponent(value + "." + base64(HMAC-SHA256(secret, value)))`. */
 class CookieSigner(secret: String, private val compare: (ByteArray, ByteArray) -> Boolean = ConstantTime::equals) {
-    private val key = SecretKeySpec(secret.toByteArray(Charsets.UTF_8), "HmacSHA256")
+    private val key = SecretKeySpec(NodeText.utf8(secret), "HmacSHA256")
 
     private fun mac(value: String): ByteArray = Mac.getInstance("HmacSHA256").apply { init(key) }.doFinal(NodeText.utf8(value))
 
