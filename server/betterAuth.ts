@@ -213,13 +213,13 @@ export function createAuthOptions(
       // Runs before the two-factor plugin's hook, which then finds no new session. Only over HTTP: the owner scripts sign in without TOTP to set it up.
       after: createAuthMiddleware(async (context) => {
         const made = context.context.newSession;
-        if (mode !== "http" || !made || !(context.path === "/sign-in/email" || SECOND_FACTOR_PATHS.has(context.path))) {
+        if (mode !== "http" || !made) {
           return;
         }
         const refusal: SignInRefusal | undefined =
           roleOf(made.user, config.ownerEmail) === null
             ? "NOT_ALLOWED"
-            : context.path === "/sign-in/email" && made.user.twoFactorEnabled !== true
+            : !SECOND_FACTOR_PATHS.has(context.path) && made.user.twoFactorEnabled !== true
               ? "TOTP_SETUP_UNAVAILABLE"
               : undefined;
         if (!refusal) {
