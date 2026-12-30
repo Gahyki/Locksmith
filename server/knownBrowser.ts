@@ -10,7 +10,7 @@ const SIGNATURE = /^[A-Za-z0-9+/]{43}=$/;
 
 const asciiLower = (email: string) => email.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
 
-/** The account's tag: which account a cookie is for, which only the secret's holder can tell. */
+/** The account's tag: which account a cookie is for; without the secret no one can work out an email's tag. */
 export const accountTag = (secret: string, email: string) =>
   createHmac("sha256", secret).update(`known-browser:${asciiLower(email)}`).digest("base64url");
 
