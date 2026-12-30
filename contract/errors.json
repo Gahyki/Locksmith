@@ -1,0 +1,229 @@
+{
+  "description": "The closed code registry. A JSON error body is exactly {\"code\", \"message\"}; code is one of these, with its status; message text is not shared. R13 never answers JSON past pre-filter step 3: it redirects with one of the fragment codes.",
+  "codes": {
+    "NOT_CONFIGURED": {
+      "status": 503,
+      "group": "pre-filter"
+    },
+    "NOT_FOUND": {
+      "status": 404,
+      "group": "pre-filter"
+    },
+    "BODY_NOT_ALLOWED": {
+      "status": 400,
+      "group": "pre-filter"
+    },
+    "UNSUPPORTED_MEDIA_TYPE": {
+      "status": 415,
+      "group": "pre-filter"
+    },
+    "BODY_TOO_LARGE": {
+      "status": 413,
+      "group": "pre-filter"
+    },
+    "INVALID_JSON": {
+      "status": 400,
+      "group": "pre-filter"
+    },
+    "MISSING_OR_NULL_ORIGIN": {
+      "status": 403,
+      "group": "pre-filter"
+    },
+    "INVALID_ORIGIN": {
+      "status": 403,
+      "group": "pre-filter"
+    },
+    "VALIDATION_ERROR": {
+      "status": 400,
+      "group": "pre-filter"
+    },
+    "TOO_MANY_REQUESTS": {
+      "status": 429,
+      "group": "limits"
+    },
+    "UNAVAILABLE": {
+      "status": 503,
+      "group": "server"
+    },
+    "INTERNAL_ERROR": {
+      "status": 500,
+      "group": "server"
+    },
+    "SIGNED_OUT": {
+      "status": 401,
+      "group": "account check"
+    },
+    "NOT_ALLOWED": {
+      "status": 403,
+      "group": "account check"
+    },
+    "TWO_FACTOR_REQUIRED": {
+      "status": 403,
+      "group": "account check"
+    },
+    "TWO_FACTOR_SETUP_REQUIRED": {
+      "status": 403,
+      "group": "account check"
+    },
+    "ROLE_TOO_LOW": {
+      "status": 403,
+      "group": "account check"
+    },
+    "INVALID_EMAIL": {
+      "status": 400,
+      "group": "sign-in"
+    },
+    "PASSWORD_TOO_LONG": {
+      "status": 400,
+      "group": "sign-in"
+    },
+    "INVALID_EMAIL_OR_PASSWORD": {
+      "status": 401,
+      "group": "sign-in"
+    },
+    "TOTP_SETUP_UNAVAILABLE": {
+      "status": 403,
+      "group": "sign-in"
+    },
+    "NO_PENDING_STEP": {
+      "status": 401,
+      "group": "pending step"
+    },
+    "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE": {
+      "status": 400,
+      "group": "pending step"
+    },
+    "TOTP_NOT_ENABLED": {
+      "status": 400,
+      "group": "code checks"
+    },
+    "BACKUP_CODES_NOT_ENABLED": {
+      "status": 400,
+      "group": "code checks"
+    },
+    "ACCOUNT_TEMPORARILY_LOCKED": {
+      "status": 429,
+      "group": "code checks"
+    },
+    "INVALID_CODE": {
+      "status": 401,
+      "group": "code checks"
+    },
+    "INVALID_BACKUP_CODE": {
+      "status": 401,
+      "group": "code checks"
+    },
+    "BACKUP_CODE_CONFLICT": {
+      "status": 409,
+      "group": "code checks"
+    },
+    "TOTP_ALREADY_ENABLED": {
+      "status": 409,
+      "group": "setup"
+    },
+    "INVALID_INVITE": {
+      "status": 401,
+      "group": "registration"
+    },
+    "METHOD_NOT_ALLOWED": {
+      "status": 403,
+      "group": "registration"
+    },
+    "TOTP_NOT_REQUIRED": {
+      "status": 403,
+      "group": "registration"
+    },
+    "SETUP_NOT_STARTED": {
+      "status": 400,
+      "group": "registration"
+    },
+    "CODE_REQUIRED": {
+      "status": 400,
+      "group": "registration"
+    },
+    "CODE_NOT_ALLOWED": {
+      "status": 400,
+      "group": "registration"
+    },
+    "PASSWORD_TOO_SHORT": {
+      "status": 400,
+      "group": "registration"
+    },
+    "INVALID_SETUP_CODE": {
+      "status": 401,
+      "group": "registration"
+    },
+    "TOO_MANY_SETUP_CODES": {
+      "status": 403,
+      "group": "registration"
+    },
+    "INVITE_BUSY": {
+      "status": 409,
+      "group": "registration"
+    },
+    "SIGN_IN_INCOMPLETE": {
+      "status": 403,
+      "group": "google"
+    },
+    "SESSION_NOT_FRESH": {
+      "status": 403,
+      "group": "google"
+    },
+    "GOOGLE_ALREADY_LINKED": {
+      "status": 409,
+      "group": "google"
+    }
+  },
+  "fragments": {
+    "description": "R13's redirect fragments. Outcomes: #next=code, #next=setup, #linked=google, or none (done). Errors: #error=<code> with one of these lowercase codes.",
+    "next": [
+      "code",
+      "setup"
+    ],
+    "linked": [
+      "google"
+    ],
+    "errors": [
+      "invalid_request",
+      "state_mismatch",
+      "rate_limited",
+      "server_error",
+      "access_denied",
+      "oauth_failed",
+      "email_not_verified",
+      "unsupported_email",
+      "wrong_domain",
+      "account_not_linked",
+      "signup_disabled",
+      "invite_required",
+      "invite_invalid",
+      "invite_email_mismatch",
+      "not_allowed",
+      "totp_setup_unavailable",
+      "already_linked",
+      "email_does_not_match",
+      "link_session_ended"
+    ]
+  },
+  "betterAuthErrors": {
+    "description": "On TypeScript: Better Auth 1.7.30's callback error codes and the fragment code each becomes. unable_to_link_account depends on the flow. Any code not listed becomes oauth_failed.",
+    "map": {
+      "state_mismatch": "state_mismatch",
+      "state_security_mismatch": "state_mismatch",
+      "state_not_found": "state_mismatch",
+      "state_invalid": "state_mismatch",
+      "invalid_code": "oauth_failed",
+      "unable_to_get_user_info": "oauth_failed",
+      "account_already_linked_to_different_user": "already_linked",
+      "email_does_not_match": "email_does_not_match",
+      "unable_to_create_user": "server_error",
+      "unable_to_create_session": "server_error",
+      "internal_server_error": "server_error",
+      "unable_to_link_account": {
+        "link": "link_session_ended",
+        "sign-in": "server_error"
+      }
+    },
+    "otherwise": "oauth_failed"
+  }
+}

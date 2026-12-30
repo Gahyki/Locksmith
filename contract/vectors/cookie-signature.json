@@ -1,0 +1,56 @@
+{
+  "description": "better-call 1.4.6's signed cookies, as Better Auth 1.7.30 sets them. The Set-Cookie value is encodeURIComponent(value + \".\" + base64(HMAC-SHA256(UTF-8 secret, UTF-8 value))). A reader decodes it, splits at the last dot, needs a value of at least one character and a signature of exactly 44 characters ending in =, and compares the HMAC in constant time. The signature covers the value only, never the cookie name.",
+  "secret": "contract-vector-secret-0123456789-abcdef",
+  "accepted": [
+    {
+      "value": "S3ss10nT0kenAbCdEfGhIjKlMnOpQrSt",
+      "cookie": "S3ss10nT0kenAbCdEfGhIjKlMnOpQrSt.8mHKXi%2BomACPzRp5Il4wQjhmx1ApfqSz7TjAtRoz%2F74%3D",
+      "signature": "8mHKXi+omACPzRp5Il4wQjhmx1ApfqSz7TjAtRoz/74="
+    },
+    {
+      "value": "pending:Pq7Rs8Tu9Vw0Xy1Za2Bc",
+      "cookie": "pending%3APq7Rs8Tu9Vw0Xy1Za2Bc.D3Zom1MIViCNoKgZmPdpeOQen7zDv88y6fpi%2BNNkKRA%3D",
+      "signature": "D3Zom1MIViCNoKgZmPdpeOQen7zDv88y6fpi+NNkKRA="
+    },
+    {
+      "value": "St4te-Value_0123456789abcdefghij",
+      "cookie": "St4te-Value_0123456789abcdefghij.cmwR3DbnDvdZmsmmPVcooCm8T8FTCbzYyle2joIM0gM%3D",
+      "signature": "cmwR3DbnDvdZmsmmPVcooCm8T8FTCbzYyle2joIM0gM="
+    },
+    {
+      "value": "with.a.dot",
+      "cookie": "with.a.dot.X3Cb8cHStmhIIWoUhfKJZWX3gVc5S%2BC717IHk48n5m8%3D",
+      "signature": "X3Cb8cHStmhIIWoUhfKJZWX3gVc5S+C717IHk48n5m8="
+    }
+  ],
+  "refused": [
+    {
+      "cookie": "X3ss10nT0kenAbCdEfGhIjKlMnOpQrSt.8mHKXi%2BomACPzRp5Il4wQjhmx1ApfqSz7TjAtRoz%2F74%3D",
+      "reason": "the value changed"
+    },
+    {
+      "cookie": "S3ss10nT0kenAbCdEfGhIjKlMnOpQrSt.syVgn43gC%2FbiDcA4XNIpkx31jPRJRB1tk4ecOWtm6RM%3D",
+      "reason": "signed with another secret"
+    },
+    {
+      "cookie": "S3ss10nT0kenAbCdEfGhIjKlMnOpQrSt.8mHKXi%2BomACPzRp5Il4wQjhmx1ApfqSz7TjAtRoz%2F74",
+      "reason": "a 43-character signature"
+    },
+    {
+      "cookie": "S3ss10nT0kenAbCdEfGhIjKlMnOpQrSt.8mHKXi%2BomACPzRp5Il4wQjhmx1ApfqSz7TjAtRoz%2F74A",
+      "reason": "44 characters that don't end in ="
+    },
+    {
+      "cookie": "S3ss10nT0kenAbCdEfGhIjKlMnOpQrSt8mHKXi%2BomACPzRp5Il4wQjhmx1ApfqSz7TjAtRoz%2F74%3D",
+      "reason": "no dot"
+    },
+    {
+      "cookie": ".8mHKXi%2BomACPzRp5Il4wQjhmx1ApfqSz7TjAtRoz%2F74%3D",
+      "reason": "nothing before the dot"
+    },
+    {
+      "cookie": "S3ss10nT0kenAbCdEfGhIjKlMnOpQrSt",
+      "reason": "unsigned"
+    }
+  ]
+}

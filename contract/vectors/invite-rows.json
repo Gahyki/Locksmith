@@ -1,0 +1,72 @@
+{
+  "description": "One verification row per open invite. token = 32 letters and digits, carried only in the link's #invite= fragment and in POST bodies; identifier = \"invite:\" + token, stored as base64url-nopad(SHA-256(UTF-8 identifier)). value is strict JSON with exactly the keys kind (\"invite\"), inviteKind (operator, self or owner), email, role, createdAt (epoch milliseconds), wrongCodes (0-5), and, after R8, setup {secret, backupCodes} encrypted as in encryption.json; writers write the keys in this order, so open invites can be listed by the value prefix {\"kind\":\"invite\",. The link is baseURL + pages.signIn + \"#invite=\" + token, here with the default pages.",
+  "secret": "contract-vector-secret-0123456789-abcdef",
+  "tokenPattern": "^[A-Za-z0-9]{32}$",
+  "rows": [
+    {
+      "token": "Inv1teT0kenAbCdEfGhIjKlMnOpQrStU",
+      "identifier": "invite:Inv1teT0kenAbCdEfGhIjKlMnOpQrStU",
+      "storedIdentifier": "LG9fFLa1wF2HApgBshoyADqeYaN_rGpYQY7uULjjiJw",
+      "link": "https://acme.example/sign-in#invite=Inv1teT0kenAbCdEfGhIjKlMnOpQrStU",
+      "value": "{\"kind\":\"invite\",\"inviteKind\":\"operator\",\"email\":\"ana@acme.example\",\"role\":\"member\",\"createdAt\":1767225600000,\"wrongCodes\":0}"
+    },
+    {
+      "token": "se1fInv1te0123456789abcdefABCDEF",
+      "identifier": "invite:se1fInv1te0123456789abcdefABCDEF",
+      "storedIdentifier": "GfDnNeFzfhHamou0wSorHbalzFRKONsmXY-voBNZJ28",
+      "link": "https://acme.example/sign-in#invite=se1fInv1te0123456789abcdefABCDEF",
+      "value": "{\"kind\":\"invite\",\"inviteKind\":\"self\",\"email\":\"bo@acme.example\",\"role\":\"member\",\"createdAt\":1767225600000,\"wrongCodes\":0}"
+    },
+    {
+      "token": "0wnerInv1teZYXWVUTSRQPONMLKJIHGF",
+      "identifier": "invite:0wnerInv1teZYXWVUTSRQPONMLKJIHGF",
+      "storedIdentifier": "LYRkATPVXTqAcYY4Z9DeduC1cNquG4CkghUoVuG4FnE",
+      "link": "https://acme.example/sign-in#invite=0wnerInv1teZYXWVUTSRQPONMLKJIHGF",
+      "value": "{\"kind\":\"invite\",\"inviteKind\":\"owner\",\"email\":\"owner@acme.example\",\"role\":\"owner\",\"createdAt\":1767225600000,\"wrongCodes\":0}"
+    },
+    {
+      "token": "Started1nv1te9876543210zyxwvutsr",
+      "identifier": "invite:Started1nv1te9876543210zyxwvutsr",
+      "storedIdentifier": "sT0zWZT5eAtRIMICAc505wS1a6_wdmUCStVPlwXXbVc",
+      "link": "https://acme.example/sign-in#invite=Started1nv1te9876543210zyxwvutsr",
+      "value": "{\"kind\":\"invite\",\"inviteKind\":\"operator\",\"email\":\"cy@acme.example\",\"role\":\"member\",\"createdAt\":1767225600000,\"wrongCodes\":2,\"setup\":{\"secret\":\"2224e3ce72535d556248ad4b74578ed3149afa36d8dfdd83f146fcedf8a7289ef1505d8f9798f1b6c03232e26b5eeeb77db67aa79e56162b25c9eb64a42677da3879f59fd44f9d77\",\"backupCodes\":\"984fad8cbeae8d62fd03cf3be4e01e861a733553d97a4b47fc7ffb9ad62dc1f6049d8451e58b8091ceab4abf1c3c48d0ea2460a59e6eea801a5f3078d2a369b70685294ee81831c96380a2e6fa06b41330a30a8d39e05fac306516543cad323bf6c041851e19f8afd3b24243b98cbdf8abd12aab2ca70c25f57b5ae6cf0efa4790ff467ee61d26d9de520e505565af2e07998be7ec23eaf50ece95e2f31174da131340c9204507ec8ac3d1e5433f93af60163a1359\"}}"
+    }
+  ],
+  "plain": {
+    "secret": "Tq7mR2xV9pLk4sWz8nB1cY6dF3gH5jK0",
+    "backupCodes": [
+      "a1b2c-d3e4f",
+      "G5h6J-k7L8m",
+      "n9P0q-R1s2T",
+      "u3V4w-X5y6Z",
+      "7a8B9-c0D1e",
+      "F2g3H-4i5J6",
+      "k7L8m-9N0o1",
+      "P2q3R-s4T5u",
+      "6V7w8-X9y0Z",
+      "aB1cD-2eF3g"
+    ]
+  },
+  "refusedValues": [
+    {
+      "value": "{\"kind\":\"invite\",\"email\":\"ana@acme.example\",\"createdAt\":1767225600000,\"wrongCodes\":0}",
+      "reason": "no inviteKind or role: the pre-library form"
+    },
+    {
+      "value": "{\"kind\":\"invite\",\"inviteKind\":\"admin\",\"email\":\"ana@acme.example\",\"role\":\"member\",\"createdAt\":1767225600000,\"wrongCodes\":0}",
+      "reason": "an unknown invite kind"
+    },
+    {
+      "value": "{\"kind\":\"invite\",\"inviteKind\":\"operator\",\"email\":\"ana@acme.example\",\"role\":\"member\",\"createdAt\":1767225600000,\"wrongCodes\":6}",
+      "reason": "wrongCodes above 5"
+    },
+    {
+      "value": "{\"kind\":\"invite\",\"inviteKind\":\"operator\",\"email\":\"ana@acme.example\",\"role\":\"member\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"wrongCodes\":0}",
+      "reason": "createdAt as a string"
+    },
+    {
+      "value": "{\"kind\":\"invite\",\"inviteKind\":\"operator\",\"email\":\"ana@acme.example\",\"role\":\"member\",\"createdAt\":1767225600000,\"wrongCodes\":0,\"setup\":{\"secret\":\"2224e3ce72535d556248ad4b74578ed3149afa36d8dfdd83f146fcedf8a7289ef1505d8f9798f1b6c03232e26b5eeeb77db67aa79e56162b25c9eb64a42677da3879f59fd44f9d77\"}}",
+      "reason": "setup without backupCodes"
+    }
+  ]
+}

@@ -82,7 +82,9 @@ This is security work, and TypeScript flags none of it. Find every place by hand
 | `scripts/create-owner.ts`, `reset-owner.ts`, `check-owner.ts`, `sign-out-owner.ts`, `invite.ts` | The `owner:*` entry points. |
 | `scripts/ownerSetup.ts`, `ownerScript.ts`, `inviteCommand.ts`, `liveCheck.ts`, `terminalQr.ts` | What the owner scripts do: setup, prompts, invites, the live check, the terminal QR code. |
 | `scripts/db-migrate.ts`, `db-generate-migration.ts` | `npm run db:migrate` and `npm run db:generate`. |
-| `tests/` | Unit and Postgres tests, one folder per source folder, plus `tests/config/` (pins). |
+| `tests/` | Unit and Postgres tests, one folder per source folder, plus `tests/config/` and `tests/repo/` (pins). |
+| `contract/` | The contract both branches build to: `CONTRACT.md`, the routes, codes and config data, the shared migrations, schema snapshots and vectors. The owner signs off its text. |
+| `tools/vectors/` | Writes `contract/`'s generated files: `NODE_ENV=production node tools/vectors/generate.mjs`, and `node tools/vectors/schema.mjs <loopback Postgres URL>` for `schema/migrated.json`. |
 | `tools/gate/betterAuthTree.mjs` | Lists the packages in Better Auth's dependency tree from `package-lock.json`, and the ones two lockfiles differ on. Plain Node, no dependencies. Security rule 13. |
 | `.github/` | CI, Dependabot, and auto-merge for low-risk Dependabot groups into `main`. |
 
@@ -109,6 +111,8 @@ TEST_DATABASE_URL=postgres://postgres:localtest@127.0.0.1:5433/postgres npm test
 | `tests/config/dependabot.test.ts` | `.github/dependabot.yml`'s `auth` group, `package.json`'s exact versions (`.npmrc` sets `save-exact`), Better Auth's tree in `package-lock.json`, and the versions of `@better-auth/core` and `@better-auth/utils`. |
 | `tests/config/workflows.test.ts` | The guards in `.github/workflows/`: each tree step and the steps before it, word for word apart from comments and action versions; `better-auth-gate` (no job-level `if`, the same Postgres step as `backend-tests`); auto-merge's start condition, author and base checks, and write token. |
 | `tests/db/authSchema.test.ts`, `migrationsPostgres.test.ts` | `db/migrations/` and the auth options. |
+| `tests/repo/contractPin.test.ts` | `contract/CONTRACT.md` and the contract's JSON files, the migrations and `SHA256SUMS`, and `contract/migrations/0001`-`0002` with `db/migrations/`. |
+| `tests/tools/vectors/` | `contract/`'s generated files and a fresh run of `tools/vectors`; the migrations on Postgres and `schema/migrated.json`. |
 | `tests/scripts/ownerScripts.test.ts` | `APP_HOST` and `docs/sign-in.md`'s `BETTER_AUTH_URL` line. |
 | Tests that read `docs/sign-in.md` | Its quoted prompts, log lines and SQL (`auth.test.ts`, `ownerScripts*.test.ts`, `registrationPostgres.test.ts`, `migrationsPostgres.test.ts`). |
 | `auth.test.ts`, `registrationLog.test.ts`, `liveCheck.test.ts`, `ownerTerminal.test.ts`, `ownerScripts.test.ts` | The exact alert and error texts, which name `docs/sign-in.md` sections. |

@@ -1,0 +1,663 @@
+{
+  "description": "The route table on Better Auth's paths, relative to basePath, with each route's predicate, schema, per-IP limit, budget, route class and cookie outcomes; the cookies, the per-outcome Set-Cookie sets, the budgets and the answer shapes. The only source of these numbers on both branches. A predicate names a derived value of CONTRACT.md (Config).",
+  "routes": [
+    {
+      "id": "R1",
+      "method": "GET",
+      "path": "/methods",
+      "on": "always",
+      "query": {},
+      "perIp": null,
+      "budget": null,
+      "class": null,
+      "reads": [],
+      "answers": {
+        "200": "methods"
+      },
+      "logged": false
+    },
+    {
+      "id": "R2",
+      "method": "GET",
+      "path": "/get-session",
+      "on": "always",
+      "query": {},
+      "perIp": null,
+      "budget": null,
+      "class": null,
+      "reads": [
+        "session_token"
+      ],
+      "answers": {
+        "200": "next.done or null"
+      },
+      "logged": false
+    },
+    {
+      "id": "R3",
+      "method": "POST",
+      "path": "/sign-out",
+      "on": "always",
+      "body": {},
+      "perIp": {
+        "max": 100,
+        "window": 10
+      },
+      "budget": null,
+      "class": null,
+      "reads": [
+        "session_token",
+        "pending"
+      ],
+      "answers": {
+        "200": "success"
+      },
+      "cookies": {
+        "with a sent session_token or pending": "signedOut",
+        "with neither": "none"
+      },
+      "logged": false
+    },
+    {
+      "id": "R4",
+      "method": "POST",
+      "path": "/sign-in/email",
+      "on": "signIn ∋ password",
+      "body": {
+        "email": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string"
+        }
+      },
+      "perIp": {
+        "max": 3,
+        "window": 10
+      },
+      "budget": "signIn",
+      "class": "A",
+      "reads": [
+        "session_token"
+      ],
+      "answers": {
+        "200": "next.done, next.code or next.setup"
+      },
+      "cookies": {
+        "done": "sessionMinted",
+        "code": "pendingMade",
+        "setup": "pendingMade",
+        "refused after a right password": "firstFactorEnded"
+      },
+      "logged": true
+    },
+    {
+      "id": "R5",
+      "method": "POST",
+      "path": "/two-factor/verify-totp",
+      "on": "totpOn",
+      "body": {
+        "code": {
+          "type": "string",
+          "pattern": "^[0-9]{6}$"
+        }
+      },
+      "perIp": {
+        "max": 3,
+        "window": 10
+      },
+      "budget": "code",
+      "class": "B",
+      "reads": [
+        "pending"
+      ],
+      "pendingKind": "code",
+      "answers": {
+        "200": "next.done"
+      },
+      "cookies": {
+        "done": "sessionMinted",
+        "tries used up": "pendingEnded"
+      },
+      "logged": true
+    },
+    {
+      "id": "R6",
+      "method": "POST",
+      "path": "/two-factor/verify-backup-code",
+      "on": "totpOn",
+      "body": {
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$"
+        }
+      },
+      "perIp": {
+        "max": 3,
+        "window": 10
+      },
+      "budget": "code",
+      "class": "B",
+      "reads": [
+        "pending"
+      ],
+      "pendingKind": "code",
+      "answers": {
+        "200": "next.done"
+      },
+      "cookies": {
+        "done": "sessionMinted",
+        "tries used up": "pendingEnded"
+      },
+      "logged": true
+    },
+    {
+      "id": "R7",
+      "method": "POST",
+      "path": "/register/check",
+      "on": "passwordRedemption || googleInvites",
+      "body": {
+        "token": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9]{32}$"
+        }
+      },
+      "perIp": {
+        "max": 5,
+        "window": 60
+      },
+      "budget": "register",
+      "class": "A",
+      "reads": [],
+      "answers": {
+        "200": "inviteCheck"
+      },
+      "logged": true
+    },
+    {
+      "id": "R8",
+      "method": "POST",
+      "path": "/register/start",
+      "on": "passwordRedemption && inviteTotp",
+      "body": {
+        "token": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9]{32}$"
+        }
+      },
+      "perIp": {
+        "max": 5,
+        "window": 60
+      },
+      "budget": "register",
+      "class": "A",
+      "reads": [],
+      "answers": {
+        "200": "next.setup"
+      },
+      "logged": true
+    },
+    {
+      "id": "R9",
+      "method": "POST",
+      "path": "/register/finish",
+      "on": "passwordRedemption",
+      "body": {
+        "token": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9]{32}$"
+        },
+        "password": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^[0-9]{6}$",
+          "optional": true
+        }
+      },
+      "perIp": {
+        "max": 5,
+        "window": 60
+      },
+      "budget": "register",
+      "class": "A",
+      "reads": [],
+      "answers": {
+        "200": "next.backup-codes or next.done"
+      },
+      "cookies": {
+        "backup-codes": "sessionMinted",
+        "done": "sessionMinted"
+      },
+      "logged": true
+    },
+    {
+      "id": "R11",
+      "method": "POST",
+      "path": "/sign-up/request",
+      "on": "signUp ∋ password",
+      "body": {
+        "email": {
+          "type": "string"
+        }
+      },
+      "perIp": {
+        "max": 3,
+        "window": 60
+      },
+      "budget": "signUp",
+      "class": "A",
+      "reads": [],
+      "answers": {
+        "200": "empty"
+      },
+      "logged": true
+    },
+    {
+      "id": "R12",
+      "method": "POST",
+      "path": "/sign-in/social",
+      "on": "signIn ∋ google",
+      "body": {
+        "provider": {
+          "type": "const",
+          "value": "google"
+        },
+        "additionalData": {
+          "type": "object",
+          "optional": true,
+          "keys": {
+            "invite": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9]{32}$"
+            }
+          }
+        }
+      },
+      "perIp": {
+        "max": 10,
+        "window": 60
+      },
+      "budget": "social",
+      "class": "A",
+      "reads": [],
+      "answers": {
+        "200": "url"
+      },
+      "cookies": {
+        "200": "googleStarted"
+      },
+      "logged": true
+    },
+    {
+      "id": "R13",
+      "method": "GET",
+      "path": "/callback/google",
+      "on": "signIn ∋ google",
+      "query": "callback",
+      "perIp": {
+        "max": 10,
+        "window": 60
+      },
+      "budget": "social",
+      "class": "A",
+      "reads": [
+        "state",
+        "session_token"
+      ],
+      "answers": {
+        "302": "redirect"
+      },
+      "cookies": {
+        "done": [
+          "sessionMinted",
+          "stateEnded"
+        ],
+        "link done": [
+          "stateEnded"
+        ],
+        "code": [
+          "pendingMade",
+          "stateEnded"
+        ],
+        "setup": [
+          "pendingMade",
+          "stateEnded"
+        ],
+        "not_allowed or totp_setup_unavailable": [
+          "firstFactorEnded",
+          "stateEnded"
+        ],
+        "any other error once Better Auth's state check has passed": [
+          "stateEnded"
+        ],
+        "invalid_request, rate_limited, a state_mismatch before that check, and the wrapper's server_error": "none"
+      },
+      "logged": true
+    },
+    {
+      "id": "R14",
+      "method": "POST",
+      "path": "/link-social",
+      "on": "linkOn",
+      "body": {
+        "provider": {
+          "type": "const",
+          "value": "google"
+        }
+      },
+      "perIp": {
+        "max": 10,
+        "window": 60
+      },
+      "budget": "social",
+      "class": "A",
+      "reads": [
+        "session_token"
+      ],
+      "answers": {
+        "200": "url"
+      },
+      "cookies": {
+        "200": "googleStarted"
+      },
+      "logged": true
+    },
+    {
+      "id": "R15",
+      "method": "POST",
+      "path": "/totp-setup/start",
+      "on": "setupOn",
+      "body": {},
+      "perIp": {
+        "max": 5,
+        "window": 60
+      },
+      "budget": null,
+      "class": null,
+      "reads": [
+        "pending"
+      ],
+      "pendingKind": "setup",
+      "answers": {
+        "200": "next.setup"
+      },
+      "logged": true
+    },
+    {
+      "id": "R16",
+      "method": "POST",
+      "path": "/totp-setup/finish",
+      "on": "setupOn",
+      "body": {
+        "code": {
+          "type": "string",
+          "pattern": "^[0-9]{6}$"
+        }
+      },
+      "perIp": {
+        "max": 5,
+        "window": 60
+      },
+      "budget": "setup",
+      "class": "C",
+      "reads": [
+        "pending"
+      ],
+      "pendingKind": "setup",
+      "answers": {
+        "200": "next.backup-codes"
+      },
+      "cookies": {
+        "backup-codes": "sessionMinted",
+        "tries used up or a lost consume": "pendingEnded"
+      },
+      "logged": true
+    }
+  ],
+  "retired": [
+    {
+      "id": "R10",
+      "note": "Google invites ride R12's additionalData.invite."
+    }
+  ],
+  "neverRouted": [
+    "POST /sign-up/email",
+    "every /two-factor/* path but R5 and R6",
+    "/change-*",
+    "/update-*",
+    "/delete-user",
+    "/revoke-*",
+    "/request-password-reset",
+    "/reset-password*",
+    "/verify-email",
+    "/send-verification-email",
+    "/get-access-token",
+    "/refresh-token",
+    "/account-info",
+    "/list-accounts",
+    "/list-sessions",
+    "/unlink-account",
+    "/error",
+    "/ok",
+    "POST /callback/*",
+    "GET /callback/<any provider but google>",
+    "HEAD and OPTIONS on every path",
+    "every other path Better Auth serves"
+  ],
+  "perIpPrune": "On a reset, every rateLimit row with lastRequest < now - W is deleted, W = max(10, 60, every perIp window here), in seconds.",
+  "budgets": {
+    "signIn": {
+      "key": "/sign-in/email",
+      "perMinute": 20,
+      "perHour": 40,
+      "perClientPerHour": 10,
+      "covers": [
+        "R4"
+      ]
+    },
+    "register": {
+      "key": "/register",
+      "perMinute": 10,
+      "perHour": 30,
+      "perClientPerHour": 8,
+      "covers": [
+        "R7",
+        "R8",
+        "R9"
+      ]
+    },
+    "code": {
+      "key": "/two-factor",
+      "perMinute": 10,
+      "perHour": 60,
+      "perClientPerHour": 15,
+      "covers": [
+        "R5",
+        "R6"
+      ]
+    },
+    "setup": {
+      "key": "/totp-setup",
+      "perMinute": 10,
+      "perHour": 30,
+      "perClientPerHour": 8,
+      "covers": [
+        "R16"
+      ]
+    },
+    "signUp": {
+      "key": "/sign-up",
+      "perMinute": 10,
+      "perHour": 30,
+      "perClientPerHour": 8,
+      "covers": [
+        "R11"
+      ]
+    },
+    "social": {
+      "key": "/social",
+      "perMinute": 20,
+      "perHour": 100,
+      "perClientPerHour": 25,
+      "covers": [
+        "R12",
+        "R13",
+        "R14"
+      ]
+    }
+  },
+  "cookies": {
+    "name": "(baseURL is https ? \"__Secure-\" : \"\") + cookiePrefix + \".\" + name",
+    "attributes": "Path=/; HttpOnly; SameSite=Lax, plus Secure on https; no Domain unless relax.cookieDomain",
+    "signing": "vectors/cookie-signature.json",
+    "list": {
+      "session_token": {
+        "signed": true,
+        "maxAge": 86400,
+        "value": "the session's token"
+      },
+      "pending": {
+        "signed": true,
+        "maxAge": 600,
+        "value": "the pending row's unhashed identifier"
+      },
+      "state": {
+        "signed": true,
+        "maxAge": 300,
+        "value": "the OAuth state"
+      },
+      "session_data": {
+        "set": false
+      },
+      "dont_remember": {
+        "set": false
+      }
+    }
+  },
+  "cookieSets": {
+    "description": "Each outcome's Set-Cookie headers, as sets of cookie names (order not shared). An expiry is the cookie with an empty value and Max-Age=0. An answer no route lists here writes no Set-Cookie.",
+    "sessionMinted": {
+      "sets": [
+        "session_token"
+      ],
+      "expires": [
+        "pending",
+        "session_data",
+        "dont_remember"
+      ]
+    },
+    "pendingMade": {
+      "sets": [
+        "pending"
+      ],
+      "expires": [
+        "session_token",
+        "session_data",
+        "dont_remember"
+      ]
+    },
+    "firstFactorEnded": {
+      "sets": [],
+      "expires": [
+        "session_token",
+        "session_data",
+        "dont_remember"
+      ]
+    },
+    "pendingEnded": {
+      "sets": [],
+      "expires": [
+        "pending"
+      ]
+    },
+    "signedOut": {
+      "sets": [],
+      "expires": [
+        "session_token",
+        "session_data",
+        "dont_remember"
+      ],
+      "alsoExpires": {
+        "pending": "when a pending cookie was sent"
+      }
+    },
+    "googleStarted": {
+      "sets": [
+        "state"
+      ],
+      "expires": []
+    },
+    "stateEnded": {
+      "sets": [],
+      "expires": [
+        "state"
+      ]
+    }
+  },
+  "shapes": {
+    "methods": {
+      "signIn": [
+        "password",
+        "google"
+      ],
+      "signUp": [
+        "invite",
+        "password",
+        "google"
+      ],
+      "twoFactor": [
+        "totp"
+      ]
+    },
+    "next.code": {
+      "next": "code"
+    },
+    "next.setup": {
+      "next": "setup",
+      "qr": "otpauth URI",
+      "key": "base32 secret, no padding"
+    },
+    "next.backup-codes": {
+      "next": "backup-codes",
+      "codes": "10 codes xxxxx-xxxxx"
+    },
+    "next.done": {
+      "next": "done",
+      "account": "account"
+    },
+    "account": {
+      "email": "string",
+      "emailVerified": "boolean",
+      "role": "string",
+      "roleLabel": "string",
+      "twoFactorEnabled": "boolean",
+      "methods": [
+        "password",
+        "google"
+      ],
+      "session": {
+        "createdAt": "time",
+        "expiresAt": "time",
+        "twoFactorVerified": "boolean"
+      }
+    },
+    "inviteCheck": {
+      "email": "string",
+      "methods": [
+        "password",
+        "google"
+      ],
+      "totp": "boolean"
+    },
+    "url": {
+      "url": "Google's authorization URL"
+    },
+    "success": {
+      "success": true
+    },
+    "empty": {},
+    "redirect": "302, no body, Location on baseURL's origin"
+  }
+}
