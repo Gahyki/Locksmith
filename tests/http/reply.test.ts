@@ -75,6 +75,8 @@ test("a 429 that waits carries X-Retry-After, at least 1 whole second, and can't
     // @ts-expect-error a 429 that waits needs a whole number of seconds
     assert.throws(() => errorReply("TOO_MANY_REQUESTS", { retryAfter }), TypeError, String(retryAfter));
   }
+  // @ts-expect-error a 429 that waits needs retryAfter
+  assert.throws(() => errorReply("TOO_MANY_REQUESTS"), TypeError);
   const setupCodes = errorReply("TOO_MANY_SETUP_CODES");
   assert.equal(setupCodes.status, 429);
   assert.equal(setupCodes.headers.get("x-retry-after"), null);
