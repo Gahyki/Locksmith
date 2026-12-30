@@ -180,7 +180,7 @@ export async function inviteRowVectors() {
   const operator = { kind: "invite", inviteKind: "operator", email: "ana@acme.example", role: "member", createdAt, wrongCodes: 0 };
   return {
     description:
-      "One verification row per open invite. token = 32 letters and digits, carried only in the link's #invite= fragment and in POST bodies; identifier = \"invite:\" + token, stored as base64url-nopad(SHA-256(UTF-8 identifier)). value is strict JSON with exactly the keys kind (\"invite\"), inviteKind (operator, self or owner), email, role, createdAt (epoch milliseconds), wrongCodes (0-5), and, after R8, setup {secret, backupCodes} encrypted as in encryption.json; writers write the keys in this order, so open invites can be listed by the value prefix {\"kind\":\"invite\",. The link is baseURL + pages.signIn + \"#invite=\" + token, here with the default pages.",
+      "One verification row per open invite. token = 32 letters and digits, carried only in the link's #invite= fragment and in POST bodies; identifier = \"invite:\" + token, stored as base64url-nopad(SHA-256(UTF-8 identifier)). value is strict JSON with exactly the keys kind (\"invite\"), inviteKind (operator, self or owner), email, role, createdAt (epoch milliseconds), wrongCodes (0-5), and, after R8, setup {secret, backupCodes} encrypted as in encryption.json; writers write the keys in this order, so open invites can be listed by the value prefix {\"kind\":\"invite\",. The link is baseURL's origin + pages.signIn + \"#invite=\" + token, here with the default pages.",
     secret: SECRET,
     tokenPattern: "^[A-Za-z0-9]{32}$",
     rows: [

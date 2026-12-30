@@ -366,8 +366,40 @@ test("CONTRACT.md's answer shapes are routes.json's: the next-step shapes, Accou
   assert.deepEqual(shapeKeys(methods[1]), jsonKeys(shapes.methods));
   const lists = Object.fromEntries([...methods[2].matchAll(/`(\w+)` (?:⊆|is) `(\[[^\]]*\])`/g)].map(([, key, list]) => [key, JSON.parse(list)]));
   assert.deepEqual(lists, shapes.methods);
-  const order = ticks(text.match(/^Written as a list, .+ a set of sign-in methods is in the order (.+)\.$/m)?.[1] ?? "");
-  for (const list of [shapes.methods.signIn, shapes.account.methods, shapes.inviteCheck.methods]) assert.deepEqual(list, order);
+  const answers = text.match(/^In answers \((.+?)\), a list of sign-in methods is in the order (.+?), as R7 writes `methods\(k\)`\. The fingerprint sorts its lists instead \(Fingerprint\)\.$/m);
+  assert.ok(answers, "the order of sign-in methods in answers, and only there");
+  assert.equal(answers[1], "R1, R7 and `Account`");
+  const order = ticks(answers[2]);
+  for (const list of [shapes.methods.signIn, shapes.inviteCheck.methods, shapes.account.methods]) assert.deepEqual(list, order);
+});
+
+test("the fingerprint sorts signIn and signUp by code unit, not in the answers' order", () => {
+  const sorted = section("### Fingerprint").match(/A list the table calls sorted is in UTF-16 code unit order, as JCS orders keys, so `signIn` with both methods is `(\[[^\]]+\])`:/)?.[1];
+  assert.ok(sorted, "the sort order");
+  assert.deepEqual(JSON.parse(sorted), ["google", "password"]);
+  assert.ok(tableRows("| Key | Value |").some(([key, value]) => key === "`signIn`, `signUp`" && value === "sorted lists"));
+  let both = 0;
+  for (const item of cases) {
+    if (!item.effective) continue;
+    for (const key of ["signIn", "signUp"]) {
+      const list = item.effective[key] as string[];
+      assert.deepEqual(list, [...list].sort(), `${item.id}: ${key}`);
+    }
+    if ((item.effective.signIn as string[]).length === 2) both += 1;
+  }
+  assert.ok(both >= 2, String(both));
+});
+
+test("CONTRACT.md says baseURL's origin everywhere but baseURL's own rule and the fingerprint row", () => {
+  assert.match(section("## Wire conventions"), /^`baseURL` stands for its origin everywhere but its own rule \(V10\): scheme and host lowercased, no default port, no trailing `\/`/m);
+  const raw = text.split("\n").filter((line) => line.replaceAll("`baseURL`'s origin", "").includes("baseURL"));
+  const allowed = ["- **V10** The `baseURL`", "| `baseURL` | its origin:", "`baseURL` stands for its origin"];
+  assert.equal(raw.length, allowed.length, raw.join("\n"));
+  for (const [at, line] of raw.entries()) assert.ok(line.startsWith(allowed[at]), line);
+  assert.match(routes.shapes.redirect, /baseURL's origin/);
+  assert.match(routes.cookies.name, /^\(baseURL's origin is https \?/);
+  const rule = (options.options as (Option & { rule?: string })[]).find((option) => option.key === "baseURL")?.rule ?? "";
+  assert.match(rule, /Recorded, and used everywhere else, as its origin:/);
 });
 
 test("routes.json's code and token patterns are the vectors' formats", () => {
@@ -500,6 +532,9 @@ test("strictJson refuses what CONTRACT.md's settings file rule refuses", () => {
 
 test("cases.json: known verdicts, routes and env names; a fingerprint exactly when a case starts", () => {
   assert.equal(new Set(cases.map((item) => item.id)).size, cases.length);
+  assert.match(text, /^- \*\*V28\*\* .+ V28 is then the only problem reported: no other rule runs, not even one that reads only env or code\.$/m);
+  // An env value that alone is refused, next to a V28 file, is still V28 alone.
+  assert.ok(cases.some((item) => item.input.fileText !== undefined && !strictJson(item.input.fileText) && "BETTER_AUTH_SECRETS" in item.input.env), "V28 next to V11's env");
   // V11's names are Better Auth's own, which a case must be able to set.
   const envs = new Set([...(options.options as Option[]).flatMap((option) => (option.env === undefined ? [] : [option.env].flat())), "BETTER_AUTH_SECRETS", "BETTER_AUTH_TRUSTED_ORIGINS"]);
   const routeIds = new Set(routeList.map((route) => route.id));
@@ -509,7 +544,7 @@ test("cases.json: known verdicts, routes and env names; a fingerprint exactly wh
     if (item.input.fileText !== undefined) assert.deepEqual(item.input.file, parsedObject(item.input.fileText), `${item.id}: file is what JSON.parse makes of fileText`);
     const strict = strictJson(item.input.fileText ?? JSON.stringify(item.input.file));
     for (const expect of [item.ts, item.kotlin]) if (expect !== null) assert.deepEqual(expect.problems.includes("V28"), !strict, `${item.id}: V28`);
-    if (!strict) for (const expect of [item.ts, item.kotlin]) assert.deepEqual(expect?.problems, ["V28"], `${item.id}: no other rule reads the file`);
+    if (!strict) for (const expect of [item.ts, item.kotlin]) assert.deepEqual(expect?.problems, ["V28"], `${item.id}: V28 is then the only problem`);
     const unknownKeys = Object.keys(item.input.file).filter((key) => !roots.has(key));
     if (!item.ts?.problems.includes("V19") && !item.kotlin?.problems.includes("V19")) assert.deepEqual(unknownKeys, [], item.id);
     const starts = [item.ts, item.kotlin].some((expect) => expect !== null && expect.problems.length === 0);
@@ -524,7 +559,7 @@ test("cases.json: known verdicts, routes and env names; a fingerprint exactly wh
       assert.equal(expect.throws === true, reader === "ts" && expect.problems.includes("V24"), `${item.id}: only TypeScript's V24 throws`);
       // An oidc part is the file block, a non-empty LOCKSMITH_OIDC_* env name, or on Kotlin the Oidc() option.
       const oidcEnv = Object.entries(item.input.env).some(([name, value]) => name.startsWith("LOCKSMITH_OIDC_") && value !== "");
-      const v24 = reader === "ts" ? "oidc" in item.input.file || oidcEnv : ("oidc" in item.input.file) !== item.input.code.oidc || (oidcEnv && !oidcBoth);
+      const v24 = strict && (reader === "ts" ? "oidc" in item.input.file || oidcEnv : ("oidc" in item.input.file) !== item.input.code.oidc || (oidcEnv && !oidcBoth));
       assert.equal(expect.problems.includes("V24"), v24, `${item.id} ${reader}: V24`);
       // The cases' OIDC secrets are placeholders, so Kotlin reports V27 exactly where the block and the option are both given.
       assert.deepEqual(expect.oidcOff, reader === "kotlin" && oidcBoth ? ["V27"] : undefined, `${item.id} ${reader}: oidcOff`);
@@ -602,6 +637,32 @@ test("each case's settings file earns exactly the home verdicts options.json giv
     }
   }
   assert.ok(checked >= 10, String(checked));
+});
+
+test("password.maxLength below the password minimum is V14, relax.passwordMinLength's included, and not V18", () => {
+  assert.match(text, /^- \*\*V14\*\* .+`password\.maxLength` below the password minimum, `relax\.passwordMinLength` included;/m);
+  assert.match(text, /^- \*\*V18\*\* .+ except that `password\.maxLength` below `relax\.passwordMinLength` is V14\.$/m);
+  const defaults = Object.fromEntries((options.options as (Option & { default?: unknown })[]).map((option) => [option.key, option.default]));
+  let checked = 0;
+  let relaxed = 0;
+  for (const item of cases) {
+    if (item.input.fileText !== undefined) continue;
+    const file = item.input.file as FileInput;
+    const relaxMin = file.relax?.passwordMinLength as number | undefined;
+    const min = relaxMin ?? file.password?.minLength ?? (defaults["password.minLength"] as number);
+    const max = file.password?.maxLength ?? (defaults["password.maxLength"] as number);
+    if (max >= min) continue;
+    // relax.passwordMinLength alone and in its range has no problem of its own.
+    const relaxClean = relaxMin !== undefined && relaxMin >= 8 && relaxMin <= 128 && file.password?.minLength === undefined && Object.keys(file.relax ?? {}).length === 1;
+    for (const [reader, expect] of [["ts", item.ts], ["kotlin", item.kotlin]] as const) {
+      if (expect === null) continue;
+      assert.ok(expect.problems.includes("V14"), `${item.id} ${reader}: V14`);
+      if (relaxClean) assert.ok(!expect.problems.includes("V18"), `${item.id} ${reader}: no V18`);
+    }
+    checked += 1;
+    if (relaxClean) relaxed += 1;
+  }
+  assert.ok(checked >= 2 && relaxed >= 1, `${checked} ${relaxed}`);
 });
 
 test("V13 and V26 hold the cases' paths apart by CONTRACT.md's within: X itself or under X + /", () => {

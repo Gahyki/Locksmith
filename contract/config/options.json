@@ -28,7 +28,7 @@
       ],
       "env": "LOCKSMITH_BASE_URL",
       "type": "string",
-      "rule": "https://, or http:// only for localhost, 127.0.0.1, [::1] and *.localhost; then the host, dot-separated labels of ASCII letters, digits and -, or [::1]; then an optional :port, 1-65535 with no leading zero; then nothing or one /. No userinfo, query or fragment. Scheme and host may be in any ASCII case. Recorded as its origin: scheme and host lowercased, no default port (443 for https, 80 for http), no trailing / (V10)",
+      "rule": "https://, or http:// only for localhost, 127.0.0.1, [::1] and *.localhost; then the host, dot-separated labels of ASCII letters, digits and -, or [::1]; then an optional :port, 1-65535 with no leading zero; then nothing or one /. No userinfo, query or fragment. Scheme and host may be in any ASCII case. Recorded, and used everywhere else, as its origin: scheme and host lowercased, no default port (443 for https, 80 for http), no trailing / (V10)",
       "required": true,
       "fingerprint": true
     },
@@ -397,7 +397,7 @@
       ],
       "default": 128,
       "fingerprint": true,
-      "rule": "not below the password minimum (V14)"
+      "rule": "not below the password minimum, relax.passwordMinLength included (V14, not V18)"
     },
     {
       "key": "invites.days",
@@ -549,7 +549,7 @@
         8,
         128
       ],
-      "rule": "the password minimum in place of password.minLength, which must then be left out (V18)",
+      "rule": "the password minimum in place of password.minLength, which must then be left out (V18); password.maxLength below it is V14",
       "fingerprint": true
     },
     {
@@ -659,10 +659,10 @@
     "V11": "BETTER_AUTH_SECRETS or BETTER_AUTH_TRUSTED_ORIGINS is defined in the environment",
     "V12": "the character rules of siteName, the TOTP issuer, cookiePrefix and role labels",
     "V13": "the basePath and pages rules",
-    "V14": "a value out of its range, password.maxLength below the password minimum, or an integer that fails the integer rule",
+    "V14": "a value out of its range, password.maxLength below the password minimum (relax.passwordMinLength included), or an integer that fails the integer rule",
     "V15": "google.hostedDomain is a lowercase domain",
     "V16": "the TOTP module with setup at-sign-in while no role needs TOTP",
-    "V18": "a relax key that is unknown, in a home it doesn't have, or failing its own rule, and relax.passwordMinLength next to password.minLength; every problem under relax is V18, never V14 or V19",
+    "V18": "a relax key that is unknown, in a home it doesn't have, or failing its own rule, and relax.passwordMinLength next to password.minLength; every problem under relax is V18, never V14 or V19, except password.maxLength below relax.passwordMinLength, which is V14",
     "V19": "outside relax: an unknown key at any level, or a listed key in the settings file that has no file home and isn't secret-class",
     "V20": "signIn ∋ google while googleRoles is empty and linking is off",
     "V21": "warning: google.hostedDomain with signUp ∋ password",
@@ -672,7 +672,7 @@
     "V25": "requiredFor empty, or naming a role that isn't listed",
     "V26": "oidc.basePath fails its pattern, or it and basePath or a page overlap: one is within the other",
     "V27": "Kotlin: with the block and the option, a missing, blank or unparsable OIDC secret turns only OIDC off",
-    "V28": "the settings file's text isn't strict JSON"
+    "V28": "the settings file's text isn't strict JSON; then it is the only problem reported"
   },
   "readers": {
     "ts": [

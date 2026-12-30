@@ -117,7 +117,7 @@ hasFactor(u, row)  = totpOn && (u.twoFactorEnabled === true || row exists)
 factorUsable(u,row)= totpOn && u.twoFactorEnabled === true && row exists && row.verified !== false
 ```
 
-Written as a list, as R7 writes `methods(k)`, a set of sign-in methods is in the order `password`, `google`.
+In answers (R1, R7 and `Account`), a list of sign-in methods is in the order `password`, `google`, as R7 writes `methods(k)`. The fingerprint sorts its lists instead (Fingerprint).
 
 `slug(siteName)`: ASCII letters lowercased and digits kept; every run of other characters becomes one `-`; then trim `-` from both ends, cut to 32 characters, and trim `-` again. `Acme: Sign-in` gives `acme-sign-in`.
 
@@ -138,11 +138,11 @@ Any failure turns the instance off: every request Locksmith owns (Wire conventio
 - **V11** The environment defines `BETTER_AUTH_SECRETS` or `BETTER_AUTH_TRUSTED_ORIGINS`. Better Auth reads both itself: the first switches the cookie key and turns encryption into `$ba$` envelopes, the second widens trusted origins.
 - **V12** The character rules of `siteName`, the TOTP issuer, `cookiePrefix` (an empty slug included) and role labels.
 - **V13** The `basePath` and `pages` rules: neither page is within `basePath` (Paths), and sign-in never redirects to itself.
-- **V14** Ranges: password, invites, `selfInviteMinutes`, limits, hops, pool, the SMTP port (1-65535); `password.maxLength` below the password minimum; and an integer whose text fails the integer rule.
+- **V14** Ranges: password, invites, `selfInviteMinutes`, limits, hops, pool, the SMTP port (1-65535); `password.maxLength` below the password minimum, `relax.passwordMinLength` included; and an integer whose text fails the integer rule.
 - **V15** `google.hostedDomain` is a lowercase domain: what follows the `@` of an address the new-email rule accepts, with no upper-case letter.
 - **V16** The TOTP module with `setup: "at-sign-in"` while `totpUsed` is false.
 - **V17** Retired.
-- **V18** A key under `relax` that is unknown, sits in a home it doesn't have (`relax.consumerDatabase` in the settings file), or fails its own rule, and `relax.passwordMinLength` next to `password.minLength`. Every problem with a key under `relax` is V18, never V14 or V19.
+- **V18** A key under `relax` that is unknown, sits in a home it doesn't have (`relax.consumerDatabase` in the settings file), or fails its own rule, and `relax.passwordMinLength` next to `password.minLength`. Every problem with a key under `relax` is V18, never V14 or V19, except that `password.maxLength` below `relax.passwordMinLength` is V14.
 - **V19** Outside `relax`: an unknown config key at any level, or a key in the settings file whose homes don't include the file and that isn't secret-class.
 - **V20** `signIn ∋ google` while `googleRoles` is empty and `!linkOn`.
 - **V21 (warning)** `google.hostedDomain` with `signUp ∋ password`.
@@ -152,7 +152,7 @@ Any failure turns the instance off: every request Locksmith owns (Wire conventio
 - **V25** `requiredFor` empty, or naming a role that isn't listed.
 - **V26** `oidc.basePath` fails the `basePath` pattern (`^(/[a-z0-9-]+)+$`, at most 64 characters), or overlaps `basePath`, `pages.signIn` or `pages.afterSignIn`: one is within the other (Paths). So a page within `oidc.basePath` is refused, and the default `pages.afterSignIn` of `/` overlaps nothing. Both readers check it; on TypeScript it comes with V24's throw.
 - **V27** (Kotlin) With the `oidc` block and `Oidc()` both given, a missing, blank or unparsable `LOCKSMITH_OIDC_SIGNING_KEY` or `LOCKSMITH_OIDC_CLIENTS` turns only OIDC off: every path under `oidc.basePath` answers 503 `NOT_CONFIGURED`, one log line says `Locksmith OIDC is off: <setting>: <reason>`, and `check` reports it. The shared routes stay on. With `onInvalid: throw` it throws.
-- **V28** The settings file's text isn't strict JSON (Sources and value rules). No other rule then reads the file.
+- **V28** The settings file's text isn't strict JSON (Sources and value rules). V28 is then the only problem reported: no other rule runs, not even one that reads only env or code.
 - On Kotlin, when `basePath` fails V13, the off surface is `/api/auth`.
 
 **What counts as mail** (V2, V6). Mail is given when the code passes a `Mailer`, or when the SMTP env is set and the branch's SMTP adapter is present:
@@ -177,7 +177,7 @@ Never relaxable: origin or CSRF checks off, or a `Referer` fallback; `trustDevic
 
 ### Fingerprint
 
-`fingerprint = base64url-nopad(SHA-256(UTF-8 of JCS(effective)))`, JCS being RFC 8785. `effective` is one JSON object with exactly these keys, every default filled in:
+`fingerprint = base64url-nopad(SHA-256(UTF-8 of JCS(effective)))`, JCS being RFC 8785. `effective` is one JSON object with exactly these keys, every default filled in. A list the table calls sorted is in UTF-16 code unit order, as JCS orders keys, so `signIn` with both methods is `["google","password"]`:
 
 | Key | Value |
 |---|---|
@@ -207,6 +207,8 @@ Never relaxable: origin or CSRF checks off, or a `Referer` fallback; `trustDevic
 `config/cases.json` gives each case's effective settings, written by hand, and the fingerprint `tools/vectors` computes from them. Both readers must reach that value. The OIDC cases expect a Kotlin fingerprint and a TypeScript V24 throw. Their OIDC secrets are placeholders, so Kotlin reports V27 there under `oidcOff`: OIDC is off, the shared routes start, and the fingerprint is the same.
 
 ## Wire conventions
+
+`baseURL` stands for its origin everywhere but its own rule (V10): scheme and host lowercased, no default port, no trailing `/`, as the fingerprint records it. Every `Location`, link and `redirect_uri`, the cookie name and the `Origin` checks use the origin, never the text as configured.
 
 ### Paths
 
@@ -248,7 +250,7 @@ Times in answers are written as JavaScript's `Date.toJSON` writes them: UTC with
 
 ### Cookies
 
-- **Name** = `pre + cookiePrefix + "." + name`, Better Auth's rule, where `pre` is `__Secure-` when `baseURL` is https and `""` on http loopback.
+- **Name** = `pre + cookiePrefix + "." + name`, Better Auth's rule, where `pre` is `__Secure-` when `baseURL`'s origin is https and `""` on http loopback.
 - **Attributes:** `Path=/; HttpOnly; SameSite=Lax`, plus `Secure` on https. No `Domain` unless `relax.cookieDomain`.
 - **Signing:** better-call's `encodeURIComponent(value + "." + base64(HMAC-SHA256(secret, value)))`, checked in constant time before any database read. A valid signature is exactly 44 characters and ends in `=`. It is compared as bytes: decoded as standard base64, with the 2 unused low bits of its 43rd character ignored as `atob` ignores them, so each signature has 4 accepted spellings. The signature covers the value only, not the name, so no cookie's name grants anything: what a pending cookie may do is decided by the kind stored in its row. Vectors: `vectors/cookie-signature.json`.
 - **Parsing** follows better-call's rules, except that a name sent twice counts as an invalid cookie: no database read, and R3 expires the cookies.
@@ -286,7 +288,7 @@ Both branches, in this order:
 | 2 | (method, path) not on the derived table: HEAD, OPTIONS, case, trailing slash, encoding, dot segments, a feature that is off | 404 `NOT_FOUND` |
 | 3 | GET with `Content-Length > 0` or any `Transfer-Encoding` | 400 `BODY_NOT_ALLOWED` |
 | 4 | POST with a declared body: type not `application/json` (optional `charset=utf-8`), encoding not identity, more than 10240 bytes, or not strict JSON (bad UTF-8, a BOM, a duplicate key, trailing data, depth > 8, not an object) | 415 `UNSUPPORTED_MEDIA_TYPE`, 415 `UNSUPPORTED_MEDIA_TYPE`, 413 `BODY_TOO_LARGE`, 400 `INVALID_JSON` |
-| 5 | POST: `Origin` missing or `null`; not `baseURL`'s origin and not in `extraTrustedOrigins`; or equal to `baseURL`'s with `Sec-Fetch-Site` present and not `same-origin`. `Referer` is never read. | 403 `MISSING_OR_NULL_ORIGIN` / `INVALID_ORIGIN` |
+| 5 | POST: `Origin` missing or `null`; not `baseURL`'s origin and not in `extraTrustedOrigins`; or equal to `baseURL`'s origin with `Sec-Fetch-Site` present and not `same-origin`. `Referer` is never read. | 403 `MISSING_OR_NULL_ORIGIN` / `INVALID_ORIGIN` |
 | 6 | The route's schema (`routes.json`: body keys, or a GET's query) | 400 `VALIDATION_ERROR`; R13: 302 `#error=invalid_request` |
 | 7 | Signature-only early answers: R2 and R14 need a valid `session_token` (else R2 answers `null`, R14 401 `SIGNED_OUT`); R3 needs a valid `session_token` or a valid `pending` (else `{success:true}`, with R3's cookie set when either name was sent); R5, R6, R15 and R16 need a valid `pending` (else 401 `NO_PENDING_STEP`); R13 needs a valid `state` equal to the query's `state`. A name sent twice counts as no cookie. | the route's cookieless answer; R13: 302 `#error=state_mismatch` |
 | 8 | The route's own steps | per route |
@@ -357,7 +359,7 @@ R13 always answers a 302 carrying the same outcome:
 | link error, the flow known to be a link | `pages.afterSignIn#error=<code>`, except that on TypeScript a link race's loser lands on `pages.signIn#error=server_error` (Races) |
 | state unknown, link or not | `pages.signIn#error=state_mismatch` |
 
-Every `Location` is `baseURL` + the page + the fragment. Better Auth's own error page is never used.
+Every `Location` is `baseURL`'s origin + the page + the fragment. Better Auth's own error page is never used.
 
 **Fragment codes** are lowercase, from one list (`errors.json`, `fragments`): `invalid_request`, `state_mismatch`, `rate_limited`, `server_error`, `access_denied`, `oauth_failed`, `email_not_verified`, `unsupported_email`, `wrong_domain`, `account_not_linked`, `signup_disabled`, `invite_required`, `invite_invalid`, `invite_email_mismatch`, `not_allowed`, `totp_setup_unavailable`, `already_linked`, `email_does_not_match`, `link_session_ended`.
 
@@ -433,7 +435,7 @@ Class B, in this order:
   - the role needs no TOTP and `code` is sent → 400 `CODE_NOT_ALLOWED`.
 
   None of these uses up the invite or counts a wrong code. Then the password rules (400 `PASSWORD_TOO_SHORT`, `PASSWORD_TOO_LONG`), and one transaction that consumes the invite (else 409 `INVITE_BUSY`), checks the code (a wrong one writes `wrongCodes + 1` and answers 401 `INVALID_SETUP_CODE`; the one that reaches `invites.wrongCodes` ends the invite with 403 `TOO_MANY_SETUP_CODES`), and creates the account: `role` = the invite's, `emailVerified = true`, `name` = the role label, and, when the role needs TOTP, the verified factor with `lastAcceptedStep`. A unique-email race is 401 `INVALID_INVITE`. R9 then mints a session, marker true with TOTP, and answers `{next:"backup-codes", codes}`; without TOTP it answers `{next:"done", account}` with a marker-false session.
-- Invite rows: `vectors/invite-rows.json`. An invite link is `baseURL + pages.signIn + "#invite=" + token`; the token travels only in the fragment and in POST bodies.
+- Invite rows: `vectors/invite-rows.json`. An invite link is `baseURL`'s origin + `pages.signIn` + `#invite=` + the token; the token travels only in the fragment and in POST bodies.
 
 ### R11 `POST /sign-up/request`
 
@@ -444,7 +446,7 @@ Always 200 `{}`, no sooner than 2000 ms after arrival, whatever happened. The pe
 - **Bodies** (step 6): R12 exactly `{provider:"google"}` or `{provider:"google", additionalData:{invite:<32 letters and digits>}}`; R14 exactly `{provider:"google"}`. Any other key, `callbackURL`, `errorCallbackURL`, `newUserCallbackURL`, `disableRedirect`, `idToken`, `scopes`, `loginHint` and `requestSignUp` included, is 400 `VALIDATION_ERROR`, and so is an `additionalData` that isn't a plain object.
 - **R12 with an invite:** the invite must be open and `kindAllowed(kind)` (else 401 `INVALID_INVITE`), with `google ∈ methods(kind)` (else 403 `METHOD_NOT_ALLOWED`). The owner's email comes in only through an owner invite. The raw invite token never reaches the state row: only a sealed copy does.
 - **R14:** the account check must pass with the marker true where the module and a factor apply. `SIGNED_OUT` and `UNAVAILABLE` answer as themselves; any other refusal is 403 `SIGN_IN_INCOMPLETE`. Then the session must be at most 600 s old (else 403 `SESSION_NOT_FRESH`), and the account must have no Google account yet (else 409 `GOOGLE_ALREADY_LINKED`).
-- **The authorization URL** is `https://accounts.google.com/o/oauth2/v2/auth` with `response_type=code`, `client_id`, `state`, `scope=email profile openid`, `redirect_uri`, `login_hint` (the invite's or the session's email), `prompt=select_account`, `code_challenge_method=S256`, `code_challenge` and `include_granted_scopes=true`; no `nonce` and no `hd`. `redirect_uri` = `baseURL + basePath + "/callback/google"`, so one Google console entry serves either branch.
+- **The authorization URL** is `https://accounts.google.com/o/oauth2/v2/auth` with `response_type=code`, `client_id`, `state`, `scope=email profile openid`, `redirect_uri`, `login_hint` (the invite's or the session's email), `prompt=select_account`, `code_challenge_method=S256`, `code_challenge` and `include_granted_scopes=true`; no `nonce` and no `hd`. `redirect_uri` = `baseURL`'s origin + `basePath` + `/callback/google`, so one Google console entry serves either branch.
 - **State:** a `verification` row for 600 s and the signed `state` cookie for 300 s. Each branch keeps its own row payload.
 - Every callback target is set by the server from `pages.*`; client values are refused.
 
@@ -693,7 +695,7 @@ There are no invite or setup tables: invites are typed `verification` rows, and 
 | `secret new`, `secret accept` | — |
 | `oidc key`, `oidc client <id> <redirect-uri>…` | Kotlin only. TypeScript answers "the OIDC provider is Kotlin-only in this version", exit 1. |
 
-**The live check** refuses `NODE_TLS_REJECT_UNAUTHORIZED=0`, JDK hostname-verification overrides and http off loopback; sends nothing until the host is typed; runs R1 → 200, R4 → `{next:"code"}` (or `done` without the module), R5 → `{next:"done"}`, R2 → `{next:"done"}`, R3, R2 → `null`; sends `Origin: baseURL` and `Content-Type: application/json` on every POST; reads R4's `next`, never a token; prints a request id only when the answer has one (`x-vercel-id`, else `x-request-id`).
+**The live check** refuses `NODE_TLS_REJECT_UNAUTHORIZED=0`, JDK hostname-verification overrides and http off loopback; sends nothing until the host is typed; runs R1 → 200, R4 → `{next:"code"}` (or `done` without the module), R5 → `{next:"done"}`, R2 → `{next:"done"}`, R3, R2 → `null`; sends `baseURL`'s origin as `Origin`, and `Content-Type: application/json`, on every POST; reads R4's `next`, never a token; prints a request id only when the answer has one (`x-vercel-id`, else `x-request-id`).
 
 ## Vectors
 

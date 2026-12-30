@@ -560,6 +560,12 @@ export const CONFIG_CASES = [
     { both: off("V14") },
   ),
   configCase(
+    "v14-password-max-below-relax-min",
+    "password.maxLength below relax.passwordMinLength, each in its range: the problem is password.maxLength's, so V14, not V18.",
+    { file: { siteName: "Acme", password: { maxLength: 20 }, relax: { passwordMinLength: 30 } }, env: OWNER_ENV },
+    { both: off("V14") },
+  ),
+  configCase(
     "v14-smtp-port",
     "An SMTP port above 65535.",
     { file: { siteName: "Acme", signUp: ["password"] }, env: { ...SMTP_ENV, LOCKSMITH_SMTP_PORT: "70000" } },
@@ -609,6 +615,12 @@ export const CONFIG_CASES = [
   ),
   configCase("v28-bom", "A file that starts with a BOM.", { file: {}, fileText: '\uFEFF{"siteName":"Acme"}', env: OWNER_ENV }, { both: off("V28") }),
   configCase("v28-trailing-data", "Text after the object.", { file: {}, fileText: '{"siteName":"Acme"} {}', env: OWNER_ENV }, { both: off("V28") }),
+  configCase(
+    "v28-bom-and-better-auth-secrets",
+    "A file with a BOM next to BETTER_AUTH_SECRETS: V28 is then the only problem reported, so no V11.",
+    { file: {}, fileText: '\uFEFF{"siteName":"Acme"}', env: { ...OWNER_ENV, BETTER_AUTH_SECRETS: "1:contract-case-better-auth-secret-0123456789" } },
+    { both: off("V28") },
+  ),
   configCase(
     "oidc-on",
     "The oidc block and the Oidc() option. Kotlin starts with OIDC off (V27: the key is a placeholder) and records the block's default basePath; TypeScript throws V24.",

@@ -5049,6 +5049,43 @@
       }
     },
     {
+      "id": "v14-password-max-below-relax-min",
+      "description": "password.maxLength below relax.passwordMinLength, each in its range: the problem is password.maxLength's, so V14, not V18.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "password": {
+            "maxLength": 20
+          },
+          "relax": {
+            "passwordMinLength": 30
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V14"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V14"
+        ]
+      }
+    },
+    {
       "id": "v14-smtp-port",
       "description": "An SMTP port above 65535.",
       "input": {
@@ -5379,6 +5416,37 @@
           "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
           "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
           "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V28"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V28"
+        ]
+      }
+    },
+    {
+      "id": "v28-bom-and-better-auth-secrets",
+      "description": "A file with a BOM next to BETTER_AUTH_SECRETS: V28 is then the only problem reported, so no V11.",
+      "input": {
+        "file": {},
+        "fileText": "﻿{\"siteName\":\"Acme\"}",
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example",
+          "BETTER_AUTH_SECRETS": "1:contract-case-better-auth-secret-0123456789"
         },
         "code": {
           "twoFactor": null,

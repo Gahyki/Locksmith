@@ -509,7 +509,7 @@
     }
   },
   "cookies": {
-    "name": "(baseURL is https ? \"__Secure-\" : \"\") + cookiePrefix + \".\" + name",
+    "name": "(baseURL's origin is https ? \"__Secure-\" : \"\") + cookiePrefix + \".\" + name",
     "attributes": "Path=/; HttpOnly; SameSite=Lax, plus Secure on https; no Domain unless relax.cookieDomain",
     "signing": "vectors/cookie-signature.json",
     "list": {
