@@ -9,8 +9,8 @@ This is the `kotlin` branch of Locksmith: the Kotlin implementation, a Spring Bo
 
 ## Build
 
-- Java 25 (Temurin) and the Gradle wrapper. `check` also runs `tools/contract-pin-test.sh`, which needs bash, git 2.28 or later, tar, `cmp` and GNU coreutils (`sha256sum`).
-- `./gradlew --no-daemon check` runs what CI runs. `./gradlew help` checks the build files alone.
+- Java 25 (Temurin) and the Gradle wrapper. `check` also runs `tools/contract-pin-test.sh`, which needs bash, git 2.28 or later, tar, `cmp` (diffutils) and GNU coreutils (`sha256sum`).
+- `./gradlew --no-daemon check` runs CI's `check` job. The `contract-pin` job is `tools/contract-pin.sh`, which uses the network, plus the loop over Java majors in the CI section. `./gradlew help` checks the build files alone.
 - Artifacts come from Maven Central only, declared once in `settings.gradle.kts`. Build files use the Kotlin DSL (`*.gradle.kts`, no Groovy `*.gradle`) and declare no repositories and no `buildscript` block.
 
 ## Modules

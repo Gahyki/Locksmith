@@ -129,5 +129,8 @@ expect missing-ci 1 "origin has no commit $missing."
 
 mkdir "$work/no-tools"
 PATH="$work/no-tools" expect full 1 "needs sha256sum"
+mkdir "$work/no-cmp"
+ln -s "$(command -v sha256sum)" "$work/no-cmp/sha256sum"
+PATH="$work/no-cmp" expect full 1 "needs cmp"
 
 exit "$failed"

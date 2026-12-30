@@ -8,6 +8,7 @@ fail() {
 }
 
 command -v sha256sum >/dev/null || fail "needs sha256sum, from GNU coreutils."
+command -v cmp >/dev/null || fail "needs cmp, from diffutils."
 cd "$(git rev-parse --show-toplevel)"
 
 # The same forms as verifyContract's.
