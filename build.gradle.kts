@@ -188,8 +188,21 @@ val contractPinTest = tasks.register<Exec>("contractPinTest") {
     group = LifecycleBasePlugin.VERIFICATION_GROUP
     description = "Runs tools/contract-pin.sh in throwaway repos and checks what it accepts and refuses."
     commandLine("bash", "tools/contract-pin-test.sh")
+    // As under a hook or `git rebase -x`. The script must clear them; if it doesn't, its git calls fail here.
+    environment("GIT_DIR", "/dev/null")
+    environment("GIT_INDEX_FILE", "/dev/null")
 }
 
 tasks.check {
     dependsOn(repoRules, verifyContract, contractPinTest)
+}
+
+// contract-pin's loop passes -PtestJava=<major>, which locksmith-core/build.gradle.kts turns into the test task's Java.
+providers.gradleProperty("testJava").orNull?.let { major ->
+    gradle.taskGraph.whenReady {
+        val test = allTasks.find { it.path == ":locksmith-core:test" } as? Test
+            ?: throw GradleException("-PtestJava=$major is given, but :locksmith-core:test doesn't run (see AGENTS.md)")
+        val java = test.javaLauncher.get().metadata.languageVersion.asInt()
+        if (java.toString() != major) throw GradleException("-PtestJava=$major runs :locksmith-core:test on Java $java (see AGENTS.md)")
+    }
 }

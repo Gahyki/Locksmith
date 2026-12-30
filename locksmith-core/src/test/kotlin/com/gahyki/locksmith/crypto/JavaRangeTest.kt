@@ -10,12 +10,6 @@ class JavaRangeTest {
     }
 
     @Test
-    fun `when contract-pin names a Java major, the tests run on it`() {
-        val asked = System.getProperty("locksmith.testJava") ?: return
-        assertThat(Runtime.version().feature()).isEqualTo(asked.toInt())
-    }
-
-    @Test
     fun `a major outside the range is refused, and every major in it is let through`() {
         for (major in JavaRange.OLDEST..JavaRange.NEWEST) assertThat(JavaRange.problem(major, NodeText::nfkc)).`as`("Java %d", major).isNull()
         assertThat(JavaRange.problem(JavaRange.OLDEST - 1, NodeText::nfkc)).isEqualTo(

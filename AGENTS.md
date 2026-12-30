@@ -9,7 +9,7 @@ This is the `kotlin` branch of Locksmith: the Kotlin implementation, a Spring Bo
 
 ## Build
 
-- Java 25 (Temurin) and the Gradle wrapper.
+- Java 25 (Temurin) and the Gradle wrapper. `check` also runs `tools/contract-pin-test.sh`, which needs bash, git 2.28 or later, tar, `cmp` and GNU coreutils (`sha256sum`).
 - `./gradlew --no-daemon check` runs what CI runs. `./gradlew help` checks the build files alone.
 - Artifacts come from Maven Central only, declared once in `settings.gradle.kts`. Build files use the Kotlin DSL (`*.gradle.kts`, no Groovy `*.gradle`) and declare no repositories and no `buildscript` block.
 
@@ -21,7 +21,7 @@ This is the `kotlin` branch of Locksmith: the Kotlin implementation, a Spring Bo
 ## Contract
 
 - `contract/` is a byte copy of `main`'s `contract/` at the `main` commit named in `contract/UPSTREAM`. Never edit it here: it changes only through the sync PR from `main`, which replaces it and rewrites `UPSTREAM`.
-- `tools/contract-pin.sh` is the `contract-pin` check, and runs locally too: `migrations/SHA256SUMS` lists exactly the migrations with their digests, `UPSTREAM` is on `origin`'s `main`, and `contract/` equals `UPSTREAM`'s. Each run fetches `main` from `origin`; a shallow clone fetches `UPSTREAM`'s commit first, so that fetch stops there. `tools/contract-pin-test.sh`, part of `check`, runs it on throwaway repos. `./gradlew verifyContract`, part of `check`, checks the sums and the form of `UPSTREAM`.
+- `tools/contract-pin.sh` is the `contract-pin` check, and runs locally too: `UPSTREAM` is one full commit id and a line end, `migrations/SHA256SUMS` is exactly `sha256sum`'s lines for the migrations in name order, `UPSTREAM` is on `origin`'s `main`, and `contract/` equals `UPSTREAM`'s. Each run fetches `main` from `origin`; a shallow clone fetches `UPSTREAM`'s commit first, so that fetch stops there. `tools/contract-pin-test.sh`, part of `check`, runs it on throwaway repos. `./gradlew verifyContract`, part of `check`, checks the same two forms with no network; change both together.
 - `ContractVectorsTest` checks each file in `contract/vectors/` in the PR that ports the code it pins, with a check that reads the file. A file whose code comes later is skipped by name, with that PR, and may be listed before the sync brings it. An unlisted file fails the test. Most of the skipped files pin `locksmith-server` code: the first PR that checks one there moves this listing into `locksmith-core`'s test fixtures, so each module's vector test lists its own files.
 
 ## Java range
@@ -30,7 +30,7 @@ Password hashes depend on the runtime's NFKC, so `JavaRange` allows only the Jav
 
 `JavaRange.problem()` says why Locksmith must stay off on this runtime: another major, or `NodeText` no longer turning U+A7F1 into `S`. That second check fails only if the patch is gone, which the vector test catches too; on a runtime, the major is what it checks. Nothing calls it yet: the engine's off state and the CLI call it at startup, once they exist.
 
-`contract-pin` runs `locksmith-core`'s tests on each allowed major, and `repoRules` checks that its list is `JavaRange`'s. To add a major, make one change: raise `JavaRange.NEWEST`, add the major to that job's `java-version` list and loop, and run `./gradlew --no-daemon :locksmith-core:test -PtestJava=<major> -Dorg.gradle.java.installations.paths=<its JDK home>`. Keep the change only if every test passes. The NFKC vector test is the one that decides.
+`contract-pin` runs `locksmith-core`'s tests on each allowed major, and `repoRules` checks that its list is `JavaRange`'s. Given `-PtestJava=<major>`, the root build fails unless `:locksmith-core:test` runs on that major. To add a major, make one change: raise `JavaRange.NEWEST`, add the major to that job's `java-version` list and loop, and run `./gradlew --no-daemon :locksmith-core:test -PtestJava=<major> -Dorg.gradle.java.installations.paths=<its JDK home>`. Keep the change only if every test passes. The NFKC vector test is the one that decides.
 
 ## Dependency verification
 

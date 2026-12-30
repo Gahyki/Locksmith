@@ -25,10 +25,9 @@ tasks.processTestResources {
 
 tasks.test {
     useJUnitPlatform()
-    // contract-pin runs the tests again on each Java major JavaRange allows: -PtestJava=<major>.
+    // contract-pin runs the tests again on each Java major JavaRange allows: -PtestJava=<major>. The root build checks it.
     providers.gradleProperty("testJava").orNull?.let { major ->
         javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(major) }
-        systemProperty("locksmith.testJava", major)
     }
     testLogging {
         events("failed", "skipped")

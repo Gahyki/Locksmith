@@ -17,7 +17,7 @@ object Totp {
     const val PERIOD_MS = 30_000L
     const val DIGITS = 6
     private const val BASE32_PREFIX = "base32:"
-    private const val MODULUS = 1_000_000
+    private val MODULUS = Math.powExact(10, DIGITS)
 
     /** The HMAC key for a stored (decrypted) secret. One that gives no bytes is unreadable, since HMAC needs a key. */
     fun key(secret: String): ByteArray {
