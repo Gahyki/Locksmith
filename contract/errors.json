@@ -56,7 +56,11 @@
       "status": 409
     },
     "RATE_LIMITED": {
-      "status": 429
+      "status": 429,
+      "retryAfter": "X-Retry-After: the whole seconds, rounded up, until the limit that refused lets a request through again, so at least 1: the refusing window's end for a budget or a client share, lastRequest plus the window for a per-IP limit, the lock's end for ACCOUNT_TEMPORARILY_LOCKED.",
+      "withoutRetryAfter": [
+        "TOO_MANY_SETUP_CODES"
+      ]
     },
     "INTERNAL_ERROR": {
       "status": 500
@@ -295,7 +299,7 @@
     }
   },
   "sameAnswer": {
-    "description": "Conditions an answer must not tell apart, since that would show whether an account, an invite, a session, a Google link or a route exists. Each group is one case, so one code, status, message and fragment, and its case names no field that singles out one of its inputs. R2's null and R11's always-200 hold the same rule without an error body (CONTRACT.md, Errors).",
+    "description": "Conditions an answer must not tell apart until the caller proves it, since that would show whether an account, an invite, a session, a Google link or a route exists. A caller proves an account with a right password (R4) or a Google email that passes the claim checks (R13), and an open invite with its token. Each group is one case, so one code, status, message and fragment, and its case names no field that singles out one of its inputs. R2's null and R11's always-200 hold the same rule without an error body. afterProof lists the answers that show whether an account exists once the caller has proved it (CONTRACT.md, Errors).",
     "groups": [
       {
         "case": "INVALID_EMAIL_OR_PASSWORD",
@@ -396,10 +400,31 @@
           "the account already has a Google account"
         ]
       }
+    ],
+    "afterProof": [
+      {
+        "where": "R4",
+        "after": "a right password",
+        "cases": [
+          "NOT_ALLOWED",
+          "TOTP_SETUP_UNAVAILABLE"
+        ]
+      },
+      {
+        "where": "R13's sign-in and sign-up branches",
+        "after": "the claim checks",
+        "cases": [
+          "account_not_linked",
+          "not_allowed",
+          "totp_setup_unavailable",
+          "invite_required",
+          "signup_disabled"
+        ]
+      }
     ]
   },
   "fragments": {
-    "description": "R13's redirect fragments. Outcomes: #next=code, #next=setup, #linked=google, or none (done). An error is #error=<code>&message=<enc(message)>, code one of errors, message its case's, enc = encodeURIComponent; fragment is that text in full. A fragment message has no placeholder, so a fragment never holds an email or a token.",
+    "description": "R13's redirect fragments, each the text after the #. Outcomes: next=code, next=setup, linked=google, or none (done). An error fragment is error=<code>&message=<enc(message)>, code one of errors, message its case's, enc = encodeURIComponent; fragment is that text in full, without the #. A fragment message has no placeholder, so a fragment never holds an email or a token.",
     "next": [
       "code",
       "setup"

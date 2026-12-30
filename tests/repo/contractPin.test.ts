@@ -298,6 +298,78 @@ test("same answer: each group of conditions a caller mustn't tell apart is one c
   }
 });
 
+test("same answer holds until a proof: the answers past one that show whether an account exists are listed, and none is a group's case", () => {
+  const rules = section("### Errors");
+  assert.match(
+    rules,
+    /^- \*\*Same answer\.\*\* Until a caller proves it, .+ A caller proves an account with a right password \(R4\) or a Google email that passes the claim checks \(R13\), and an open invite with its token, which R7 answers with the invite's email\. /m,
+  );
+  const listed = rules.match(/^- \*\*Past a proof\*\* an answer may show what the caller proved\. These show whether an account exists \(`errors\.json`, `sameAnswer\.afterProof`\):\n((?: {2}- .+\n)+)/m)?.[1];
+  assert.ok(listed, "the after-proof list");
+  const said = listed
+    .trimEnd()
+    .split("\n")
+    .map((line) => {
+      const [, where, after, rest] = line.match(/^ {2}- (.+?), after (.+?): (.+)\.$/) ?? assert.fail(line);
+      return { where, after, cases: ticks(rest) };
+    });
+  const afterProof: { where: string; after: string; cases: string[] }[] = errors.sameAnswer.afterProof;
+  assert.deepEqual(said, afterProof);
+  const grouped = new Set(errors.sameAnswer.groups.map((group: { case: string }) => group.case));
+  for (const { where, cases: names } of afterProof) {
+    for (const name of names) {
+      assert.ok(where.startsWith("R13") ? name in fragmentCases : name in errorCases, `${where}: ${name}`);
+      assert.ok(!grouped.has(name), `${name} is a same-answer group's case`);
+    }
+  }
+  // R13's sign-in and sign-up decisions are the ones that can show an account, and each is in the list.
+  const decisions = tableRows("| Branch | Rule | Outcome |").filter(([branch]) => branch === "Sign-in" || branch === "Sign-up");
+  for (const name of decisions.flatMap(([, rule]) => ticks(rule)).filter((tick) => tick in fragmentCases)) {
+    assert.ok(afterProof[1].cases.includes(name), name);
+  }
+});
+
+test("X-Retry-After: on every 429 but the ones errors.json lists, which tells R9's two RATE_LIMITED cases apart", () => {
+  const limited = errors.codes.RATE_LIMITED;
+  const without: string[] = limited.withoutRetryAfter;
+  for (const name of without) assert.equal(errorCases[name]?.code, "RATE_LIMITED", name);
+  assert.match(limited.retryAfter, /^X-Retry-After: the whole seconds, rounded up, until the limit that refused lets a request through again, so at least 1: /);
+  const bullet = section("### Headers").match(/^- A 429 adds `X-Retry-After`: the whole seconds, rounded up, until the limit that refused lets a request through again, so at least 1\. .+$/m)?.[0];
+  assert.ok(bullet, "the X-Retry-After rule");
+  assert.deepEqual(ticks(bullet.match(/\. (`[A-Z_]+`(?:, `[A-Z_]+`)*) is the one 429 without it: /)?.[1] ?? ""), without);
+  assert.ok(bullet.includes("the end of the account's lock for `ACCOUNT_TEMPORARILY_LOCKED`"), "the lock's wait");
+  const apart = section("### Errors").match(/^- \*\*Telling refusals apart\.\*\* .+$/m)?.[0];
+  assert.ok(apart, "the telling-apart rule");
+  assert.ok(apart.includes("`RATE_LIMITED` without `X-Retry-After` is `TOO_MANY_SETUP_CODES`"), "R9's 429s");
+  assert.ok(!without.includes("TOO_MANY_REQUESTS"));
+  // The pairs it calls message-only share code, status, field and next.
+  const same = (a: string, b: string) => {
+    for (const key of ["code", "status", "field", "next"] as const) assert.equal(errorCases[a][key], errorCases[b][key], `${a} ${b}: ${key}`);
+    assert.notEqual(errorCases[a].message, errorCases[b].message, `${a} ${b}`);
+  };
+  assert.ok(apart.includes("On R5 and R6, `RATE_LIMITED` (`ACCOUNT_TEMPORARILY_LOCKED`) and `TOO_MANY_REQUESTS` differ only in their message"));
+  same("ACCOUNT_TEMPORARILY_LOCKED", "TOO_MANY_REQUESTS");
+  assert.ok(apart.includes("on R5 and R6, 400 `BAD_REQUEST` (`TOTP_NOT_ENABLED` / `BACKUP_CODES_NOT_ENABLED`), an account whose factor `check` lists under I4, against `VALIDATION_ERROR` and `INVALID_JSON`"));
+  for (const name of ["TOTP_NOT_ENABLED", "BACKUP_CODES_NOT_ENABLED"]) for (const other of ["VALIDATION_ERROR", "INVALID_JSON"]) same(name, other);
+  assert.ok(apart.includes("on R9, `SETUP_NOT_STARTED`, `CODE_REQUIRED` and `CODE_NOT_ALLOWED`, which a page that follows R7's `totp` never gets"));
+  same("CODE_REQUIRED", "CODE_NOT_ALLOWED");
+  same("SETUP_NOT_STARTED", "VALIDATION_ERROR");
+});
+
+test("the consumer API's refusal carries the status, the case and the error body the guards send", () => {
+  const [, ts, kotlin] = tableRows("| | TypeScript | Kotlin |").find(([name]) => name === "Check") ?? assert.fail("the check row");
+  assert.ok(ts.endsWith("→ `{account} \\| {refused: {status, case, body}}`"), ts);
+  assert.ok(kotlin.endsWith("→ `Allowed(account) \\| Refused(status, case, body)`"), kotlin);
+  const body = section("## Consumer API").match(/^- \*\*A refusal\*\* from `check` or `checkSession` carries its status, its case and its error body `(\{[^`]+\})` \(Errors\), the body the guards send\./m)?.[1];
+  assert.ok(body, "the refusal sentence");
+  // The account check's cases, and the body keys any of them has.
+  const check = section("## Session and 2FA").match(/```\n([\s\S]*?)```/)?.[1] ?? "";
+  const names = [...check.matchAll(/\b[0-9]{3} ([A-Z][A-Z_]+)(?: \(([A-Z_]+)\))?/g)].map(([, code, name]) => name ?? code);
+  assert.ok(names.length >= 7, names.join(" "));
+  const keys: string[] = errors.body.keys.filter((key: string) => names.some((name) => key in errorCases[name]));
+  assert.equal(body, `{${keys.map((key) => (errors.body.optional.includes(key) ? `${key}?` : key)).join(", ")}}`);
+});
+
 test("CONTRACT.md's mapping of Better Auth's codes lists exactly errors.json's map", () => {
   const paragraph = text.match(/^On TypeScript the layer turns the `\?error=` code .*$/m)?.[0];
   assert.ok(paragraph, "the mapping paragraph");
