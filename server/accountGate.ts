@@ -69,7 +69,7 @@ export async function allowGetSession(auth: Auth, ownerEmail: string | undefined
   }
   const { status, error } = REFUSALS[checked.refused];
   if (status === 503) {
-    response.status(503).json({ code: checked.refused.toUpperCase(), message: error });
+    response.status(503).json({ code: "UNAVAILABLE", message: error });
   } else {
     response.json(null);
   }
