@@ -29,16 +29,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 25
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.gradle/wrapper
-          key: gradle-wrapper-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
-      # A build-file change restores the newest copy with the same verification metadata; a metadata change starts it empty.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.gradle/caches
-          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/verification-metadata.xml') }}-${{ hashFiles('**/*.gradle.kts', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: gradle-${{ runner.os }}-${{ hashFiles('gradle/verification-metadata.xml') }}-
       - run: ./gradlew --no-daemon check
       - name: Upload test and verification reports on failure
         if: failure()
