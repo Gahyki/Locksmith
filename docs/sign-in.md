@@ -105,6 +105,8 @@ On the sign-in host:
 - the three registration steps, `POST register/check`, `POST register/start` and `POST register/finish`;
 - `GET /api/me`, which answers 200 with the email and the role only after both sign-in steps.
 
+`get-session` answers the session only after both sign-in steps too. Before them, or for an account that isn't allowed, it answers `null`, as signed out; if the database can't be read, 503.
+
 Any other path or method under `/api/auth` gets 404. A body must be sent as `application/json` (else 415), parse as JSON (else 400) and be at most 10 kB (else 413). The registration steps take the invite in the JSON body. They never set a cookie or make a session. Better Auth's own sign-up, 2FA setup and removal, and account changes are script-only. "Trust this device" is refused. Without the session cookie, `get-session`, `sign-out` and `/api/me` don't reach the database. The code checks don't either unless they carry the two-factor cookie.
 
 ## Limits to know

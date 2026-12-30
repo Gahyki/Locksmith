@@ -37,7 +37,7 @@ Rules 1 to 10 live in `server/`, rule 11 in `scripts/`, rule 12 in `.gitignore` 
 
 1. **The browser's auth routes are a fixed list** (`HTTP_AUTH_ROUTES` in `server/betterAuth.ts`): sign-in, sign-out, get-session, the two code checks, the three registration steps. Sign-up, 2FA setup and removal, and account changes stay script-only.
 2. **The API filters first** (`server/app.ts`): 503 when sign-in isn't configured, 404 for any route or method off the list, 415 for a body whose Content-Type isn't JSON, 400 for malformed JSON, 413 for a JSON body over 10 kB. Better Auth's limiter stores a row for every path it sees, and a cross-site HTML form can't send a JSON body.
-3. **2FA is required for everything.** `checkAccount` (`server/accountGate.ts`) needs `twoFactorEnabled` and the session's `twoFactorVerified`, which is set only when a TOTP or backup-code check makes the session. A password-only session opens nothing. A private API goes behind `createRequireAccount` inside `createApp`.
+3. **2FA is required for everything.** `checkAccount` (`server/accountGate.ts`) needs `twoFactorEnabled` and the session's `twoFactorVerified`, which is set only when a TOTP or backup-code check makes the session. A password-only session opens nothing: `get-session` answers `null` for any session `checkAccount` refuses (`allowGetSession`). A private API goes behind `createRequireAccount` inside `createApp`.
 4. **`roleOf` binds roles to the owner's email.** The owner role counts only for `AUTH_OWNER_EMAIL`, and the member role never for it. Any other value is refused. There is one owner (a unique index in `0003`).
 5. **Origin and CSRF checks stay on.** `trustedOrigins` is only `BETTER_AUTH_URL`'s origin; `disableOriginCheck` and `disableCSRFCheck` are false; the registration steps use `formCsrfMiddleware`.
 6. **Settings fail closed** (`server/authConfig.ts`): https origin (http only for loopback and `*.localhost`), a secret of 32+ characters that isn't the library's default, a remote database only with verified TLS and the host in the URL. One bad setting keeps sign-in off.
@@ -67,7 +67,7 @@ This is security work, and TypeScript flags none of it. Find every place by hand
 |---|---|
 | `server/site.ts` | `SITE_NAME` and `APP_HOST`: the one place for the name and the sign-in host. No imports. |
 | `server/app.ts` | `createApp()`: headers, the auth pre-filter, Better Auth, `/api/me`, `/api/health`, errors. |
-| `server/accountGate.ts` | `checkAccount` and `createRequireAccount`; `/api/me`'s refusals. |
+| `server/accountGate.ts` | `checkAccount`, `createRequireAccount` and `allowGetSession`; the refusals of `/api/me` and `get-session`. |
 | `server/betterAuth.ts` | Better Auth options, the route list, `roleOf`, the `twoFactorVerified` marker, the log table's schema. |
 | `server/authConfig.ts` | Reads and checks the four sign-in settings. |
 | `server/registration.ts` | The three invite registration endpoints (a Better Auth plugin). |

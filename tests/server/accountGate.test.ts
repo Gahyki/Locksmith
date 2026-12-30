@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
+import { request as httpRequest } from "node:http";
 import { after, before, describe, test } from "node:test";
 import { memoryAdapter } from "better-auth/adapters/memory";
+import { parseAuthConfig } from "../../server/authConfig.js";
 import { createApp } from "../../server/app.js";
+import { createAuth } from "../../server/betterAuth.js";
 import { startApiServer } from "../helpers/apiServer.js";
-import { authEnv, emptyMemoryDb, OWNER_EMAIL } from "../helpers/authHarness.js";
+import { authEnv, emptyMemoryDb, ORIGIN, OWNER_EMAIL } from "../helpers/authHarness.js";
 import { interceptedMemory, MEMBER_EMAIL } from "./registrationHarness.js";
 
 const env = authEnv();
@@ -182,5 +185,163 @@ describe("/api/me when sign-in is down", () => {
       await off.close();
       await down.close();
     }
+  });
+});
+
+describe("get-session", () => {
+  const db = emptyMemoryDb();
+  let api: Awaited<ReturnType<typeof startApiServer>>;
+  const getSession = (cookie?: string, url = `${api.baseUrl}/api/auth/get-session`) => fetch(url, { headers: cookie ? { cookie } : {} });
+  /** A raw request, sent as written: fetch would tidy the path and can't set Host. */
+  const raw = (method: string, path: string, headers: Record<string, string>) =>
+    new Promise<{ status?: number; body: string }>((resolve, reject) => {
+      const { hostname, port } = new URL(api.baseUrl);
+      const sent = httpRequest({ hostname, port, method, path, headers }, (response) => {
+        let body = "";
+        response.on("data", (chunk) => {
+          body += chunk;
+        });
+        response.on("end", () => resolve({ status: response.statusCode, body }));
+      });
+      sent.on("error", reject);
+      sent.end(method === "POST" ? "{}" : undefined);
+    });
+
+  before(async () => {
+    api = await startApiServer(createApp({ env, authDatabase: memoryAdapter(db) }));
+  });
+  after(() => api.close());
+
+  test("answers Better Auth's signed-out null, with no cookie set, for every session the account check refuses", async (t) => {
+    t.mock.method(console, "warn", () => {});
+    const refused: [string, string | undefined][] = [
+      ["no cookie", undefined],
+      ["another cookie", "theme=dark"],
+      ["an unsigned cookie", "better-auth.session_token=x"],
+      ["no such session", sessionCookie("no-such-token")],
+      ["an expired session", signedIn(db, { role: "owner", email: OWNER_EMAIL, expired: true })],
+      ["a password-only session", signedIn(db, { role: "owner", email: OWNER_EMAIL, twoFactorVerified: false })],
+      ["a member's password-only session", signedIn(db, { role: "member", email: MEMBER_EMAIL, twoFactorVerified: false })],
+      ["an account without TOTP set up", signedIn(db, { role: "owner", email: OWNER_EMAIL, twoFactorEnabled: false })],
+      ["an account whose TOTP flag is unset", signedIn(db, { role: "member", email: MEMBER_EMAIL, twoFactorEnabled: null })],
+      ["the owner role on another email", signedIn(db, { role: "owner", email: "someone@example.com" })],
+      ["the member role on the owner's email", signedIn(db, { role: "member", email: OWNER_EMAIL })],
+      ["an unknown role", signedIn(db, { role: "admin", email: "someone@example.com" })],
+      ["no role", signedIn(db, { email: OWNER_EMAIL })],
+    ];
+    for (const [label, cookie] of refused) {
+      const response = await getSession(cookie);
+      assert.equal(response.status, 200, label);
+      assert.equal(await response.text(), "null", label);
+      assert.deepEqual(response.headers.getSetCookie(), [], label);
+      assert.equal(response.headers.get("cache-control"), "no-store", label);
+    }
+  });
+
+  test("a session the account check allows gets Better Auth's own answer", async () => {
+    const settings = parseAuthConfig(env);
+    assert.ok("config" in settings);
+    const alone = createAuth(settings.config, memoryAdapter(db));
+    for (const [account, email] of [
+      [{ role: "owner", email: OWNER_EMAIL }, OWNER_EMAIL],
+      [{ role: "member", email: MEMBER_EMAIL }, MEMBER_EMAIL],
+    ] as [Case, string][]) {
+      const cookie = signedIn(db, account);
+      const response = await getSession(cookie);
+      assert.equal(response.status, 200, email);
+      const body = await response.json();
+      assert.equal(body?.user?.email, email);
+      assert.equal(body?.session?.twoFactorVerified, true);
+      const expected = await alone.handler(new Request(`${env.BETTER_AUTH_URL}/api/auth/get-session`, { headers: { cookie } }));
+      assert.deepEqual(body, await expected.json(), email);
+    }
+  });
+
+  test("a session cookie with a bad or missing signature answers null with no database read", async () => {
+    let reads = 0;
+    const counted = interceptedMemory(emptyMemoryDb(), (_method, _input, call) => {
+      reads += 1;
+      return call();
+    });
+    const secure = await startApiServer(createApp({ env: { ...env, BETTER_AUTH_URL: "https://app.example" }, authDatabase: counted }));
+    const name = "__Secure-better-auth.session_token";
+    try {
+      for (const cookie of [
+        `${name}=x`,
+        `${name}=x.forged`,
+        sessionCookie("x", name, "another secret of the same kind!"),
+        "__Secure-better-auth.two_factor=x",
+        "__Secure-better-auth.session_data=x",
+      ]) {
+        const response = await fetch(`${secure.baseUrl}/api/auth/get-session`, { headers: { cookie } });
+        assert.equal(response.status, 200, cookie);
+        assert.equal(await response.text(), "null", cookie);
+        assert.equal(reads, 0, cookie);
+      }
+      // Validly signed, so the session lookup runs, and finds no such session.
+      const response = await fetch(`${secure.baseUrl}/api/auth/get-session`, { headers: { cookie: sessionCookie("x", name) } });
+      assert.equal(await response.text(), "null");
+      assert.ok(reads > 0);
+    } finally {
+      await secure.close();
+    }
+  });
+
+  test("is 503 UNAVAILABLE, with no session data or cookie, when the session can't be read", async (t) => {
+    t.mock.method(console, "error", () => {});
+    const down = await startApiServer(
+      createApp({
+        env,
+        authDatabase: interceptedMemory(db, (_method, input, call) =>
+          input.model === "session" ? Promise.reject(new Error("Connection terminated unexpectedly")) : call(),
+        ),
+      }),
+    );
+    try {
+      const response = await fetch(`${down.baseUrl}/api/auth/get-session`, {
+        headers: { cookie: signedIn(db, { role: "owner", email: OWNER_EMAIL }) },
+      });
+      assert.equal(response.status, 503);
+      assert.deepEqual(await response.json(), { code: "UNAVAILABLE", message: "Sign-in is temporarily unavailable." });
+      assert.deepEqual(response.headers.getSetCookie(), []);
+    } finally {
+      await down.close();
+    }
+  });
+
+  test("no other method, spelling or Host reaches Better Auth's get-session around the check", async () => {
+    const cookie = signedIn(db, { role: "owner", email: OWNER_EMAIL, twoFactorVerified: false });
+    const verified = signedIn(db, { role: "owner", email: OWNER_EMAIL });
+    const { host } = new URL(api.baseUrl);
+    const sent = { host, origin: ORIGIN, "content-type": "application/json", "content-length": "2", cookie };
+    const get = { host, cookie };
+    for (const [method, path, headers] of [
+      ["HEAD", "/api/auth/get-session", get],
+      ["OPTIONS", "/api/auth/get-session", get],
+      ["POST", "/api/auth/get-session", sent],
+      ["GET", "/api/auth/GET-SESSION", get],
+      ["GET", "/api/auth/Get-Session", get],
+      ["GET", "/API/AUTH/get-session", get],
+      ["GET", "/Api/auth/get-session", get],
+      ["GET", "/api/auth/get-session/", get],
+      ["GET", "/api/auth//get-session", get],
+      ["GET", "/api/auth/./get-session", get],
+      ["GET", "/api/auth/x/../get-session", get],
+      ["GET", "/api/x/../auth/get-session", get],
+      ["GET", "/api/auth/get%2Dsession", get],
+      ["GET", "/api/auth/%67et-session", get],
+      ["GET", "/api/auth/get-session;x", get],
+      ["POST", "/api/auth/sign-out", { ...sent, host: "x/api/auth/get-session?" }],
+      ["POST", "/api/auth/sign-in/email", { ...sent, host: "x/api/auth/get-session?" }],
+    ] as [string, string, Record<string, string>][]) {
+      const answer = await raw(method, path, headers);
+      assert.equal(answer.status, 404, `${method} ${path} ${headers.host}`);
+      assert.ok(!answer.body.includes(OWNER_EMAIL), `${method} ${path}`);
+    }
+    // The Host can't move get-session's check: the path Better Auth routes is the path checked.
+    const moved = await raw("GET", "/api/auth/get-session", { ...get, host: "x/api/auth/get-session?" });
+    assert.deepEqual([moved.status, moved.body], [200, "null"]);
+    const allowed = await raw("GET", "/api/auth/get-session", { ...get, host: "x/api/auth/get-session?", cookie: verified });
+    assert.equal(JSON.parse(allowed.body)?.user?.email, OWNER_EMAIL);
   });
 });

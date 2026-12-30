@@ -147,6 +147,11 @@ describe("owner sign-in", () => {
     const response = await harness.me(passwordOnlyCookie);
     assert.equal(response.status, 403);
     assert.equal((await response.json()).code, "two_factor_required");
+    // Better Auth's own client asks get-session, and hears it is signed out.
+    const session = await fetch(`${harness.api.baseUrl}/api/auth/get-session`, { headers: { cookie: passwordOnlyCookie } });
+    assert.equal(session.status, 200);
+    assert.equal(await session.text(), "null");
+    assert.deepEqual(session.headers.getSetCookie(), []);
   });
 
   test("setting up TOTP signs out the earlier password-only session", async () => {

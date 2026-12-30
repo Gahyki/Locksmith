@@ -14,7 +14,7 @@ import {
   SECOND_FACTOR_PATHS,
 } from "./betterAuth.js";
 import { createSignInLog, type SendAlert } from "./authLog.js";
-import { createRequireAccount } from "./accountGate.js";
+import { allowGetSession, createRequireAccount } from "./accountGate.js";
 import { getSmtpConfig, sendOwnerAlert } from "./mailer.js";
 import { type MeResponse, REGISTER_PATHS } from "./registrationContract.js";
 import { type Budget, clientOf, REGISTER_BUDGET, SIGN_IN_BUDGET, takeBudget } from "./signInBudget.js";
@@ -121,14 +121,13 @@ export function createApp(options: AppOptions = {}) {
       response.status(503).json({ error: "Sign-in is not configured." });
       return;
     }
-    // Better Auth's status and body for well-formed requests without its cookies, so its rate limiter doesn't wake the database.
     const path = request.path.slice(AUTH_PATH.length);
+    if (path === "/get-session" && !(await allowGetSession(auth, authConfig?.ownerEmail, request, response))) {
+      return;
+    }
+    // Better Auth's status and body for well-formed requests without its cookies, so its rate limiter doesn't wake the database.
     const hasCookie = (cookie: AuthCookie) => hasAuthCookie(auth.options, request.headers.cookie, cookie);
     if (!hasCookie("session_token")) {
-      if (path === "/get-session") {
-        response.json(null);
-        return;
-      }
       if (path === "/sign-out") {
         response.json({ success: true });
         return;
