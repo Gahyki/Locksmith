@@ -165,8 +165,11 @@ class ConfigComposeTest {
         val bytes = listOf(byteArrayOf(0xef.toByte(), 0xbb.toByte(), 0xbf.toByte()) + "{}".toByteArray(), "{\"siteName\":\"".toByteArray() + byteArrayOf(0xc3.toByte()) + "\"}".toByteArray())
         for (text in bytes) assertThat(problems(LocksmithConfig.compose(SettingsFile.parse(text), LocksmithEnv.read(env)))).containsExactly("V28" to "settings file")
         fun nested(depth: Int) = SettingsFile.parse("{\"siteName\":\"Acme\",\"x\":${"[".repeat(depth - 1)}${"]".repeat(depth - 1)}}".toByteArray())
-        assertThat(problems(LocksmithConfig.compose(nested(SettingsFile.MAX_DEPTH), LocksmithEnv.read(env)))).containsExactly("V19" to "x")
-        assertThat(problems(LocksmithConfig.compose(nested(SettingsFile.MAX_DEPTH + 1), LocksmithEnv.read(env)))).containsExactly("V28" to "settings file")
+        // 64 deep, the top object included, is the TypeScript reader's limit too.
+        assertThat(problems(LocksmithConfig.compose(nested(64), LocksmithEnv.read(env)))).containsExactly("V19" to "x")
+        val tooDeep = LocksmithConfig.compose(nested(65), LocksmithEnv.read(env)).read() as ConfigReading.Off
+        assertThat(tooDeep.problems.map { it.rule to it.text })
+            .containsExactly("V28" to "settings file: isn't strict JSON: UTF-8 without a BOM, one object, no key twice, nested at most 64 deep")
         assertThat(problems(LocksmithConfig.compose(nested(100_000), LocksmithEnv.read(env)))).containsExactly("V28" to "settings file")
         // JSON whitespace around the object is fine.
         on(LocksmithConfig.compose(SettingsFile.parse(" \t\r\n{\"siteName\":\"Acme\"}\n".toByteArray()), LocksmithEnv.read(env)))
@@ -210,12 +213,14 @@ class ConfigComposeTest {
     }
 
     @Test
-    fun `a problem shows a key name with its line breaks and other controls escaped`() {
+    fun `a problem shows a file key, a Spring property or an env name with its line breaks and other controls escaped`() {
         val forged = "x\nLocksmith is off: secret: forged"
-        val config = compose(file(forged to 1, "roles" to listOf(mapOf("name" to "member", "a\u2028b" to 1), "owner"), "copy" to mapOf("c\\d\u0000" to "x")))
+        val file = file(forged to 1, "e\u007f" to 1, "roles" to listOf(mapOf("name" to "member", "a\u2028b" to 1), "owner"), "copy" to mapOf("c\\d\u0000" to "x"))
+        val config = compose(file, env + ("LOCKSMITH_OIDC_A\nB" to "x")).springPropertyNames(listOf("locksmith.a\r\nb"))
         val problems = (config.read() as ConfigReading.Off).problems
         assertThat(problems.map { it.rule to it.setting }).containsExactly(
-            "V19" to "x\\u000aLocksmith is off: secret: forged", "V19" to "roles[0].a\\u2028b", "V19" to "copy.c\\\\d\\u0000",
+            "V19" to "x\\u000aLocksmith is off: secret: forged", "V19" to "e\\u007f", null to "locksmith.a\\u000d\\u000ab",
+            "V19" to "roles[0].a\\u2028b", "V19" to "copy.c\\\\d\\u0000", "V24" to "LOCKSMITH_OIDC_A\\u000aB",
         )
         for (problem in problems) assertThat(problem.text).matches("[ -~]*")
     }

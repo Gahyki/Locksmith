@@ -37,7 +37,7 @@ internal object ConfigText {
 
     fun printableAscii(text: String): Boolean = text.all { it in ' '..'~' }
 
-    /** A settings file key name as a problem shows it: `\` and every character outside printable ASCII escaped, so a problem stays one line. */
+    /** A setting as a problem shows it: `\` and every character outside printable ASCII escaped, so a problem stays one line. */
     fun shown(name: String): String = buildString(name.length) {
         for (c in name) {
             when {

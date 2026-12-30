@@ -53,6 +53,23 @@ class ConfigRulesTest {
     private fun rules(config: LocksmithConfig): List<String?> = problems(config).map { it.first }
 
     @Test
+    fun `no list holds a value twice, in the file or the env`() {
+        val twice = listOf(
+            file("signIn" to listOf("password", "password")) to ("V1" to "signIn: holds a value twice"),
+            file("signUp" to listOf("invite", "invite")) to ("V1" to "signUp: holds a value twice"),
+            file("network.allowedHosts" to listOf("acme.example", "acme.example")) to ("V10" to "network.allowedHosts: holds a value twice"),
+            file("relax.disableBudgets" to listOf("code", "code")) to ("V18" to "relax.disableBudgets: holds a value twice"),
+            file("relax.extraTrustedOrigins" to listOf("https://b.acme.example", "https://b.acme.example")) to ("V18" to "relax.extraTrustedOrigins: holds a value twice"),
+        )
+        for ((file, problem) in twice) assertThat(problems(compose(file))).`as`(problem.second).containsExactly(problem)
+        assertThat(problems(compose(env = env + ("LOCKSMITH_ALLOWED_HOSTS" to "acme.example,acme.example"))))
+            .containsExactly("V10" to "LOCKSMITH_ALLOWED_HOSTS: holds a value twice")
+        assertThat(on(compose(env = env + ("LOCKSMITH_ALLOWED_HOSTS" to "acme.example,b.acme.example"))).settings.network.allowedHosts)
+            .containsExactly("acme.example", "b.acme.example")
+        assertThat(on(compose(file("relax.disableBudgets" to listOf("code", "social")))).settings.relax.disableBudgets).containsExactlyInAnyOrder(Budget.CODE, Budget.SOCIAL)
+    }
+
+    @Test
     fun `V2 password sign-up needs password sign-in`() {
         assertThat(problems(compose(file("signIn" to listOf("google"), "signUp" to listOf("password")), env + google).mailer(NoMail)))
             .containsExactly("V2" to "signUp: password sign-up needs password sign-in")

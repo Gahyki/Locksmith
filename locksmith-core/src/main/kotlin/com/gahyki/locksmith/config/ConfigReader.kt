@@ -30,8 +30,9 @@ internal class ConfigReader(
     private val given = linkedMapOf<String, MutableList<Given>>()
     private val fileKeys = mutableSetOf<String>()
 
+    /** A setting can hold an outside name (a file key, an env name, a Spring property), so it is shown escaped. */
     private fun problem(rule: String?, setting: String, reason: String) {
-        problems.add(ConfigProblem(rule, setting, reason))
+        problems.add(ConfigProblem(rule, ConfigText.shown(setting), reason))
     }
 
     private fun add(key: String, item: Given) {
@@ -68,7 +69,7 @@ internal class ConfigReader(
                 }
                 '.' !in name && path in ConfigKeys.CONTAINERS ->
                     if (value is JsonObject) collectFile(value, "$path.") else problem(if (path == "relax") "V18" else "V19", path, "must be an object")
-                else -> problem(if (underRelax) "V18" else "V19", prefix + ConfigText.shown(name), "isn't a config key")
+                else -> problem(if (underRelax) "V18" else "V19", prefix + name, "isn't a config key")
             }
         }
     }
@@ -217,7 +218,7 @@ internal class ConfigReader(
         }
         given["copy"]?.first()?.let { copy ->
             val fields = copy.value as? JsonObject
-            if (fields == null) problem("V19", "copy", "must be an object") else for (name in fields.fields.keys) problem("V19", "copy.${ConfigText.shown(name)}", "isn't a copy key")
+            if (fields == null) problem("V19", "copy", "must be an object") else for (name in fields.fields.keys) problem("V19", "copy.$name", "isn't a copy key")
         }
 
         // Network.
@@ -444,7 +445,7 @@ internal class ConfigReader(
                     return@mapIndexed RoleInput("")
                 }
             }
-            for (field in fields.keys - ROLE_FIELDS) refuse("V19", "$at.${ConfigText.shown(field)}", "isn't a config key")
+            for (field in fields.keys - ROLE_FIELDS) refuse("V19", "$at.$field", "isn't a config key")
             val name = (fields["name"] as? JsonString)?.value
             if (name == null || !ConfigText.isRoleName(name)) refuse("V8", "$at.name", "must match ^[a-z][a-z0-9_-]{0,31}$")
             val label = fields["label"]
