@@ -1,0 +1,1 @@
+{ "profile": "today", "steps": [{ "request": { "method": "POST", "path": "/api/auth/sign-in/email" }, "expect": { "status": 400 } }] }

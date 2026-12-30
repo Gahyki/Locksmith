@@ -1,0 +1,1 @@
+{ "profile": "today", "steps": [{ "request": { "method": "GET", "path": "/api/auth/nowhere" }, "expect": { "status": 404 } }] }

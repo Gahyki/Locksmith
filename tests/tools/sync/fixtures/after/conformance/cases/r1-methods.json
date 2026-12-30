@@ -1,0 +1,1 @@
+{ "profile": "today", "steps": [{ "request": { "method": "GET", "path": "/api/auth/methods" }, "expect": { "status": 200, "keys": ["password", "google"] } }] }

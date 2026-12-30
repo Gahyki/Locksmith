@@ -1,0 +1,38 @@
+name: Contract drift
+
+# Fails while the kotlin branch's contract/ differs from main's, contract/UPSTREAM aside.
+# Scheduled workflows run only on the default branch, so this job lives on main. It skips while origin has no kotlin branch.
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # main's tip, also on a manual run from another branch.
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      # Only the script's own words pass, so a run that prints nothing fails.
+      - name: Compare kotlin's contract/ with main's
+        run: |
+          result=$(node tools/sync/contractSync.mjs drift)
+          printf '%s\n' "$result"
+          case "$result" in
+            in-step) ;;
+            no-kotlin) echo "::notice::origin has no kotlin branch, so there is nothing to compare." ;;
+            *)
+              echo "::error::kotlin's contract/ differs from main's. Merge the open contract sync PR into kotlin, or run the Contract sync workflow if none is open."
+              exit 1
+              ;;
+          esac
