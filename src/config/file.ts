@@ -7,13 +7,12 @@ export class SettingsFile {
 }
 
 const SPACE = /[ \t\n\r]*/y;
-const STRING = /"(?:[^"\\]|\\.)*"/y;
 const NUMBER = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
 const LITERAL = /true|false|null/y;
 
 class NotStrict extends Error {}
 
-/** Objects and arrays nest at most this deep, the top object included, so the stack never decides the verdict. */
+/** Objects and arrays nest at most this deep, the top object included, so the stack size never decides the verdict. */
 const MAX_DEPTH = 64;
 
 /**
@@ -31,8 +30,15 @@ function parseStrict(text: string): Record<string, unknown> {
     return match[0];
   };
   const space = () => take(SPACE);
-  // JSON.parse refuses a control character or a bad escape between the quotes.
-  const string = (): string => JSON.parse(take(STRING));
+  // A loop, since a regex overflows on a string of millions of characters. JSON.parse refuses a control character or a bad escape.
+  const string = (): string => {
+    let end = at + 1;
+    while (end < text.length && text[end] !== '"') end += text[end] === "\\" ? 2 : 1;
+    if (end >= text.length) throw new NotStrict();
+    const quoted = text.slice(at, end + 1);
+    at = end + 1;
+    return JSON.parse(quoted);
+  };
   const nested = <T>(parse: () => T): T => {
     depth += 1;
     if (depth > MAX_DEPTH) throw new NotStrict();

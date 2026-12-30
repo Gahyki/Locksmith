@@ -35,6 +35,7 @@ test("email: both rules give every vector, the account rule is zod's z.email(), 
     assert.equal(z.email().safeParse(email).success, account, why);
     assert.equal(isNewEmail(email), newEmail, why);
   }
+  assert.ok(isAccountEmail("ana@acme.co") && isNewEmail("ana@acme.co"));
   for (const email of ["ana@acme.example\n", " ana@acme.example", "ana@acme.exampl\u212A", "\u00e1na@acme.example"]) {
     assert.ok(!isAccountEmail(email) && !isNewEmail(email), JSON.stringify(email));
   }
@@ -54,6 +55,13 @@ test("the integer rule on the file's number text and on env text, and nothing is
   ] as const) {
     assert.deepEqual(rules(read(`{"siteName":"Acme","invites":{"days":${text}}}`, OWNER_ENV)), file, `file ${text}`);
     assert.deepEqual(rules(read({ siteName: "Acme" }, { ...OWNER_ENV, LOCKSMITH_TRUST_PROXY_HOPS: text })), env, `env ${text}`);
+  }
+  assert.deepEqual(rules(read('{"siteName":"Acme","limits":{"signIn":{"perMinute":999999999}}}', OWNER_ENV)), []);
+  // -1 in the object fails the integer rule, as its text does, not only the range.
+  for (const file of ['{"siteName":"Acme","invites":{"days":-1}}', { siteName: "Acme", invites: { days: -1 } }]) {
+    const result = read(file, OWNER_ENV);
+    assert.ok("on" in result && !result.on);
+    assert.deepEqual(result.problems.map(({ reason }) => reason), ["must be a whole number written in digits"], JSON.stringify(file));
   }
   assert.deepEqual(rules(read({ siteName: "Acme", invites: { days: 7.5 } }, OWNER_ENV)), ["V14"]);
   assert.deepEqual(rules(read({ siteName: "Acme", invites: { days: "7" } }, OWNER_ENV)), ["V14"]);
@@ -79,6 +87,7 @@ test("baseURL's rule and the origin it is read as", () => {
     ["HTTPS://ACME.example/", "https://acme.example"],
     ["https://acme.example:443", "https://acme.example"],
     ["https://acme.example:8443/", "https://acme.example:8443"],
+    ["https://acme.example:65535", "https://acme.example:65535"],
     ["http://localhost:3001", "http://localhost:3001"],
     ["http://127.0.0.1:80", "http://127.0.0.1"],
     ["http://[::1]:3001", "http://[::1]:3001"],
@@ -109,6 +118,7 @@ test("baseURL's rule and the origin it is read as", () => {
   for (const [host, ok] of [
     ["acme.example", true],
     ["acme.example:8443", true],
+    ["acme.example:65535", true],
     ["[::1]:3001", true],
     ["Acme.example", false],
     ["acme.example:65536", false],

@@ -8,7 +8,7 @@ import { NumberText } from "../../src/config/parse.js";
 import { OWNER_ENV, read, rules, started } from "../helpers/config.js";
 
 test("the settings file is strict JSON: CONTRACT.md's refusals are V28 and the rest parses", () => {
-  for (const good of ['{"a":1}', ' {"a":[1,{"b":"x"}],"c":60.0} \n', '{"a":{"a":1}}', "{}", '{"a":"\\u00e9\\n","b":[true,false,null]}']) {
+  for (const good of ['{"a":1}', ' {"a":[1,{"b":"x"}],"c":60.0} \n', '{"a":{"a":1}}', "{}", '{"a":"\\u00e9\\n","b":[true,false,null]}', '{"a\\"":"\\"\\\\"}']) {
     assert.notEqual(parseSettingsFile(good).value, undefined, good);
   }
   for (const bad of [
@@ -21,6 +21,9 @@ test("the settings file is strict JSON: CONTRACT.md's refusals are V28 and the r
     '"a"',
     '{"a":1,}',
     "{a:1}",
+    '{a"":1}',
+    '{"a":"x',
+    '{"a":"x\\',
     '{"a":1]',
     '{"a":"\u0001"}',
     '{"a":"\\x"}',
@@ -39,6 +42,13 @@ test("the settings file is strict JSON: CONTRACT.md's refusals are V28 and the r
   assert.deepEqual(rules(read(nested(64), OWNER_ENV)), ["V19"]);
   for (const text of [nested(65), `{"a":${'{"a":'.repeat(64)}1${"}".repeat(64)}}`, nested(1_000_000)]) assert.equal(parseSettingsFile(text).value, undefined);
   assert.deepEqual(rules(read(nested(65), OWNER_ENV)), ["V28"]);
+});
+
+test("a string of ten million characters is strict JSON, so its own rule judges it", () => {
+  const long = "a".repeat(10_000_000);
+  assert.equal(parseSettingsFile(`{"siteName":"${long}"}`).value?.siteName, long);
+  assert.deepEqual(rules(read(`{"siteName":"${long}"}`, OWNER_ENV)), ["V12"]);
+  assert.deepEqual(rules(read(`{"siteName":"Acme","${long}":1}`, OWNER_ENV)), ["V19"]);
 });
 
 test("a number whose text fails the integer rule is kept as its text, and a key named __proto__ stays a key", () => {
