@@ -1,0 +1,736 @@
+{
+  "description": "Every config key, where it may come from, its rule and default, whether it is secret-class (V22: never in the settings file) and whether the fingerprint records it. homes: file is locksmith.json, env the env name given, code a part passed in code. A key in two homes with different values is V23. Any key not listed here, at any level, is V19, and so is a listed key in the settings file without file among its homes, unless it is secret-class (secret: true; V22). Under relax both are V18 instead. A key whose secret lists env names, as mail.transport's does, isn't secret-class: only those env names are.",
+  "valueRules": {
+    "integer": "In the file's text a JSON number whose text matches ^(0|[1-9][0-9]{0,8})$, so 10.0, 1e1 and -1 are refused; in a settings object passed in TypeScript code, which has no text, an integer from 0 to 999999999; in env text matching the same pattern. Then the key's range. A failure of either is V14.",
+    "boolean": "In the file true or false; in env exactly the text true or false.",
+    "list": "In the file a JSON array; in env comma-separated with no spaces. No duplicates. A set's order doesn't matter.",
+    "string": "Nothing is trimmed. A value holding U+FFFD or an unpaired UTF-16 surrogate is refused (vectors/surrogate-refusal.json).",
+    "object": "Only the keys listed under it.",
+    "file": "The settings file's text is strict JSON: UTF-8 with no BOM, one JSON object, no key twice in any object, nothing after it but JSON whitespace (V28). A settings object passed in TypeScript code is already parsed, so V28 can't see it.",
+    "compare": "V23 compares values as each part's rules read them: the number 1 in the file and the text 1 in the env are equal, and emails are compared ASCII-lowercased."
+  },
+  "options": [
+    {
+      "key": "siteName",
+      "homes": [
+        "file"
+      ],
+      "type": "string",
+      "rule": "1-64 printable ASCII characters, no ':' (V12)",
+      "required": true,
+      "fingerprint": true
+    },
+    {
+      "key": "baseURL",
+      "homes": [
+        "env",
+        "code"
+      ],
+      "env": "LOCKSMITH_BASE_URL",
+      "type": "string",
+      "rule": "https://, or http:// only for localhost, 127.0.0.1, [::1] and *.localhost; then the host, dot-separated labels of ASCII letters, digits and -, or [::1]; then an optional :port, 1-65535 with no leading zero; then nothing or one /. No userinfo, query or fragment. Scheme and host may be in any ASCII case. Recorded, and used everywhere else, as its origin: scheme and host lowercased, no default port (443 for https, 80 for http), no trailing / (V10)",
+      "required": true,
+      "fingerprint": true
+    },
+    {
+      "key": "secret",
+      "homes": [
+        "env",
+        "code"
+      ],
+      "env": "LOCKSMITH_SECRET",
+      "type": "string",
+      "rule": "at least 32 printable ASCII characters, not Better Auth's example secret (V10)",
+      "required": true,
+      "secret": true,
+      "fingerprint": false
+    },
+    {
+      "key": "database.url",
+      "homes": [
+        "env",
+        "code"
+      ],
+      "env": "LOCKSMITH_DATABASE_URL",
+      "type": "string",
+      "rule": "postgres: or postgresql: with the host in the URL; a remote host needs sslmode=verify-full or require (read as verify-full); only the sslmode and channel_binding parameters (V10)",
+      "required": "unless relax.consumerDatabase",
+      "secret": true,
+      "fingerprint": false
+    },
+    {
+      "key": "database.migrationUrl",
+      "homes": [
+        "env",
+        "code"
+      ],
+      "env": "LOCKSMITH_DATABASE_URL_UNPOOLED",
+      "type": "string",
+      "rule": "as database.url; the CLI's only",
+      "default": "database.url",
+      "secret": true,
+      "fingerprint": false
+    },
+    {
+      "key": "database.poolMax",
+      "homes": [
+        "file"
+      ],
+      "type": "integer",
+      "range": [
+        1,
+        20
+      ],
+      "default": 5,
+      "fingerprint": false
+    },
+    {
+      "key": "signIn",
+      "homes": [
+        "file"
+      ],
+      "type": "set",
+      "values": [
+        "password",
+        "google"
+      ],
+      "rule": "not empty (V1)",
+      "default": [
+        "password"
+      ],
+      "fingerprint": true
+    },
+    {
+      "key": "signUp",
+      "homes": [
+        "file"
+      ],
+      "type": "set",
+      "values": [
+        "invite",
+        "password",
+        "google"
+      ],
+      "rule": "may be empty (V1)",
+      "default": [
+        "invite"
+      ],
+      "fingerprint": true
+    },
+    {
+      "key": "signUpRole",
+      "homes": [
+        "file"
+      ],
+      "type": "string",
+      "rule": "a listed role that isn't the owner role; null when unset and no role can take it, which is refused while signUp has password or google (V8)",
+      "default": "the lowest role that isn't the owner role, else null",
+      "fingerprint": true
+    },
+    {
+      "key": "selfInviteMinutes",
+      "homes": [
+        "file"
+      ],
+      "type": "integer",
+      "range": [
+        5,
+        1440
+      ],
+      "default": 60,
+      "fingerprint": true
+    },
+    {
+      "key": "owner.email",
+      "homes": [
+        "env",
+        "file"
+      ],
+      "env": "LOCKSMITH_OWNER_EMAIL",
+      "type": "string",
+      "rule": "the new-email rule (V9); recorded and compared ASCII-lowercased",
+      "default": null,
+      "fingerprint": true
+    },
+    {
+      "key": "owner.role",
+      "homes": [
+        "file"
+      ],
+      "type": "string",
+      "rule": "a listed role; needs owner.email (V8)",
+      "default": "the highest role",
+      "fingerprint": true
+    },
+    {
+      "key": "roles",
+      "homes": [
+        "file"
+      ],
+      "type": "list",
+      "rule": "lowest rank first; each a name or {name, label, alerts}; at least one, names unique (V8)",
+      "default": "[\"member\"], plus \"owner\" last when owner.email is set",
+      "fingerprint": true
+    },
+    {
+      "key": "roles[].name",
+      "homes": [
+        "file"
+      ],
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+      "fingerprint": true
+    },
+    {
+      "key": "roles[].label",
+      "homes": [
+        "file"
+      ],
+      "type": "string",
+      "rule": "1-64 printable ASCII (V12)",
+      "default": "the name with its first letter in upper case",
+      "fingerprint": true
+    },
+    {
+      "key": "roles[].alerts",
+      "homes": [
+        "file"
+      ],
+      "type": "boolean",
+      "default": "true for the owner role, else false",
+      "fingerprint": true
+    },
+    {
+      "key": "google.clientId",
+      "homes": [
+        "env",
+        "file"
+      ],
+      "env": "LOCKSMITH_GOOGLE_CLIENT_ID",
+      "type": "string",
+      "rule": "at most 256 characters (V4)",
+      "default": null,
+      "fingerprint": true
+    },
+    {
+      "key": "google.clientSecret",
+      "homes": [
+        "env",
+        "code"
+      ],
+      "env": "LOCKSMITH_GOOGLE_CLIENT_SECRET",
+      "type": "string",
+      "rule": "not equal to secret (V4)",
+      "default": null,
+      "secret": true,
+      "fingerprint": false
+    },
+    {
+      "key": "google.hostedDomain",
+      "homes": [
+        "file"
+      ],
+      "type": "string",
+      "rule": "a lowercase domain: what follows the @ of an address the new-email rule accepts, with no upper-case letter (V15)",
+      "default": null,
+      "fingerprint": true
+    },
+    {
+      "key": "google.link",
+      "homes": [
+        "file"
+      ],
+      "type": "boolean",
+      "rule": "needs both sign-in methods (V5)",
+      "default": false,
+      "fingerprint": true
+    },
+    {
+      "key": "mail.transport",
+      "homes": [
+        "env",
+        "code"
+      ],
+      "env": [
+        "LOCKSMITH_SMTP_HOST",
+        "LOCKSMITH_SMTP_PORT",
+        "LOCKSMITH_SMTP_USER",
+        "LOCKSMITH_SMTP_PASSWORD",
+        "LOCKSMITH_SMTP_SECURE",
+        "LOCKSMITH_MAIL_FROM"
+      ],
+      "type": "transport",
+      "rule": "the SMTP env names, or a Mailer in code, not both (V23). Set when any of its env names is non-empty: then LOCKSMITH_SMTP_HOST, LOCKSMITH_SMTP_PORT, LOCKSMITH_SMTP_USER, LOCKSMITH_SMTP_PASSWORD and LOCKSMITH_MAIL_FROM are all non-empty, LOCKSMITH_MAIL_FROM passes the new-email rule and LOCKSMITH_SMTP_SECURE is true or false when set (V10); LOCKSMITH_SMTP_PORT is 1-65535 (V14). Implicit TLS with LOCKSMITH_SMTP_SECURE=true or on port 465; otherwise STARTTLS is required, and a server that doesn't offer it fails the send. Either way the server's certificate must chain to the runtime's default trust store and name LOCKSMITH_SMTP_HOST, and no setting turns that check off; a test SMTP sink is trusted the runtime's own way, with NODE_EXTRA_CA_CERTS on TypeScript and the JVM's trust store on Kotlin. What counts as mail is in CONTRACT.md (Config, What counts as mail). Only the env name LOCKSMITH_SMTP_PASSWORD is secret-class; the key isn't, so mail.transport in the settings file is V19.",
+      "default": null,
+      "secret": [
+        "LOCKSMITH_SMTP_PASSWORD"
+      ],
+      "fingerprint": false
+    },
+    {
+      "key": "mail.notifyAccount",
+      "homes": [
+        "file"
+      ],
+      "type": "boolean",
+      "rule": "with mail, also mails the account's own address when Google is linked and when TOTP is set up in the browser (R16)",
+      "default": true,
+      "fingerprint": true
+    },
+    {
+      "key": "alerts.to",
+      "homes": [
+        "env",
+        "file"
+      ],
+      "env": "LOCKSMITH_ALERT_TO",
+      "type": "string",
+      "rule": "one address, which passes the new-email rule (V9); recorded and compared ASCII-lowercased; needs mail (V6)",
+      "default": null,
+      "fingerprint": true
+    },
+    {
+      "key": "copy",
+      "homes": [
+        "file"
+      ],
+      "type": "object",
+      "rule": "plain-text templates by key, with the placeholders {siteName} {link} {email} {role} {when} {expiresIn}. The keys come with mail; until then every copy key is V19.",
+      "keys": [],
+      "default": {},
+      "fingerprint": "each given key as base64url(SHA-256(UTF-8 text))"
+    },
+    {
+      "key": "network.trustProxyHops",
+      "homes": [
+        "env",
+        "file"
+      ],
+      "env": "LOCKSMITH_TRUST_PROXY_HOPS",
+      "type": "auto or integer",
+      "range": [
+        0,
+        10
+      ],
+      "default": "auto",
+      "fingerprint": "as given"
+    },
+    {
+      "key": "network.allowedHosts",
+      "homes": [
+        "env",
+        "file"
+      ],
+      "env": "LOCKSMITH_ALLOWED_HOSTS",
+      "type": "set",
+      "rule": "lowercase host or host:port (V10)",
+      "default": "[the host of baseURL's origin, with its port when the origin has one]",
+      "fingerprint": true
+    },
+    {
+      "key": "basePath",
+      "homes": [
+        "file"
+      ],
+      "type": "string",
+      "pattern": "^(/[a-z0-9-]+)+$",
+      "rule": "at most 64 characters (V13)",
+      "default": "/api/auth",
+      "fingerprint": true
+    },
+    {
+      "key": "pages.signIn",
+      "homes": [
+        "file"
+      ],
+      "type": "string",
+      "pattern": "^/[A-Za-z0-9/_.~-]*$",
+      "rule": "no //, not within basePath, not equal to pages.afterSignIn (V13). Within X: X itself or a path that starts with X + /",
+      "default": "/sign-in",
+      "fingerprint": true
+    },
+    {
+      "key": "pages.afterSignIn",
+      "homes": [
+        "file"
+      ],
+      "type": "string",
+      "pattern": "^/[A-Za-z0-9/_.~-]*$",
+      "rule": "no //, not within basePath (V13)",
+      "default": "/",
+      "fingerprint": true
+    },
+    {
+      "key": "cookiePrefix",
+      "homes": [
+        "file"
+      ],
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$",
+      "rule": "an empty slug is V12",
+      "default": "slug(siteName)",
+      "fingerprint": true
+    },
+    {
+      "key": "password.minLength",
+      "homes": [
+        "file"
+      ],
+      "type": "integer",
+      "range": [
+        12,
+        128
+      ],
+      "default": 12,
+      "fingerprint": true,
+      "rule": "relax.passwordMinLength replaces it (V18 when both are given)"
+    },
+    {
+      "key": "password.maxLength",
+      "homes": [
+        "file"
+      ],
+      "type": "integer",
+      "range": [
+        12,
+        128
+      ],
+      "default": 128,
+      "fingerprint": true,
+      "rule": "not below the password minimum, relax.passwordMinLength included (V14, not V18)"
+    },
+    {
+      "key": "invites.days",
+      "homes": [
+        "file"
+      ],
+      "type": "integer",
+      "range": [
+        1,
+        7
+      ],
+      "default": 7,
+      "fingerprint": true
+    },
+    {
+      "key": "invites.wrongCodes",
+      "homes": [
+        "file"
+      ],
+      "type": "integer",
+      "range": [
+        1,
+        5
+      ],
+      "default": 5,
+      "fingerprint": true
+    },
+    {
+      "key": "limits.<budget>.perMinute",
+      "homes": [
+        "file"
+      ],
+      "type": "integer",
+      "rule": "at least 1; <budget> is a budget of routes.json",
+      "default": "routes.json budgets",
+      "fingerprint": true
+    },
+    {
+      "key": "limits.<budget>.perHour",
+      "homes": [
+        "file"
+      ],
+      "type": "integer",
+      "rule": "at least 1",
+      "default": "routes.json budgets",
+      "fingerprint": true
+    },
+    {
+      "key": "limits.<budget>.perClientPerHour",
+      "homes": [
+        "file"
+      ],
+      "type": "integer",
+      "rule": "at least 1",
+      "default": "routes.json budgets",
+      "fingerprint": true
+    },
+    {
+      "key": "oidc",
+      "homes": [
+        "file"
+      ],
+      "type": "object",
+      "rule": "Kotlin only. On TypeScript any oidc part, a non-empty LOCKSMITH_OIDC_* env name included, is V24 and throws. On Kotlin the block and the Oidc() option come together, and a non-empty env name needs both (V24). An empty one counts as unset.",
+      "default": null,
+      "fingerprint": "{basePath, option}, see CONTRACT.md (Fingerprint)"
+    },
+    {
+      "key": "oidc.basePath",
+      "homes": [
+        "file"
+      ],
+      "type": "string",
+      "pattern": "^(/[a-z0-9-]+)+$",
+      "rule": "at most 64 characters; no overlap with basePath, pages.signIn or pages.afterSignIn, where one path is within the other (V26)",
+      "default": "/api/oauth2",
+      "fingerprint": true
+    },
+    {
+      "key": "oidc.signingKey",
+      "homes": [
+        "env",
+        "code"
+      ],
+      "env": "LOCKSMITH_OIDC_SIGNING_KEY",
+      "type": "string",
+      "rule": "a PEM RSA private key; missing or bad turns only OIDC off (V27)",
+      "secret": true,
+      "fingerprint": false
+    },
+    {
+      "key": "oidc.clients",
+      "homes": [
+        "env",
+        "code"
+      ],
+      "env": "LOCKSMITH_OIDC_CLIENTS",
+      "type": "string",
+      "rule": "a JSON array of clients; missing or bad turns only OIDC off (V27)",
+      "secret": true,
+      "fingerprint": false
+    },
+    {
+      "key": "relax.extraTrustedOrigins",
+      "homes": [
+        "file"
+      ],
+      "type": "set",
+      "rule": "https origins written as baseURL's rule allows, trusted next to baseURL's, each recorded as its origin",
+      "fingerprint": true
+    },
+    {
+      "key": "relax.sessionMaxAgeSeconds",
+      "homes": [
+        "file"
+      ],
+      "type": "integer",
+      "range": [
+        300,
+        2592000
+      ],
+      "rule": "the session lifetime in place of 86400 s, for the session row's expiresAt and the session_token Max-Age; 86400 is accepted and recorded",
+      "fingerprint": true
+    },
+    {
+      "key": "relax.disableBudgets",
+      "homes": [
+        "file"
+      ],
+      "type": "set",
+      "values": [
+        "signIn",
+        "register",
+        "code",
+        "setup",
+        "signUp",
+        "social"
+      ],
+      "rule": "the budgets of routes.json to switch off; per-IP limits stay",
+      "fingerprint": true
+    },
+    {
+      "key": "relax.passwordMinLength",
+      "homes": [
+        "file"
+      ],
+      "type": "integer",
+      "range": [
+        8,
+        128
+      ],
+      "rule": "the password minimum in place of password.minLength, which must then be left out (V18); password.maxLength below it is V14",
+      "fingerprint": true
+    },
+    {
+      "key": "relax.cookieDomain",
+      "homes": [
+        "file"
+      ],
+      "type": "string",
+      "rule": "baseURL's host or a parent of it, written as the cookies' Domain",
+      "fingerprint": true
+    },
+    {
+      "key": "relax.consumerDatabase",
+      "homes": [
+        "code"
+      ],
+      "type": "pool",
+      "rule": "the consumer's pool or DataSource instead of database.url",
+      "fingerprint": false
+    },
+    {
+      "key": "relax.googleSignUpAnyVerifiedEmail",
+      "homes": [
+        "file"
+      ],
+      "type": "boolean",
+      "rule": "open Google sign-up for any verified email",
+      "fingerprint": true
+    },
+    {
+      "key": "twoFactor",
+      "homes": [
+        "code"
+      ],
+      "type": "module",
+      "rule": "the TOTP module, totp(...) on TypeScript and Totp(...) on Kotlin, or absent",
+      "default": null,
+      "fingerprint": "null or {totp: {requiredFor, setup, issuer}}"
+    },
+    {
+      "key": "twoFactor.totp.requiredFor",
+      "homes": [
+        "code"
+      ],
+      "type": "set",
+      "rule": "listed roles, not empty (V25)",
+      "default": "every role",
+      "fingerprint": "sorted, or null when unset"
+    },
+    {
+      "key": "twoFactor.totp.setup",
+      "homes": [
+        "code"
+      ],
+      "type": "string",
+      "values": [
+        "auto",
+        "at-sign-in"
+      ],
+      "rule": "at-sign-in needs a role that needs TOTP (V16)",
+      "default": "auto",
+      "fingerprint": true
+    },
+    {
+      "key": "twoFactor.totp.issuer",
+      "homes": [
+        "code"
+      ],
+      "type": "string",
+      "rule": "the siteName rule (V12)",
+      "default": "siteName",
+      "fingerprint": true
+    },
+    {
+      "key": "onEvent",
+      "homes": [
+        "code"
+      ],
+      "type": "listener",
+      "fingerprint": false
+    },
+    {
+      "key": "onInvalid",
+      "homes": [
+        "code"
+      ],
+      "type": "string",
+      "values": [
+        "off",
+        "throw"
+      ],
+      "default": "off",
+      "fingerprint": false
+    }
+  ],
+  "verdicts": {
+    "V1": "signIn not empty and only password and google; signUp only invite, password and google",
+    "V2": "signUp ∋ password requires signIn ∋ password and mail",
+    "V3": "signUp ∋ google requires signIn ∋ google",
+    "V4": "signIn ∋ google if and only if google.clientId and google.clientSecret are both non-empty; clientSecret ≠ secret",
+    "V5": "google.link requires both sign-in methods",
+    "V6": "alerts.to requires mail",
+    "V7": "signUp empty and no owner: no way to make an account",
+    "V8": "the role rules, signUpRole's and owner.role's included",
+    "V9": "owner.email and alerts.to pass the new-email rule",
+    "V10": "the baseURL, secret, database.url, network.allowedHosts and SMTP env rules",
+    "V11": "BETTER_AUTH_SECRETS or BETTER_AUTH_TRUSTED_ORIGINS is defined in the environment",
+    "V12": "the character rules of siteName, the TOTP issuer, cookiePrefix and role labels",
+    "V13": "the basePath and pages rules",
+    "V14": "a value out of its range, password.maxLength below the password minimum (relax.passwordMinLength included), or an integer that fails the integer rule",
+    "V15": "google.hostedDomain is a lowercase domain",
+    "V16": "the TOTP module with setup at-sign-in while no role needs TOTP",
+    "V18": "a relax key that is unknown, in a home it doesn't have, or failing its own rule, and relax.passwordMinLength next to password.minLength; every problem under relax is V18, never V14 or V19, except password.maxLength below relax.passwordMinLength, which is V14",
+    "V19": "outside relax: an unknown key at any level, or a listed key in the settings file that has no file home and isn't secret-class",
+    "V20": "signIn ∋ google while googleRoles is empty and linking is off",
+    "V21": "warning: google.hostedDomain with signUp ∋ password",
+    "V22": "a secret-class key in the settings file",
+    "V23": "a key given in two parts with different values, compared as each part's rules read them, emails lowercased",
+    "V24": "TypeScript: any oidc part, a non-empty LOCKSMITH_OIDC_* env name included, a throw whatever onInvalid says. Kotlin: the oidc block without the Oidc() option, the option without the block, or a non-empty LOCKSMITH_OIDC_* env name without both",
+    "V25": "requiredFor empty, or naming a role that isn't listed",
+    "V26": "oidc.basePath fails its pattern, or it and basePath or a page overlap: one is within the other",
+    "V27": "Kotlin: with the block and the option, a missing, blank or unparsable OIDC secret turns only OIDC off",
+    "V28": "the settings file's text isn't strict JSON; then it is the only problem reported"
+  },
+  "readers": {
+    "ts": [
+      "V1",
+      "V2",
+      "V3",
+      "V4",
+      "V5",
+      "V6",
+      "V7",
+      "V8",
+      "V9",
+      "V10",
+      "V11",
+      "V12",
+      "V13",
+      "V14",
+      "V15",
+      "V16",
+      "V18",
+      "V19",
+      "V20",
+      "V21",
+      "V22",
+      "V23",
+      "V24",
+      "V25",
+      "V26",
+      "V28"
+    ],
+    "kotlin": [
+      "V1",
+      "V2",
+      "V3",
+      "V4",
+      "V5",
+      "V6",
+      "V7",
+      "V8",
+      "V9",
+      "V10",
+      "V11",
+      "V12",
+      "V13",
+      "V14",
+      "V15",
+      "V16",
+      "V18",
+      "V19",
+      "V20",
+      "V21",
+      "V22",
+      "V23",
+      "V24",
+      "V25",
+      "V26",
+      "V27",
+      "V28"
+    ]
+  }
+}

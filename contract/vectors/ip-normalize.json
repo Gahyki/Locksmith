@@ -1,0 +1,279 @@
+{
+  "description": "canonical(ip): IPv4 as written (strict dotted quad, no leading zeros); IPv4-mapped IPv6 (::ffff:0:0/96) as IPv4; any other IPv6 as 8 lowercase groups of 4 hex digits; anything else, a zone id or brackets included, is no address (null). subnet(ip): IPv4 as is, IPv6 with the last 4 groups zeroed (/64). With trustProxyHops 0 the client is canonical(socket address); with N ≥ 1 it is canonical(the Nth X-Forwarded-For entry from the right), header lines joined with commas and each entry trimmed of spaces and tabs only, and null when there are fewer than N entries. A null client keys as no-trusted-ip.",
+  "addresses": [
+    {
+      "input": "192.0.2.1",
+      "canonical": "192.0.2.1",
+      "subnet": "192.0.2.1"
+    },
+    {
+      "input": "0.0.0.0",
+      "canonical": "0.0.0.0",
+      "subnet": "0.0.0.0"
+    },
+    {
+      "input": "255.255.255.255",
+      "canonical": "255.255.255.255",
+      "subnet": "255.255.255.255"
+    },
+    {
+      "input": "2001:db8::1",
+      "canonical": "2001:0db8:0000:0000:0000:0000:0000:0001",
+      "subnet": "2001:0db8:0000:0000:0000:0000:0000:0000"
+    },
+    {
+      "input": "2001:DB8:0:0:8:800:200C:417A",
+      "canonical": "2001:0db8:0000:0000:0008:0800:200c:417a",
+      "subnet": "2001:0db8:0000:0000:0000:0000:0000:0000"
+    },
+    {
+      "input": "2001:0db8:85a3:0000:0000:8a2e:0370:7334",
+      "canonical": "2001:0db8:85a3:0000:0000:8a2e:0370:7334",
+      "subnet": "2001:0db8:85a3:0000:0000:0000:0000:0000"
+    },
+    {
+      "input": "::1",
+      "canonical": "0000:0000:0000:0000:0000:0000:0000:0001",
+      "subnet": "0000:0000:0000:0000:0000:0000:0000:0000"
+    },
+    {
+      "input": "::",
+      "canonical": "0000:0000:0000:0000:0000:0000:0000:0000",
+      "subnet": "0000:0000:0000:0000:0000:0000:0000:0000"
+    },
+    {
+      "input": "fe80::1:2:3:4",
+      "canonical": "fe80:0000:0000:0000:0001:0002:0003:0004",
+      "subnet": "fe80:0000:0000:0000:0000:0000:0000:0000"
+    },
+    {
+      "input": "1::",
+      "canonical": "0001:0000:0000:0000:0000:0000:0000:0000",
+      "subnet": "0001:0000:0000:0000:0000:0000:0000:0000"
+    },
+    {
+      "input": "1:2:3:4:5:6:7::",
+      "canonical": "0001:0002:0003:0004:0005:0006:0007:0000",
+      "subnet": "0001:0002:0003:0004:0000:0000:0000:0000"
+    },
+    {
+      "input": "::2:3:4:5:6:7:8",
+      "canonical": "0000:0002:0003:0004:0005:0006:0007:0008",
+      "subnet": "0000:0002:0003:0004:0000:0000:0000:0000"
+    },
+    {
+      "input": "::ffff:192.0.2.1",
+      "canonical": "192.0.2.1",
+      "subnet": "192.0.2.1"
+    },
+    {
+      "input": "::FFFF:192.0.2.1",
+      "canonical": "192.0.2.1",
+      "subnet": "192.0.2.1"
+    },
+    {
+      "input": "0:0:0:0:0:ffff:c000:0201",
+      "canonical": "192.0.2.1",
+      "subnet": "192.0.2.1"
+    },
+    {
+      "input": "::ffff:0:192.0.2.1",
+      "canonical": "0000:0000:0000:0000:ffff:0000:c000:0201",
+      "subnet": "0000:0000:0000:0000:0000:0000:0000:0000"
+    },
+    {
+      "input": "64:ff9b::192.0.2.1",
+      "canonical": "0064:ff9b:0000:0000:0000:0000:c000:0201",
+      "subnet": "0064:ff9b:0000:0000:0000:0000:0000:0000"
+    },
+    {
+      "input": "2001:db8::192.0.2.1",
+      "canonical": "2001:0db8:0000:0000:0000:0000:c000:0201",
+      "subnet": "2001:0db8:0000:0000:0000:0000:0000:0000"
+    },
+    {
+      "input": "192.0.2.01",
+      "canonical": null,
+      "subnet": null
+    },
+    {
+      "input": "192.0.2.256",
+      "canonical": null,
+      "subnet": null
+    },
+    {
+      "input": "192.0.2",
+      "canonical": null,
+      "subnet": null
+    },
+    {
+      "input": " 192.0.2.1",
+      "canonical": null,
+      "subnet": null
+    },
+    {
+      "input": "fe80::1%eth0",
+      "canonical": null,
+      "subnet": null
+    },
+    {
+      "input": "2001:db8:::1",
+      "canonical": null,
+      "subnet": null
+    },
+    {
+      "input": "2001:db8::1::2",
+      "canonical": null,
+      "subnet": null
+    },
+    {
+      "input": "1:2:3:4:5:6:7:8:9",
+      "canonical": null,
+      "subnet": null
+    },
+    {
+      "input": "12345::1",
+      "canonical": null,
+      "subnet": null
+    },
+    {
+      "input": "g::1",
+      "canonical": null,
+      "subnet": null
+    },
+    {
+      "input": "[2001:db8::1]",
+      "canonical": null,
+      "subnet": null
+    },
+    {
+      "input": "",
+      "canonical": null,
+      "subnet": null
+    },
+    {
+      "input": "localhost",
+      "canonical": null,
+      "subnet": null
+    }
+  ],
+  "forwarded": [
+    {
+      "hops": 0,
+      "socket": "203.0.113.7",
+      "forwardedFor": [
+        "198.51.100.1"
+      ],
+      "client": "203.0.113.7",
+      "key": "203.0.113.7|/sign-in/email"
+    },
+    {
+      "hops": 0,
+      "socket": "::ffff:127.0.0.1",
+      "client": "127.0.0.1",
+      "key": "127.0.0.1|/sign-in/email"
+    },
+    {
+      "hops": 0,
+      "socket": null,
+      "client": null,
+      "key": "no-trusted-ip|/sign-in/email"
+    },
+    {
+      "hops": 1,
+      "forwardedFor": [
+        "203.0.113.7"
+      ],
+      "client": "203.0.113.7",
+      "key": "203.0.113.7|/sign-in/email"
+    },
+    {
+      "hops": 1,
+      "forwardedFor": [
+        "198.51.100.1, 203.0.113.7"
+      ],
+      "client": "203.0.113.7",
+      "key": "203.0.113.7|/sign-in/email"
+    },
+    {
+      "hops": 2,
+      "forwardedFor": [
+        "198.51.100.1, 203.0.113.7"
+      ],
+      "client": "198.51.100.1",
+      "key": "198.51.100.1|/sign-in/email"
+    },
+    {
+      "hops": 3,
+      "forwardedFor": [
+        "198.51.100.1, 203.0.113.7"
+      ],
+      "client": null,
+      "key": "no-trusted-ip|/sign-in/email"
+    },
+    {
+      "hops": 1,
+      "forwardedFor": [
+        "198.51.100.1",
+        "203.0.113.7"
+      ],
+      "client": "203.0.113.7",
+      "key": "203.0.113.7|/sign-in/email"
+    },
+    {
+      "hops": 2,
+      "forwardedFor": [
+        "198.51.100.1",
+        "203.0.113.7"
+      ],
+      "client": "198.51.100.1",
+      "key": "198.51.100.1|/sign-in/email"
+    },
+    {
+      "hops": 1,
+      "forwardedFor": [
+        "\t2001:DB8::1 "
+      ],
+      "client": "2001:0db8:0000:0000:0000:0000:0000:0001",
+      "key": "2001:0db8:0000:0000:0000:0000:0000:0000|/sign-in/email"
+    },
+    {
+      "hops": 1,
+      "forwardedFor": [
+        "198.51.100.1,"
+      ],
+      "client": null,
+      "key": "no-trusted-ip|/sign-in/email"
+    },
+    {
+      "hops": 2,
+      "forwardedFor": [
+        "198.51.100.1,,203.0.113.7"
+      ],
+      "client": null,
+      "key": "no-trusted-ip|/sign-in/email"
+    },
+    {
+      "hops": 1,
+      "forwardedFor": [
+        "203.0.113.7:443"
+      ],
+      "client": null,
+      "key": "no-trusted-ip|/sign-in/email"
+    },
+    {
+      "hops": 1,
+      "forwardedFor": [
+        "unknown"
+      ],
+      "client": null,
+      "key": "no-trusted-ip|/sign-in/email"
+    },
+    {
+      "hops": 1,
+      "forwardedFor": [],
+      "client": null,
+      "key": "no-trusted-ip|/sign-in/email"
+    }
+  ]
+}
