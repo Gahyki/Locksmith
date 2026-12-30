@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { isIP } from "node:net";
 import { test } from "node:test";
-import { canonicalIp, clientIpReader, forwardedClient, ipKeyPart } from "../../src/http/clientIp.js";
+import { canonicalIp, clientIpReader, ipKeyPart } from "../../src/http/clientIp.js";
 import { OWNER_ENV, read, started } from "../helpers/config.js";
 
 const xff = (...lines: string[]) => {
@@ -66,8 +66,9 @@ test("the parser is strict where the vectors don't reach: the IPv4 tail, what ::
 });
 
 test("an X-Forwarded-For entry is trimmed of spaces and tabs only", () => {
-  assert.equal(forwardedClient(" \t198.51.100.1\t ", 1), "198.51.100.1");
-  for (const entry of ["\u00a0198.51.100.1", "198.51.100.1\v", "198.51.100.1\u3000"]) assert.equal(forwardedClient(entry, 1), null, JSON.stringify(entry));
+  const read2 = clientIpReader(2, () => {});
+  assert.equal(read2(xff("6.6.6.6, \t198.51.100.1\t ,203.0.113.9"), undefined), "198.51.100.1");
+  for (const entry of ["\u00a0198.51.100.1", "198.51.100.1\v"]) assert.equal(read2(xff(`${entry},203.0.113.9`), undefined), null, JSON.stringify(entry));
 });
 
 /** The canonical form, from Node's isIP and the URL parser's own IPv6 reading. */

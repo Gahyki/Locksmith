@@ -8,7 +8,7 @@ test("the reader lists exactly R13's keys and caps the raw query at 4096 charact
 });
 
 test("a listed value is form-encoded visible ASCII, its %XX in either case: a raw space, a control character or a raw non-ASCII one is invalid_request", () => {
-  for (const raw of ["code=a b&state=s", "code=a\tb", "code=\u00e9", "code=c&state=\u0000", "code=c&hd=acme.example\u212A"]) {
+  for (const raw of ["code=a b&state=s", "code=a\tb", "code=a\u007f&state=s", "code=\u00e9", "code=c&state=\u0000", "code=c&hd=acme.example\u212A"]) {
     assert.equal(readCallbackQuery(raw), undefined, JSON.stringify(raw));
   }
   assert.deepEqual(readCallbackQuery("code=c&utm=\u00e9 x&state=s"), { params: { code: "c", state: "s" }, use: "code" });

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { hashPassword, symmetricDecrypt, symmetricEncrypt, verifyPassword } from "better-auth/crypto";
-import { clientIpReader, canonicalIp, forwardedClient, ipKeyPart, subnetIp } from "../../src/http/clientIp.js";
+import { clientIpReader, canonicalIp, ipKeyPart, subnetIp } from "../../src/http/clientIp.js";
 import { parseCookies, signedCookie } from "../../src/http/cookies.js";
 import { readCallbackQuery } from "../../src/http/query.js";
 import { hotp, matchingStep, stepAt, totpKey } from "../../src/totp/hotp.js";
@@ -63,7 +63,6 @@ test("ip-normalize.json: canonical and subnet forms, the address trustProxyHops 
     const label = JSON.stringify({ hops, socket, forwardedFor });
     assert.equal(read(headers, socket), client, label);
     assert.equal(`${ipKeyPart(read(headers, socket))}|/sign-in/email`, key, label);
-    if (hops > 0 && forwardedFor.length > 0) assert.equal(forwardedClient(forwardedFor.join(","), hops), client, label);
   }
 });
 

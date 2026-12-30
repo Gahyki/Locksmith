@@ -17,21 +17,24 @@ const streamed = (body: ReadableStream<Uint8Array>) =>
 
 const codeOf = async (request: Request) => {
   const read = await readJsonBody(request);
-  return "refused" in read ? read.refused.code : read.body;
+  return "refused" in read ? read.refused : read.body;
 };
 
-test("a GET may carry Content-Length 0 and nothing else: a longer or unreadable length, or any Transfer-Encoding, is BODY_NOT_ALLOWED", () => {
+test("a GET may carry Content-Length 0 and nothing else: a longer, empty or unreadable length, or any Transfer-Encoding, is BODY_NOT_ALLOWED", () => {
   assert.equal(bodyOnGetRefusal(new Headers()), undefined);
   assert.equal(bodyOnGetRefusal(new Headers({ "content-length": "0" })), undefined);
-  const refused: Record<string, string>[] = [{ "content-length": "1" }, { "content-length": "abc" }, { "content-length": "-0" }, { "transfer-encoding": "chunked" }, { "transfer-encoding": "identity", "content-length": "0" }];
+  const refused: Record<string, string>[] = [{ "content-length": "1" }, { "content-length": "" }, { "content-length": "abc" }, { "content-length": "-0" }, { "transfer-encoding": "chunked" }, { "transfer-encoding": "identity", "content-length": "0" }];
   for (const headers of refused) {
-    assert.equal(bodyOnGetRefusal(new Headers(headers))?.code, "BODY_NOT_ALLOWED", JSON.stringify(headers));
+    assert.equal(bodyOnGetRefusal(new Headers(headers)), "BODY_NOT_ALLOWED", JSON.stringify(headers));
   }
 });
 
-test("a POST with neither Content-Length nor Transfer-Encoding has no body and reads as {}, whatever its type; so does a JSON-typed Content-Length 0 with no body stream", async () => {
+test("a POST with neither Content-Length nor Transfer-Encoding has no body and reads as {}, whatever its type or stream; so does a JSON-typed Content-Length 0 with no body stream", async () => {
   assert.deepEqual(await codeOf(post(null, {})), {});
   assert.deepEqual(await codeOf(post(null, { "content-type": "text/plain" })), {});
+  const undeclared = new Request("https://acme.example/x", { method: "POST", headers: { "content-type": "text/plain" }, body: "not json" });
+  assert.equal(undeclared.headers.has("content-length"), false);
+  assert.deepEqual(await codeOf(undeclared), {});
   const declaredEmpty = new Request("https://acme.example/x", { method: "POST", headers: { ...JSON_TYPE, "content-length": "0" } });
   assert.equal(declaredEmpty.body, null);
   assert.deepEqual(await codeOf(declaredEmpty), {});
@@ -39,7 +42,7 @@ test("a POST with neither Content-Length nor Transfer-Encoding has no body and r
 
 test("a declared body needs application/json, at most with charset=utf-8, even when empty; an empty one reads as {}", async () => {
   assert.deepEqual(await codeOf(post("")), {});
-  for (const type of ["application/json", "Application/JSON", "application/json; charset=utf-8", "application/json;charset=UTF-8", 'application/json; charset="utf-8"', "application/json ; charset=utf-8"]) {
+  for (const type of ["application/json", "Application/JSON", "application/json; charset=utf-8", "application/json;charset=UTF-8", "application/json; Charset=utf-8", 'application/json; charset="utf-8"', "application/json ; charset=utf-8"]) {
     assert.deepEqual(await codeOf(post('{"a":1}', { "content-type": type })), { a: 1 }, type);
   }
   assert.equal(await codeOf(post("", {})), "UNSUPPORTED_MEDIA_TYPE");
@@ -112,9 +115,9 @@ test("bytes that aren't strict UTF-8, a BOM, text that isn't one strict JSON obj
   assert.equal(await codeOf(streamed(failing)), "INVALID_JSON");
 });
 
-test("the checks run in order: type, encoding, size, then JSON", async () => {
+test("the checks run in order: type and encoding, size, then JSON", async () => {
   const huge = "x".repeat(20000);
-  assert.equal((await readJsonBody(post(huge, { "content-type": "text/plain", "content-encoding": "gzip" })) as { refused: { message: string } }).refused.message, "Content-Type must be application/json.");
+  assert.equal(await codeOf(post(huge, { "content-type": "text/plain" })), "UNSUPPORTED_MEDIA_TYPE");
   assert.equal(await codeOf(post(huge, { ...JSON_TYPE, "content-encoding": "gzip" })), "UNSUPPORTED_MEDIA_TYPE");
   assert.equal(await codeOf(post(huge)), "BODY_TOO_LARGE");
 });

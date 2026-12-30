@@ -63,7 +63,7 @@ export function subnetIp(ip: string) {
 export const ipKeyPart = (client: string | null) => (client === null ? "no-trusted-ip" : subnetIp(client));
 
 /** The hops-th entry from the right of X-Forwarded-For (its lines joined with commas), each trimmed of spaces and tabs. */
-export function forwardedClient(forwardedFor: string, hops: number): string | null {
+function forwardedClient(forwardedFor: string, hops: number): string | null {
   const entries = forwardedFor.split(",").map((entry) => entry.replace(/^[ \t]+|[ \t]+$/g, ""));
   return entries.length < hops ? null : canonicalIp(entries[entries.length - hops]);
 }

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { originRefusal } from "../../src/http/origin.js";
 
 const trusted = { baseURL: "https://acme.example", extraTrustedOrigins: ["https://app.acme.example"] };
-const codeOf = (headers: Record<string, string>, settings: Parameters<typeof originRefusal>[1] = trusted) => originRefusal(new Headers(headers), settings)?.code;
+const codeOf = (headers: Record<string, string>, settings: Parameters<typeof originRefusal>[1] = trusted) => originRefusal(new Headers(headers), settings);
 
 test("baseURL's origin passes, with Sec-Fetch-Site absent or same-origin", () => {
   assert.equal(codeOf({ origin: "https://acme.example" }), undefined);

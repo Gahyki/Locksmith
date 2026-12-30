@@ -7,10 +7,10 @@ import type { Refusal } from "./reply.js";
  */
 export function originRefusal(headers: Headers, trusted: { readonly baseURL: string; readonly extraTrustedOrigins?: readonly string[] }): Refusal | undefined {
   const origin = headers.get("origin");
-  if (origin === null || origin === "null") return { code: "MISSING_OR_NULL_ORIGIN", message: "Missing or null Origin" };
+  if (origin === null || origin === "null") return "MISSING_OR_NULL_ORIGIN";
   if (origin === trusted.baseURL) {
     const site = headers.get("sec-fetch-site");
-    return site === null || site === "same-origin" ? undefined : { code: "INVALID_ORIGIN", message: "Invalid origin" };
+    return site === null || site === "same-origin" ? undefined : "INVALID_ORIGIN";
   }
-  return trusted.extraTrustedOrigins?.includes(origin) ? undefined : { code: "INVALID_ORIGIN", message: "Invalid origin" };
+  return trusted.extraTrustedOrigins?.includes(origin) ? undefined : "INVALID_ORIGIN";
 }
