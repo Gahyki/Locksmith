@@ -1,0 +1,54 @@
+name: CI (kotlin)
+
+on:
+  push:
+    branches: [kotlin]
+  pull_request:
+  # For main's contract sync job, which dispatches this on its branch.
+  workflow_dispatch:
+
+# Pull requests from forks run this as well, so it stays on pull_request, with a read-only token and no secrets.
+permissions:
+  contents: read
+
+# Supersede in-flight runs when the same branch/PR is pushed again.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The required check. Dependency verification (sha256 and PGP) runs on every resolve.
+  check:
+    runs-on: ubuntu-latest
+    # Measured: 13 s for check with an empty Gradle home, the Gradle download included.
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/wrapper
+          key: gradle-wrapper-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+      # A build-file change restores the newest copy with the same verification metadata; a metadata change starts it empty.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/verification-metadata.xml') }}-${{ hashFiles('**/*.gradle.kts', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-${{ hashFiles('gradle/verification-metadata.xml') }}-
+      - run: ./gradlew --no-daemon check
+      - name: Upload test and verification reports on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-reports
+          path: |
+            **/build/reports/tests/
+            **/build/reports/dependency-verification/
+          retention-days: 7
+          if-no-files-found: ignore
