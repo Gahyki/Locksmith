@@ -23,6 +23,7 @@ class ConfigRulesTest {
         "LOCKSMITH_MAIL_FROM" to "sign-in@acme.example",
     )
     private val bothSignIns = "signIn" to listOf("password", "google")
+    private val ipv4Form = "a host ending in a number must be four numbers 0-255 with no leading zero"
 
     /** The settings file with siteName and `fields`; a dotted name is a key in nested objects. */
     @Suppress("UNCHECKED_CAST")
@@ -130,7 +131,7 @@ class ConfigRulesTest {
     @Test
     fun `V10 baseURL, allowed hosts, the secret and the SMTP env`() {
         assertThat(problems(compose(env = env + ("LOCKSMITH_BASE_URL" to "https://acme.example:65536"))))
-            .containsExactly("V10" to "LOCKSMITH_BASE_URL: must be an https origin, or http on loopback")
+            .containsExactly("V10" to "LOCKSMITH_BASE_URL: must be an https origin, or http on loopback, and $ipv4Form")
         assertThat(on(compose(env = env + ("LOCKSMITH_BASE_URL" to "https://acme.example:65535"))).settings.baseURL).isEqualTo("https://acme.example:65535")
         assertThat(problems(compose(env = env + ("LOCKSMITH_SECRET" to "\u007f" + secret))))
             .containsExactly("V10" to "LOCKSMITH_SECRET: must be 32 or more printable ASCII characters, not Better Auth's example")
@@ -210,6 +211,28 @@ class ConfigRulesTest {
     }
 
     @Test
+    fun `a baseURL or trusted origin host that ends in a number only as four numbers 0-255`() {
+        fun base(url: String) = compose(env = env + ("LOCKSMITH_BASE_URL" to url))
+        for (host in listOf("10.0.0.1", "0.0.0.0", "192.168.100.250", "255.255.255.255", "1.a", "a.0xg", "app.acme.web3")) {
+            assertThat(on(base("https://$host")).settings.baseURL).`as`(host).isEqualTo("https://$host")
+        }
+        assertThat(on(base("http://[::1]:3000")).settings.baseURL).isEqualTo("http://[::1]:3000")
+        val written = listOf(
+            "127.1", "2130706433", "0177.0.0.1", "010.0.0.1", "10.0x1", "10.0X1", "0x7f.0.0.1", "10.0.0.01", "256.0.0.1", "999.1.1.1",
+            "1.2.3", "a.1", "a.0x", "a.1.2.3.4", "1.2.3.4.5",
+        )
+        for (host in written) {
+            assertThat(problems(base("https://$host"))).`as`(host)
+                .containsExactly("V10" to "LOCKSMITH_BASE_URL: must be an https origin, or http on loopback, and $ipv4Form")
+        }
+        fun origins(vararg origins: String) = compose(file("relax.extraTrustedOrigins" to origins.toList()))
+        assertThat(on(origins("https://10.0.0.1")).settings.relax.extraTrustedOrigins).containsExactly("https://10.0.0.1")
+        for (origin in listOf("https://1.2.3", "https://127.1")) {
+            assertThat(problems(origins(origin))).`as`(origin).containsExactly("V18" to "relax.extraTrustedOrigins: must be https origins, and $ipv4Form")
+        }
+    }
+
+    @Test
     fun `auto hops are 0, or 1 when VERCEL is set`() {
         assertThat(on(compose()).settings.network).isEqualTo(LocksmithSettings.Network(listOf("acme.example"), null, 0))
         assertThat(on(compose(env = env + ("LOCKSMITH_TRUST_PROXY_HOPS" to "auto"))).settings.network.hops).isEqualTo(0)
@@ -223,9 +246,28 @@ class ConfigRulesTest {
             .containsExactly("V18" to "relax.googleSignUpAnyVerifiedEmail: must be true or false")
         fun cookieDomain(domain: String, baseURL: String = "https://app.acme.example") = compose(file("relax.cookieDomain" to domain), env + ("LOCKSMITH_BASE_URL" to baseURL))
         for (domain in listOf("acme.example", "app.acme.example")) on(cookieDomain(domain))
-        for ((domain, baseURL) in listOf("cme.example" to "https://app.acme.example", "pp.acme.example" to "https://app.acme.example", "[::1]" to "http://[::1]:3000")) {
-            assertThat(problems(cookieDomain(domain, baseURL))).`as`(domain).containsExactly("V18" to "relax.cookieDomain: must be baseURL's host or a parent of it")
+        on(cookieDomain("acme.web3", "https://app.acme.web3"))
+        for (domain in listOf("cme.example", "pp.acme.example")) {
+            assertThat(problems(cookieDomain(domain))).`as`(domain).containsExactly("V18" to "relax.cookieDomain: must be baseURL's host or a parent of it")
         }
+        // RFC 6265 domain-match: an IP address has no parent, and a cookie Domain can't name an IPv6 one.
+        for (baseURL in listOf("http://127.0.0.1:3000", "https://10.0.0.1")) {
+            val host = baseURL.substringAfter("//").substringBefore(':')
+            on(cookieDomain(host, baseURL))
+            for (domain in listOf("0.0.1", "1")) {
+                assertThat(problems(cookieDomain(domain, baseURL))).`as`("%s on %s", domain, baseURL)
+                    .containsExactly("V18" to "relax.cookieDomain: must be baseURL's host itself: an IP address has no parent")
+            }
+        }
+        assertThat(problems(cookieDomain("localhost", "http://[::1]:3000")))
+            .containsExactly("V18" to "relax.cookieDomain: baseURL's host is an IPv6 address, which a cookie Domain can't name: leave cookieDomain out")
+        val hostName = "V18" to "relax.cookieDomain: must be a lowercase host name: no port, no IPv6 address"
+        assertThat(problems(cookieDomain("[::1]", "http://[::1]:3000"))).containsExactly(hostName)
+        assertThat(problems(cookieDomain("app.acme.example:443"))).containsExactly(hostName)
+        // The host name rule doesn't need baseURL.
+        assertThat(problems(cookieDomain("acme.example:443", "https://127.1"))).containsExactly(
+            "V10" to "LOCKSMITH_BASE_URL: must be an https origin, or http on loopback, and $ipv4Form", hostName,
+        )
         assertThat(problems(compose(file("relax.passwordMinLength" to 10, "password.minLength" to 12))))
             .containsExactly("V18" to "relax.passwordMinLength: can't be given next to password.minLength")
     }
@@ -261,6 +303,7 @@ class ConfigRulesTest {
         val noRoleForGoogle = compose(file(bothSignIns, "signUp" to emptyList<String>()), env + google)
         assertThat(problems(noRoleForGoogle)).containsExactly("V20" to "signIn: Google sign-in has no role to admit and linking is off")
         assertThat(rules(noRoleForGoogle.twoFactor(Totp(issuer = "a:b")))).containsExactly("V12", "V20")
+        assertThat(rules(compose(file(bothSignIns, "signUp" to emptyList<String>()), env + google + ("LOCKSMITH_OWNER_EMAIL" to "owner")))).containsExactly("V9", "V20")
         // V20 reads whether an owner is given: a Google-only site admits its owner, even while owner.email fails V9.
         val googleOnly = file("signIn" to listOf("google"), "signUp" to emptyList<String>())
         on(compose(googleOnly, env + google))
@@ -278,6 +321,8 @@ class ConfigRulesTest {
         // Each part's rule reads the URL, so another spelling of the same URL is the same value.
         on(compose(env = env + ("LOCKSMITH_DATABASE_URL" to "postgres://u@db.example/db?sslmode=require")).databaseUrl("postgresql://u@DB.example:5432/db?sslmode=verify-full"))
         on(compose(env = env + ("LOCKSMITH_DATABASE_URL" to "postgres://@127.0.0.1/db")).databaseUrl("postgres://127.0.0.1/db"))
+        on(compose(env = env + ("LOCKSMITH_DATABASE_URL" to "postgres://u:@127.0.0.1/db")).databaseUrl("postgres://u@127.0.0.1/db"))
+        on(compose(env = env + ("LOCKSMITH_DATABASE_URL" to "postgres://:@127.0.0.1/db")).databaseUrl("postgres://127.0.0.1/db"))
         assertThat(problems(compose().baseURL("https://other.example"))).containsExactly("V23" to "baseURL: $twoParts")
         val googleSite = file(bothSignIns, "google.clientId" to "client")
         on(compose(googleSite, env + google))

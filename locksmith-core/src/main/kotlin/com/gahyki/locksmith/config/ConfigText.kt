@@ -12,6 +12,9 @@ internal object ConfigText {
     private val COOKIE_PREFIX = Regex("[a-z0-9][a-z0-9-]{0,31}")
     private val ROLE_NAME = Regex("[a-z][a-z0-9_-]{0,31}")
     private val LOOPBACK = setOf("localhost", "127.0.0.1", "[::1]")
+    private val LAST_LABEL_NUMBER = Regex("(?:.*\\.)?(?:[0-9]+|0x[0-9a-f]*)")
+    private const val IPV4_PART = "(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])"
+    private val IPV4 = Regex("$IPV4_PART(?:\\.$IPV4_PART){3}")
     private const val BETTER_AUTH_EXAMPLE_SECRET = "better-auth-secret-12345678901234567890"
 
     /** False for text holding U+FFFD or a UTF-16 surrogate that isn't half of a pair (`vectors/surrogate-refusal.json`). */
@@ -68,9 +71,14 @@ internal object ConfigText {
         val port = match.groupValues[4].ifEmpty { null }?.toInt()
         if (port != null && port > 65535) return null
         if (!https && host !in LOOPBACK && !host.endsWith(".localhost")) return null
+        // The URL standard reads a host ending in a number as IPv4: browsers send 127.1 as 127.0.0.1 and refuse a.1.
+        if (isIpv4Host(host) && !IPV4.matches(host)) return null
         val shown = if (port == null || port == (if (https) 443 else 80)) "" else ":$port"
         return "${if (https) "https" else "http"}://$host$shown"
     }
+
+    /** A lowercase host the URL standard reads as IPv4: its last label is a number (digits, or 0x and hex digits). */
+    fun isIpv4Host(host: String): Boolean = LAST_LABEL_NUMBER.matches(host)
 
     /** The host, with its port when it has one, of an origin [originOf] made. */
     fun hostOf(origin: String): String = origin.substringAfter("//")

@@ -123,7 +123,7 @@ internal class ConfigReader(
         // Site and secrets.
         val siteName = value("siteName", "V12", textWhere(ConfigText::isSiteName, "must be 1-64 printable ASCII characters, without ':'"), null)
         need("siteName", "V12")
-        val baseURL = value("baseURL", "V10", { ConfigText.originOf(text(it)) ?: throw Refused("must be an https origin, or http on loopback") }, null)
+        val baseURL = value("baseURL", "V10", { ConfigText.originOf(text(it)) ?: throw Refused("must be an https origin, or http on loopback, and $IPV4_FORM") }, null)
         need("baseURL", "V10")
         val secret = value("secret", "V10", textWhere(ConfigText::isSecret, "must be 32 or more printable ASCII characters, not Better Auth's example"), null)
         need("secret", "V10")
@@ -259,18 +259,24 @@ internal class ConfigReader(
 
         // Relaxations: every problem under relax is V18.
         val extraTrustedOrigins = value<List<String>?>("relax.extraTrustedOrigins", "V18", { item ->
-            val origins = list(item).map { ConfigText.originOf(it)?.takeIf { origin -> origin.startsWith("https://") } ?: throw Refused("must be https origins") }
+            val origins = list(item).map { ConfigText.originOf(it)?.takeIf { origin -> origin.startsWith("https://") } ?: throw Refused("must be https origins, and $IPV4_FORM") }
             if (origins.toSet().size != origins.size) throw Refused("holds an origin twice")
             origins
         }, null)
         val sessionMaxAgeSeconds = value<Int?>("relax.sessionMaxAgeSeconds", "V18", integer(300, 2_592_000), null)
         val disableBudgets = value<Set<Budget>?>("relax.disableBudgets", "V18", { enumList(it, Budget.entries, Budget::value, "may hold only budget names") }, null)
-        val cookieDomain = value<String?>("relax.cookieDomain", "V18", textWhere(ConfigText::isHost, "must be baseURL's host or a parent of it"), null)
+        val isCookieDomain = { name: String -> ConfigText.isHost(name) && ':' !in name }
+        val cookieDomain = value<String?>("relax.cookieDomain", "V18", textWhere(isCookieDomain, "must be a lowercase host name: no port, no IPv6 address"), null)
         val domain = cookieDomain?.value
         val origin = baseURL?.value
         if (domain != null && origin != null) {
+            // RFC 6265 domain-match: only a host name has parents.
             val host = ConfigText.hostOf(origin).replace(Regex(":[0-9]+$"), "")
-            if (':' in domain || (host != domain && !host.endsWith(".$domain"))) problem("V18", "relax.cookieDomain", "must be baseURL's host or a parent of it")
+            when {
+                host == "[::1]" -> problem("V18", "relax.cookieDomain", "baseURL's host is an IPv6 address, which a cookie Domain can't name: leave cookieDomain out")
+                ConfigText.isIpv4Host(host) -> if (domain != host) problem("V18", "relax.cookieDomain", "must be baseURL's host itself: an IP address has no parent")
+                host != domain && !host.endsWith(".$domain") -> problem("V18", "relax.cookieDomain", "must be baseURL's host or a parent of it")
+            }
         }
         val googleSignUpAnyVerifiedEmail = value<Boolean?>("relax.googleSignUpAnyVerifiedEmail", "V18", ::boolean, null)
 
@@ -493,6 +499,7 @@ internal class ConfigReader(
         private const val SMTP_PORT = "LOCKSMITH_SMTP_PORT"
         private const val SMTP_SECURE = "LOCKSMITH_SMTP_SECURE"
         private const val MAIL_FROM = "LOCKSMITH_MAIL_FROM"
+        private const val IPV4_FORM = "a host ending in a number must be four numbers 0-255 with no leading zero"
         private val ROLE_FIELDS = setOf("name", "label", "alerts")
     }
 }

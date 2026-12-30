@@ -74,7 +74,7 @@ data class DatabaseUrl(
             val colon = raw.indexOf(':')
             val user = decode(if (colon < 0) raw else raw.substring(0, colon)) ?: return null
             val password = if (colon < 0) null else decode(raw.substring(colon + 1)) ?: return null
-            return user.ifEmpty { null } to password
+            return user.ifEmpty { null } to password?.ifEmpty { null }
         }
 
         /** URI has checked each percent escape. Bytes that aren't UTF-8 read as U+FFFD, which the value rule refuses; `+` stays `+`. */

@@ -315,9 +315,11 @@ class ConfigComposeTest {
         assertThat(url("postgres://localhost/app").url?.sslmode).isNull()
         assertThat(url("postgres://u:a+b%C3%A9@127.0.0.1/caf%C3%A9").url).isEqualTo(DatabaseUrl("127.0.0.1", 5432, "caf\u00e9", "u", Redacted("a+b\u00e9"), true, null, null))
         assertThat(on(compose().databaseMigrationUrl("postgres://[::1]:5433/app")).settings.database.migrationUrl?.port).isEqualTo(5433)
-        // An empty user is no user, as a WHATWG URL drops it.
+        // An empty user or password is none, as a WHATWG URL drops it.
         assertThat(url("postgres://@127.0.0.1/db").url).isEqualTo(DatabaseUrl("127.0.0.1", 5432, "db", null, null, true, null, null))
         assertThat(url("postgres://:pw@127.0.0.1/db").url).isEqualTo(DatabaseUrl("127.0.0.1", 5432, "db", null, Redacted("pw"), true, null, null))
+        assertThat(url("postgres://u:@127.0.0.1/db").url).isEqualTo(DatabaseUrl("127.0.0.1", 5432, "db", "u", null, true, null, null))
+        assertThat(url("postgres://:@127.0.0.1/db").url).isEqualTo(DatabaseUrl("127.0.0.1", 5432, "db", null, null, true, null, null))
         val refused = listOf(
             "postgres://db.example/app", "postgres://db.example/app?sslmode=prefer", "mysql://127.0.0.1/app", "postgres:///app?host=127.0.0.1",
             "postgres://127.0.0.1/app?options=-c", "postgres://127.0.0.1/app?sslmode=disable&sslmode=disable", "postgres://127.0.0.1:70000/app", "not a url",
