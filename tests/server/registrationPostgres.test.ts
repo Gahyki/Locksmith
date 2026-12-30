@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { after, afterEach, beforeEach, describe, test } from "node:test";
+import { after, describe, type TestContext, test } from "node:test";
 import { inspect } from "node:util";
 import { listInvites, newInviteToken, type OpenInvite, readInvite } from "../../server/inviteStore.js";
 import { REGISTER_FINISH_PATH, REGISTER_START_PATH, setupKeyOf } from "../../server/registrationContract.js";
@@ -11,39 +11,35 @@ import {
   codeOf,
   MEMBER_EMAIL,
   MEMBER_PASSWORD,
-  type RegistrationApi,
   startRegistrationApi,
   wrongCode,
 } from "./registrationHarness.js";
 
 describe("registration on Postgres", { skip: skipPostgres }, () => {
-  let database: Awaited<ReturnType<typeof freshDatabase>> | undefined;
-  let harness: RegistrationApi | undefined;
-  let owner: Awaited<ReturnType<RegistrationApi["setUpOwner"]>> | undefined;
-  const query = async (sql: string, values: unknown[] = []) => {
-    assert.ok(database);
-    return (await database.pool.query(sql, values)).rows;
+  const databases: Awaited<ReturnType<typeof freshDatabase>>[] = [];
+  after(() => Promise.all(databases.map((database) => database.drop())));
+
+  /** A new database with the registration API on it and the owner set up. */
+  const setUp = async (t: TestContext) => {
+    const database = await freshDatabase();
+    databases.push(database);
+    const harness = await startRegistrationApi(database.pool, { env: { ...authEnv(), TRUST_PROXY_HOPS: "1" } });
+    t.after(() => harness.api.close());
+    const owner = await harness.setUpOwner();
+    const { pool } = database;
+    const query = async (sql: string, values: unknown[] = []) => (await pool.query(sql, values)).rows;
+    const accounts = (email: string) =>
+      query(
+        `select u."role", u."twoFactorEnabled", t."verified", a."providerId"
+         from "user" u left join "twoFactor" t on t."userId" = u."id" left join "account" a on a."userId" = u."id"
+         where u."email" = $1`,
+        [email],
+      );
+    return { harness, owner, pool, query, accounts };
   };
-  const accounts = (email: string) =>
-    query(
-      `select u."role", u."twoFactorEnabled", t."verified", a."providerId"
-       from "user" u left join "twoFactor" t on t."userId" = u."id" left join "account" a on a."userId" = u."id"
-       where u."email" = $1`,
-      [email],
-    );
 
-  beforeEach(async () => {
-    database = await freshDatabase();
-    harness = await startRegistrationApi(database.pool, { env: { ...authEnv(), TRUST_PROXY_HOPS: "1" } });
-    owner = await harness.setUpOwner();
-  });
-  afterEach(async () => {
-    await harness?.api.close();
-    await database?.drop();
-  });
-
-  test("a member registers and signs in, and the stored rows meet the role rules", async () => {
-    assert.ok(harness);
+  test("a member registers and signs in, and the stored rows meet the role rules", async (t) => {
+    const { harness, query, accounts } = await setUp(t);
     const member = await harness.register();
     assert.deepEqual(await accounts(MEMBER_EMAIL), [{ role: "member", twoFactorEnabled: true, verified: true, providerId: "credential" }]);
     assert.deepEqual(await query('select "role" from "user" order by "role"'), [{ role: "member" }, { role: "owner" }]);
@@ -62,14 +58,12 @@ describe("registration on Postgres", { skip: skipPostgres }, () => {
     );
   });
 
-  test("the docs' SQL signs a member out, then removes them with their rows, for an email typed with capitals", async () => {
-    assert.ok(harness && owner && database);
+  test("the docs' SQL signs a member out, then removes them with their rows, for an email typed with capitals", async (t) => {
+    const { harness: api, owner, pool, query } = await setUp(t);
     const docs = await readFile(new URL("../../docs/sign-in.md", import.meta.url), "utf8");
     const [signOut] = docs.match(/delete from "session" where [^`]*/) ?? [];
     const [remove] = docs.match(/delete from "user" where [^`]*/) ?? [];
     assert.ok(signOut && remove, "the docs' SQL is missing");
-    const { pool } = database;
-    const api = harness;
     const run = async (sql: string, email: string) => (await pool.query(sql.replace("someone@example.com", email))).rowCount;
     const typed = "Member@Example.com";
     const member = await api.register();
@@ -98,8 +92,8 @@ describe("registration on Postgres", { skip: skipPostgres }, () => {
     assert.equal((await api.me(ownerIn.cookie)).status, 200);
   });
 
-  test("extra body fields set nothing: the account is the invited email, a member, with two-factor on", async () => {
-    assert.ok(harness);
+  test("extra body fields set nothing: the account is the invited email, a member, with two-factor on", async (t) => {
+    const { harness, query, accounts } = await setUp(t);
     const email = "extra-fields@example.com";
     const { token } = await harness.invite(email);
     const extra = { role: "owner", email: "other@example.com", twoFactorEnabled: false, emailVerified: true, name: "x", id: "fixed-id" };
@@ -117,18 +111,18 @@ describe("registration on Postgres", { skip: skipPostgres }, () => {
     assert.deepEqual(await query(`select count(*)::int as owners from "user" where "role" = 'owner'`), [{ owners: 1 }]);
   });
 
-  test("cancel and replace end a link that is in use, and say so only when they did", async () => {
-    assert.ok(harness);
+  test("cancel and replace end a link that is in use, and say so only when they did", async (t) => {
+    const { harness } = await setUp(t);
     await checkCancelWhileInUse(harness);
   });
 
-  test("of 5 finishes sent at once, exactly one registers", async () => {
-    assert.ok(harness);
+  test("of 5 finishes sent at once, exactly one registers", async (t) => {
+    const { harness, accounts } = await setUp(t);
     const email = "racing@example.com";
     const { token } = await harness.invite(email);
     const totpURI = await harness.startSetup(token);
     const answers = await Promise.all(
-      Array.from({ length: 5 }, () => harness?.finish(token, MEMBER_PASSWORD, totpCode(totpURI)) as Promise<Response>),
+      Array.from({ length: 5 }, () => harness.finish(token, MEMBER_PASSWORD, totpCode(totpURI))),
     );
     const codes = await Promise.all(answers.map(codeOf));
     assert.equal(codes.filter((code) => code === "200").length, 1, codes.join(" "));
@@ -139,7 +133,7 @@ describe("registration on Postgres", { skip: skipPostgres }, () => {
   });
 
   test("a failed write rolls back the account and keeps the invite; nothing secret is printed; a retry works", async (t) => {
-    assert.ok(harness);
+    const { harness, query, accounts } = await setUp(t);
     const printed: string[] = [];
     for (const method of ["log", "info", "warn", "error"] as const) {
       t.mock.method(console, method, (...args: unknown[]) => {
@@ -172,7 +166,7 @@ describe("registration on Postgres", { skip: skipPostgres }, () => {
   });
 
   test("a failed start write keeps the invite as it was, with its key and count, and a retry works", async (t) => {
-    assert.ok(harness);
+    const { harness, query } = await setUp(t);
     t.mock.method(console, "error", () => {});
     const { token } = await harness.invite("start-rollback@example.com");
     const totpURI = await harness.startSetup(token);
@@ -190,15 +184,15 @@ describe("registration on Postgres", { skip: skipPostgres }, () => {
     assert.equal(await codeOf(await harness.finish(token, MEMBER_PASSWORD, totpCode(retried))), "200");
   });
 
-  test("wrong codes sent at once never lose a count: 4 are wrong, the 5th ends the invite", async () => {
-    assert.ok(harness);
+  test("wrong codes sent at once never lose a count: 4 are wrong, the 5th ends the invite", async (t) => {
+    const { harness, accounts } = await setUp(t);
     const email = "wrong-race@example.com";
     const { token } = await harness.invite(email);
     const totpURI = await harness.startSetup(token);
     const codes: string[] = [];
     for (let batch = 0; batch < 10 && !codes.includes("TOO_MANY_SETUP_CODES"); batch += 1) {
       const answers = await Promise.all(
-        Array.from({ length: 3 }, () => harness?.finish(token, MEMBER_PASSWORD, wrongCode(totpURI)) as Promise<Response>),
+        Array.from({ length: 3 }, () => harness.finish(token, MEMBER_PASSWORD, wrongCode(totpURI))),
       );
       codes.push(...(await Promise.all(answers.map(codeOf))));
       const invites: OpenInvite[] = await listInvites(harness.context);

@@ -37,7 +37,6 @@ test("each case's fingerprint is base64url SHA-256 of its effective settings in 
     const expected = createHash("sha256").update(sortedJson(item.effective)).digest("base64url");
     assert.equal(item.fingerprint, expected, item.id);
     assert.equal(fingerprint(item.effective), expected, item.id);
-    assert.match(expected, /^[A-Za-z0-9_-]{43}$/);
     checked += 1;
   }
   assert.ok(checked >= 15, `${checked} cases with a fingerprint`);

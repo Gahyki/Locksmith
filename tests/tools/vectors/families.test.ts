@@ -80,7 +80,6 @@ test("cookie signature: a Better Auth endpoint reads every accepted value and re
     assert.equal(await readSigned(cookie, secret), value);
     assert.equal(decodeURIComponent(cookie), `${value}.${signature}`);
     assert.equal(signature, createHmac("sha256", secret).update(value).digest("base64"));
-    assert.ok(signature.length === 44 && signature.endsWith("="));
   }
   const spellings = new Set<string>();
   for (const { value, cookie } of otherSpellings) {

@@ -60,8 +60,6 @@ describe("the QR code in the terminal", () => {
     );
     assert.deepEqual(readBack(renderTerminalQr(URI)), expected);
     assert.equal(readQr(readBack(renderTerminalQr(URI))), URI, "a QR reader reads it back");
-    // The finder patterns' corners are dark, so the grid isn't blank.
-    assert.ok(code.get(0, 0) && code.get(code.size - 1, 0) && code.get(0, code.size - 1));
   });
 
   test("is a block of half blocks, one character per module across", () => {
