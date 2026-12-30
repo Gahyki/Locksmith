@@ -426,6 +426,30 @@
       "fingerprint": true
     },
     {
+      "key": "knownBrowser.enabled",
+      "homes": [
+        "file"
+      ],
+      "type": "boolean",
+      "rule": "false: Locksmith never sets the known_browser cookie and ignores one a request sends, so no request uses a known-browser reserve (CONTRACT.md, Known browsers)",
+      "default": true,
+      "fingerprint": true
+    },
+    {
+      "key": "knownBrowser.maxAgeDays",
+      "homes": [
+        "file"
+      ],
+      "type": "integer",
+      "range": [
+        1,
+        400
+      ],
+      "rule": "the known_browser cookie's lifetime in days: its Max-Age and the expiry inside its value. Browsers cap a cookie's lifetime at 400 days",
+      "default": 30,
+      "fingerprint": true
+    },
+    {
       "key": "limits.<budget>.perMinute",
       "homes": [
         "file"
@@ -452,6 +476,26 @@
       ],
       "type": "integer",
       "rule": "at least 1",
+      "default": "routes.json budgets",
+      "fingerprint": true
+    },
+    {
+      "key": "limits.signIn.knownBrowserPerHour",
+      "homes": [
+        "file"
+      ],
+      "type": "integer",
+      "rule": "at least 1; the requests per clock hour that one account's known browsers get on R4, in place of the client share and the global signIn budget (CONTRACT.md, Known browsers). The other budgets have no reserve",
+      "default": "routes.json budgets",
+      "fingerprint": true
+    },
+    {
+      "key": "limits.social.knownBrowserPerHour",
+      "homes": [
+        "file"
+      ],
+      "type": "integer",
+      "rule": "at least 1; the requests per clock hour that one account's known browsers get on R12, R13 and R14, in place of the client share and the global social budget (CONTRACT.md, Known browsers). The other budgets have no reserve",
       "default": "routes.json budgets",
       "fingerprint": true
     },
@@ -536,7 +580,7 @@
         "signUp",
         "social"
       ],
-      "rule": "the budgets of routes.json to switch off; per-IP limits stay",
+      "rule": "the budgets of routes.json to switch off, each with its known-browser reserve; per-IP limits stay",
       "fingerprint": true
     },
     {

@@ -6,6 +6,7 @@ import { Pool } from "pg";
 import type { AuthConfig } from "./authConfig.js";
 import { CLIENT_IP_HEADER } from "./clientIp.js";
 import { INVITE_IDENTIFIER_PREFIX } from "./inviteStore.js";
+import { KNOWN_BROWSER_COOKIE, KNOWN_BROWSER_MAX_AGE_DAYS, knownBrowserValue } from "./knownBrowser.js";
 import { registration } from "./registration.js";
 import {
   type AccountRole,
@@ -223,6 +224,12 @@ export function createAuthOptions(
               ? "TOTP_SETUP_UNAVAILABLE"
               : undefined;
         if (!refusal) {
+          // Over HTTP only a right code keeps its session; the two-factor plugin makes a password's a pending step.
+          if (SECOND_FACTOR_PATHS.has(context.path)) {
+            const { secret } = context.context;
+            const { name, attributes } = context.context.createAuthCookie(KNOWN_BROWSER_COOKIE, { maxAge: KNOWN_BROWSER_MAX_AGE_DAYS * 86_400 });
+            await context.setSignedCookie(name, knownBrowserValue(secret, made.user.email, Date.now()), secret, attributes);
+          }
           return;
         }
         context.context.setNewSession(null);

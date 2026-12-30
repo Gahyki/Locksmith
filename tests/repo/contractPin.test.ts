@@ -26,6 +26,7 @@ type Route = {
   class: string | null;
   answers: Record<string, string>;
   cookies?: Record<string, string | string[]>;
+  reads: string[];
   pendingKind?: string;
 };
 type Option = { key: string; homes: string[]; env?: string | string[]; secret?: boolean | string[] };
@@ -33,7 +34,7 @@ type Expect = { problems: string[]; oidcOff?: string[]; warnings?: string[]; rou
 type Totp = { requiredFor?: string[]; setup?: string; issuer?: string };
 type Input = { file: Record<string, unknown>; fileText?: string; env: Record<string, string>; code: { oidc: boolean; twoFactor: { totp: Totp } | null } };
 type ConfigCase = { id: string; input: Input; effective?: Record<string, unknown>; fingerprint?: string; ts: Expect; kotlin: Expect };
-type Budget = { key: string; perMinute: number; perHour: number; perClientPerHour: number; covers: string[] };
+type Budget = { key: string; perMinute: number; perHour: number; perClientPerHour: number; knownBrowserPerHour?: number; covers: string[] };
 
 const errors = json("errors.json");
 const routes = json("routes.json");
@@ -465,21 +466,33 @@ test("CONTRACT.md's budget table, cookie table and Set-Cookie sets are routes.js
     [...cell.replace(/\(.*\)/, "").matchAll(/R([0-9]+)(?:-R([0-9]+))?/g)].flatMap(([, from, to]) =>
       to ? ids.slice(ids.indexOf(`R${from}`), ids.indexOf(`R${to}`) + 1) : [`R${from}`],
     );
-  const budgetRows = tableRows("| Budget | Default per minute / per hour |");
+  const budgetRows = tableRows("| Budget | Default per minute / per hour | Per-client share per hour (per /64) | Known-browser reserve per hour (per account) |");
   assert.deepEqual(
-    Object.fromEntries(budgetRows.map(([name, limits, share, covers]) => [name, { limits, share: Number(share), covers: span(covers) }])),
-    Object.fromEntries(Object.entries(budgets).map(([name, budget]) => [name, { limits: `${budget.perMinute} / ${budget.perHour}`, share: budget.perClientPerHour, covers: budget.covers }])),
+    Object.fromEntries(budgetRows.map(([name, limits, share, reserve, covers]) => [name, { limits, share: Number(share), reserve: reserve === "none" ? null : Number(reserve), covers: span(covers) }])),
+    Object.fromEntries(
+      Object.entries(budgets).map(([name, budget]) => [
+        name,
+        { limits: `${budget.perMinute} / ${budget.perHour}`, share: budget.perClientPerHour, reserve: budget.knownBrowserPerHour ?? null, covers: budget.covers },
+      ]),
+    ),
   );
   const cookieRows = tableRows("| Cookie | Value | Max-Age |");
-  const maxAges = Object.fromEntries(
-    cookieRows.flatMap(([names, , maxAge]) => ticks(names).map((name) => [name, maxAge === "—" ? null : { maxAge: Number(maxAge.match(/^[0-9]+/)?.[0]), relax: ticks(maxAge) }])),
-  );
+  // A Max-Age is a number of seconds, maybe with a relaxation, or a setting in days.
+  const maxAgeOf = (cell: string) => {
+    const days = cell.match(/^`([a-zA-Z.]+)` × 86400$/)?.[1];
+    return days ? { days } : { maxAge: Number(cell.match(/^[0-9]+/)?.[0]), relax: ticks(cell) };
+  };
+  const maxAges = Object.fromEntries(cookieRows.flatMap(([names, , maxAge]) => ticks(names).map((name) => [name, maxAge === "—" ? null : maxAgeOf(maxAge)])));
   assert.deepEqual(
     maxAges,
     Object.fromEntries(
-      Object.entries(routes.cookies.list as Record<string, { maxAge?: number; maxAgeRelax?: string }>).map(([name, cookie]) => [
+      Object.entries(routes.cookies.list as Record<string, { maxAge?: number; maxAgeRelax?: string; maxAgeDays?: string }>).map(([name, cookie]) => [
         name,
-        cookie.maxAge === undefined ? null : { maxAge: cookie.maxAge, relax: cookie.maxAgeRelax ? [cookie.maxAgeRelax] : [] },
+        cookie.maxAgeDays !== undefined
+          ? { days: cookie.maxAgeDays }
+          : cookie.maxAge === undefined
+            ? null
+            : { maxAge: cookie.maxAge, relax: cookie.maxAgeRelax ? [cookie.maxAgeRelax] : [] },
       ]),
     ),
   );
@@ -541,6 +554,87 @@ test("routes.json sets a session cookie only with done or backup-codes, and a pe
       if (outcome === "code" || outcome === "setup") assert.ok(named.includes("pendingMade") && !named.includes("sessionMinted"), `${route.id} ${outcome}`);
     }
   }
+});
+
+test("known_browser is set with every session mint, only with knownBrowser.enabled, expired by no outcome, and read by the routes of the budgets with a reserve", () => {
+  const sets = Object.entries(routes.cookieSets as Record<string, { sets?: string[]; expires?: string[]; alsoExpires?: object }>).filter(([name]) => name !== "description");
+  assert.deepEqual(sets.filter(([, set]) => set.sets?.includes("known_browser")).map(([name]) => name), ["sessionMinted"]);
+  for (const [name, set] of sets) assert.ok(![...(set.expires ?? []), ...Object.keys(set.alsoExpires ?? {})].includes("known_browser"), name);
+  assert.ok(text.includes("`known_browser` is in the session-minted set only with `knownBrowser.enabled`, and in no set that expires a cookie: sign-out and refusals leave it."));
+  const cookie = routes.cookies.list.known_browser;
+  const option = (key: string) => (options.options as (Option & { type?: string; default?: unknown; range?: number[] })[]).find((item) => item.key === key);
+  assert.equal(cookie.signed, true);
+  assert.deepEqual([option(cookie.setWhen)?.type, option(cookie.setWhen)?.default], ["boolean", true]);
+  // Browsers, and better-call, keep a cookie 400 days at most.
+  assert.deepEqual([option(cookie.maxAgeDays)?.type, option(cookie.maxAgeDays)?.range, option(cookie.maxAgeDays)?.default], ["integer", [1, 400], 30]);
+  const reserved = Object.values(budgets).filter((budget) => budget.knownBrowserPerHour !== undefined);
+  assert.deepEqual(
+    routeList.filter((route) => route.reads.includes("known_browser")).map((route) => route.id),
+    reserved.flatMap((budget) => budget.covers),
+  );
+  for (const route of routeList) assert.equal(route.reads.includes("known_browser"), route.class === "A" && reserved.some((budget) => budget.covers.includes(route.id)), route.id);
+});
+
+test("signIn and social have a known-browser reserve, each with its option; the keys table and Known browsers name their keys and the budgets without one", () => {
+  const withReserve = Object.entries(budgets).filter(([, budget]) => budget.knownBrowserPerHour !== undefined);
+  assert.deepEqual(
+    withReserve.map(([name, budget]) => [name, budget.knownBrowserPerHour]),
+    [
+      ["signIn", 10],
+      ["social", 25],
+    ],
+  );
+  const reserveOptions = (options.options as (Option & { type?: string; default?: unknown; fingerprint?: unknown })[]).filter((item) => item.key.endsWith(".knownBrowserPerHour"));
+  assert.deepEqual(
+    reserveOptions.map((item) => [item.key, item.homes, item.type, item.default, item.fingerprint]),
+    withReserve.map(([name]) => [`limits.${name}.knownBrowserPerHour`, ["file"], "integer", "routes.json budgets", true]),
+  );
+  const [, key, lastRequest] = tableRows("| Kind | Key | `lastRequest` |").find(([kind]) => kind === "Known-browser reserves") ?? assert.fail("the reserve row");
+  const [format, ...names] = ticks(key).map((tick) => tick.replaceAll("\\|", "|"));
+  assert.equal(format, "known|<name>|<tag>|<hourEndMs>");
+  assert.deepEqual(names, withReserve.map(([, budget]) => budget.key));
+  assert.equal(lastRequest, "window end");
+  const known = section("### Known browsers");
+  for (const [name, budget] of withReserve) {
+    assert.ok(known.includes(`the key \`known|${budget.key}|<tag>|<hourEndMs>\`, at most \`limits.${name}.knownBrowserPerHour\` per clock hour, then the per-IP limit`), name);
+  }
+  const without = known.match(/^- \*\*Only (.+?) have a reserve\.\*\* (.+?) don't: /m);
+  assert.ok(without, "the budgets without a reserve");
+  assert.deepEqual(without[1].split(" and "), withReserve.map(([name]) => name));
+  assert.deepEqual(without[2].split(/, | and /), Object.keys(budgets).filter((name) => budgets[name].knownBrowserPerHour === undefined));
+  assert.match(text, /^- `disableBudgets`: budgets switched off by name, each with its known-browser reserve \(Known browsers\); per-IP limits stay;$/m);
+  const vectors = vector("known-browser.json");
+  assert.ok(known.includes(`a value that matches \`${vectors.valuePattern}\`, and now < \`<expiresAt>\``), "the value pattern");
+  assert.ok(known.includes('`<tag>` = `base64url-nopad(HMAC-SHA256(secret, "known-browser:" + email))`'), "the tag");
+  for (const item of vectors.cases as { name: string; signIn: string | null; social: string | null }[]) {
+    if (item.signIn !== null) assert.ok(item.signIn.startsWith(`known|${budgets.signIn.key}|`), item.name);
+    if (item.social !== null) assert.ok(item.social.startsWith(`known|${budgets.social.key}|`), item.name);
+  }
+});
+
+test("routes.json's class orders are CONTRACT.md's, and each class names exactly its routes", () => {
+  const ids = routeList.map((route) => route.id);
+  const orders = section("## Budgets and keys");
+  const classes = Object.entries(routes.classes as Record<string, string>).filter(([name]) => name !== "description");
+  assert.deepEqual(
+    classes.map(([name]) => name),
+    ["A", "B", "C"],
+  );
+  for (const [name, order] of classes) {
+    const line = orders.match(new RegExp(`^- \\*\\*Class ${name}\\*\\* \\(([^)]+)\\): (.+)$`, "m")) ?? assert.fail(`class ${name}`);
+    assert.equal(line[2], order, name);
+    const named = [...line[1].matchAll(/R([0-9]+)(?:-R([0-9]+))?/g)].flatMap(([, from, to]) => (to ? ids.slice(ids.indexOf(`R${from}`), ids.indexOf(`R${to}`) + 1) : [`R${from}`]));
+    assert.deepEqual(named.sort(), routeList.filter((route) => route.class === name).map((route) => route.id).sort(), name);
+  }
+});
+
+test("a known-browser reserve's refusal is TOO_MANY_REQUESTS on the wire, X-Retry-After included", () => {
+  assert.deepEqual(errorCases.KNOWN_BROWSER_RESERVE, errorCases.TOO_MANY_REQUESTS);
+  assert.ok(!errors.codes.RATE_LIMITED.withoutRetryAfter.includes("KNOWN_BROWSER_RESERVE"));
+  assert.match(errors.codes.RATE_LIMITED.retryAfter, /the refusing window's end for a budget, a client share or a known-browser reserve,/);
+  const apart = section("### Errors").match(/^- \*\*Telling refusals apart\.\*\* .+$/m)?.[0] ?? "";
+  assert.ok(apart.includes("`RATE_LIMITED` (`KNOWN_BROWSER_RESERVE`) has the body of `TOO_MANY_REQUESTS` and an `X-Retry-After` too: a page handles them alike"));
+  assert.ok(section("### Known browsers").includes("429 `RATE_LIMITED` (`KNOWN_BROWSER_RESERVE`) on R4, R12 and R14, with the body and the `X-Retry-After` (the hour's end) of `TOO_MANY_REQUESTS`"));
 });
 
 /** The keys of a shape as CONTRACT.md writes it, `{next:"done", account}` or `{"next":"setup","qr":…}`, nested keys as session.createdAt, sorted. */
@@ -860,8 +954,14 @@ function homeVerdicts(file: Record<string, unknown>) {
   for (const [key, value] of Object.entries(file)) {
     const nested = [...byKey.keys()].some((name) => name.startsWith(`${key}.`));
     if (byKey.has(key) || !nested) outOfHome(byKey.get(key), false);
-    // Budget keys are written as limits.<budget>, so they aren't looked up by name.
-    if (!nested || key === "limits" || typeof value !== "object" || value === null || Array.isArray(value)) continue;
+    if (!nested || typeof value !== "object" || value === null || Array.isArray(value)) continue;
+    if (key === "limits") {
+      // A budget's own key, such as limits.signIn.knownBrowserPerHour, or one every budget of routes.json has.
+      for (const [budget, fields] of Object.entries(value)) {
+        for (const field of Object.keys(fields ?? {})) outOfHome(byKey.get(`limits.${budget}.${field}`) ?? (budget in budgets ? byKey.get(`limits.<budget>.${field}`) : undefined), false);
+      }
+      continue;
+    }
     for (const sub of Object.keys(value)) outOfHome(byKey.get(`${key}.${sub}`), key === "relax");
   }
   return verdicts;
@@ -980,6 +1080,7 @@ type FileInput = {
   cookiePrefix?: string;
   password?: { minLength?: number; maxLength?: number };
   invites?: { days?: number; wrongCodes?: number };
+  knownBrowser?: { enabled?: boolean; maxAgeDays?: number };
   limits?: Record<string, Record<string, number>>;
   oidc?: { basePath?: string };
   relax?: Record<string, unknown>;
@@ -1018,8 +1119,12 @@ function effectiveOf({ file, env, code }: Input) {
         }
       : null,
     invites: { days: f.invites?.days ?? fallback("invites.days"), wrongCodes: f.invites?.wrongCodes ?? fallback("invites.wrongCodes") },
+    knownBrowser: { enabled: f.knownBrowser?.enabled ?? fallback("knownBrowser.enabled"), maxAgeDays: f.knownBrowser?.maxAgeDays ?? fallback("knownBrowser.maxAgeDays") },
     limits: Object.fromEntries(
-      Object.entries(budgets).map(([name, { perMinute, perHour, perClientPerHour }]) => [name, { perClientPerHour, perHour, perMinute, ...f.limits?.[name] }]),
+      Object.entries(budgets).map(([name, { perMinute, perHour, perClientPerHour, knownBrowserPerHour }]) => [
+        name,
+        { ...(knownBrowserPerHour === undefined ? {} : { knownBrowserPerHour }), perClientPerHour, perHour, perMinute, ...f.limits?.[name] },
+      ]),
     ),
     mail: { notifyAccount: f.mail?.notifyAccount ?? fallback("mail.notifyAccount") },
     network: {

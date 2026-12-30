@@ -57,7 +57,7 @@
     },
     "RATE_LIMITED": {
       "status": 429,
-      "retryAfter": "X-Retry-After: the whole seconds, rounded up, until the limit that refused lets a request through again, so at least 1: the refusing window's end for a budget or a client share, lastRequest plus the window for a per-IP limit, the lock's end for ACCOUNT_TEMPORARILY_LOCKED.",
+      "retryAfter": "X-Retry-After: the whole seconds, rounded up, until the limit that refused lets a request through again, so at least 1: the refusing window's end for a budget, a client share or a known-browser reserve, lastRequest plus the window for a per-IP limit, the lock's end for ACCOUNT_TEMPORARILY_LOCKED.",
       "withoutRetryAfter": [
         "TOO_MANY_SETUP_CODES"
       ]
@@ -263,6 +263,11 @@
       "message": "Google is already linked to this account."
     },
     "TOO_MANY_REQUESTS": {
+      "code": "RATE_LIMITED",
+      "status": 429,
+      "message": "Too many attempts. Try again later."
+    },
+    "KNOWN_BROWSER_RESERVE": {
       "code": "RATE_LIMITED",
       "status": 429,
       "message": "Too many attempts. Try again later."

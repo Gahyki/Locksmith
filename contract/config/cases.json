@@ -36,6 +36,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -53,6 +57,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -63,6 +68,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -150,7 +156,7 @@
           "R9"
         ]
       },
-      "fingerprint": "Kbv2e6OP0EsAxrVGYxsRyyV9CiwihXsNouyRPZtgK-o"
+      "fingerprint": "Dj4jp0dWSXwq-oDdBgdGqSnofBmKhtZyYbiw1v8gDXg"
     },
     {
       "id": "today-explicit-defaults",
@@ -200,11 +206,16 @@
             "days": 7,
             "wrongCodes": 5
           },
+          "knownBrowser": {
+            "enabled": true,
+            "maxAgeDays": 30
+          },
           "limits": {
             "signIn": {
               "perMinute": 20,
               "perHour": 40,
-              "perClientPerHour": 10
+              "perClientPerHour": 10,
+              "knownBrowserPerHour": 10
             },
             "register": {
               "perMinute": 10,
@@ -229,7 +240,8 @@
             "social": {
               "perMinute": 20,
               "perHour": 100,
-              "perClientPerHour": 25
+              "perClientPerHour": 25,
+              "knownBrowserPerHour": 25
             }
           }
         },
@@ -264,6 +276,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -281,6 +297,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -291,6 +308,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -378,7 +396,7 @@
           "R9"
         ]
       },
-      "fingerprint": "Kbv2e6OP0EsAxrVGYxsRyyV9CiwihXsNouyRPZtgK-o"
+      "fingerprint": "Dj4jp0dWSXwq-oDdBgdGqSnofBmKhtZyYbiw1v8gDXg"
     },
     {
       "id": "today-without-totp",
@@ -413,6 +431,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -430,6 +452,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -440,6 +463,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -515,7 +539,7 @@
           "R9"
         ]
       },
-      "fingerprint": "Cni0VxqaZOdDrKMmzkKhfHZjEZpEDRhg4m3aZ87HJHI"
+      "fingerprint": "kHYPYkVp0IbNUUr1QvOdbu4C5yOtBZ_eu6aUxFUvcSA"
     },
     {
       "id": "same-value-in-two-parts",
@@ -555,6 +579,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -572,6 +600,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -582,6 +611,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -669,7 +699,7 @@
           "R9"
         ]
       },
-      "fingerprint": "Kbv2e6OP0EsAxrVGYxsRyyV9CiwihXsNouyRPZtgK-o"
+      "fingerprint": "Dj4jp0dWSXwq-oDdBgdGqSnofBmKhtZyYbiw1v8gDXg"
     },
     {
       "id": "a-open-password",
@@ -712,6 +742,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -729,6 +763,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -739,6 +774,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -808,7 +844,7 @@
           "R11"
         ]
       },
-      "fingerprint": "Ok-utrOaECeGn-1I2YuoGrKmxqa9gIMVcbrkTnKOc8A"
+      "fingerprint": "ST_izcYWztnpM5vhpLDZ8qki3ZvOIQ3f7MdnKjtSnSo"
     },
     {
       "id": "a-open-password-mailer",
@@ -845,6 +881,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -862,6 +902,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -872,6 +913,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -941,7 +983,7 @@
           "R11"
         ]
       },
-      "fingerprint": "Ok-utrOaECeGn-1I2YuoGrKmxqa9gIMVcbrkTnKOc8A"
+      "fingerprint": "ST_izcYWztnpM5vhpLDZ8qki3ZvOIQ3f7MdnKjtSnSo"
     },
     {
       "id": "mail-block-and-mailer",
@@ -981,6 +1023,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -998,6 +1044,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -1008,6 +1055,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -1077,7 +1125,7 @@
           "R11"
         ]
       },
-      "fingerprint": "XffjNNQDVSDywEzqe27a7Ln07taBJ7ennUPia3VUKS4"
+      "fingerprint": "En6Nhf4ux4udB9bpVQslME6f_ewgNB2pD4YdiqT67fg"
     },
     {
       "id": "a-prime-owner-totp",
@@ -1118,6 +1166,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -1135,6 +1187,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -1145,6 +1198,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -1232,7 +1286,7 @@
           "R9"
         ]
       },
-      "fingerprint": "GCy6-wUHiyoDn8Ly9YpxK62B4wlKai0LTOAj700HAzQ"
+      "fingerprint": "LaeWkFc8KMniel3xj8P0NHdJ22yDJCE1LrmMFNXtXYs"
     },
     {
       "id": "b-open-password-totp",
@@ -1277,6 +1331,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -1294,6 +1352,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -1304,6 +1363,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -1385,7 +1445,7 @@
           "R11"
         ]
       },
-      "fingerprint": "LmleJNAEYJIyLzZ81H25W_PqP81FLKgRwzpMjaSP0no"
+      "fingerprint": "a4rsNdZcLuctdGU4TG2NaF3LS8qY1PxgW5NAJzI6Yvs"
     },
     {
       "id": "e-some-roles-totp",
@@ -1432,6 +1492,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -1449,6 +1513,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -1459,6 +1524,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -1554,7 +1620,7 @@
           "R9"
         ]
       },
-      "fingerprint": "ZX1ncMLALF1O7YjL6nSaxxo0fjEqvlneGNL82aQo2hc"
+      "fingerprint": "nZyA4qCwA3EXijcZdswUoh0MPdTLLpe6NtgKkqP0SyI"
     },
     {
       "id": "c-google",
@@ -1600,6 +1666,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -1617,6 +1687,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -1627,6 +1698,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -1692,7 +1764,7 @@
           "R13"
         ]
       },
-      "fingerprint": "Rk1fAVcrgIG04Y4v4KlG0viQvWOf-97RZvq6vrCeuJs"
+      "fingerprint": "EULtLU0TevUfHrGpDE6ihD0gTWSIGqgZLnpcsL3yMGw"
     },
     {
       "id": "d-google-totp",
@@ -1740,6 +1812,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -1757,6 +1833,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -1767,6 +1844,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -1846,7 +1924,7 @@
           "R16"
         ]
       },
-      "fingerprint": "1hwWoPM3LPulCZKyqhoIoZ8rxWs32iQLN6wTXDnB8SA"
+      "fingerprint": "NbW8jOFOUE6BY23YxtfhXmeWaninbplE9VJyDBpWXtY"
     },
     {
       "id": "password-google-link",
@@ -1896,6 +1974,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -1913,6 +1995,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -1923,6 +2006,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -2021,7 +2105,7 @@
           "R16"
         ]
       },
-      "fingerprint": "8Ae_5Yvb8OvUdopMr3D4YiD5i0EMZr-0gdxec42JOek"
+      "fingerprint": "an4CGAKMMhYF9qhAP2mUbrJLHAWyClka2s5rvIhbouU"
     },
     {
       "id": "google-owner",
@@ -2068,6 +2152,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -2085,6 +2173,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -2095,6 +2184,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -2182,7 +2272,7 @@
           "R16"
         ]
       },
-      "fingerprint": "IsIDXltSuqDJPiYo8jJPXQnHezNA8NrucTuTIqNaQNs"
+      "fingerprint": "yA0heWgwmJkVOOsaXftXiDVd5QQ6W0qAbZJDiv7rIO8"
     },
     {
       "id": "hops-and-hosts",
@@ -2221,6 +2311,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -2238,6 +2332,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -2248,6 +2343,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -2324,7 +2420,7 @@
           "R9"
         ]
       },
-      "fingerprint": "f8K-AONXXclHTJ1PIqwv7-dRXFltEPvi0ztEJsc9Sjs"
+      "fingerprint": "obqAbQOsw9IC1hIqcSlHc48LgiRGXM12TDK4iEzQOVw"
     },
     {
       "id": "hops-in-two-parts",
@@ -2363,6 +2459,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -2380,6 +2480,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -2390,6 +2491,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -2465,7 +2567,7 @@
           "R9"
         ]
       },
-      "fingerprint": "9dUziWtzS16slX_AGwxhv67i3ct8VUGLV6W2IdSiyuo"
+      "fingerprint": "Ky97AWmUD96lHDydRwQfy1azGUWViqjW6XCbYIg6pBk"
     },
     {
       "id": "base-url-normalized",
@@ -2500,6 +2602,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -2517,6 +2623,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -2527,6 +2634,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -2602,7 +2710,7 @@
           "R9"
         ]
       },
-      "fingerprint": "Cni0VxqaZOdDrKMmzkKhfHZjEZpEDRhg4m3aZ87HJHI"
+      "fingerprint": "kHYPYkVp0IbNUUr1QvOdbu4C5yOtBZ_eu6aUxFUvcSA"
     },
     {
       "id": "owner-only",
@@ -2641,6 +2749,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -2658,6 +2770,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -2668,6 +2781,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -2732,7 +2846,7 @@
           "R4"
         ]
       },
-      "fingerprint": "isRmbw6CSZcQ0-e_mEcd_MFc0D-alyz-vNN-MFvE7XQ"
+      "fingerprint": "N0mwgpJ1yyImW7Wp3ERFT3w3d0bi2fCCgUKbCCCi3d8"
     },
     {
       "id": "relax-password-min-length",
@@ -2770,6 +2884,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -2787,6 +2905,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -2797,6 +2916,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -2874,7 +2994,7 @@
           "R9"
         ]
       },
-      "fingerprint": "7u__7HDV2_Wdzv0eAOPMx84lEaBcyRlaEfcNFDvuj70"
+      "fingerprint": "yVonwjx5LaBMxCoDN4xWG1GBzq6mXY6iyczjSQikq9Q"
     },
     {
       "id": "relax-session-86400",
@@ -2912,6 +3032,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -2929,6 +3053,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -2939,6 +3064,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -3016,7 +3142,7 @@
           "R9"
         ]
       },
-      "fingerprint": "gsH39xJqYzohEHNspGT4olXkD69-0JRJMlnvuvW2s7U"
+      "fingerprint": "nwR-383VpbTlNMTGrl_CSVoHKHep55bkRyZQ4lSMpy8"
     },
     {
       "id": "owner-email-mixed-case",
@@ -3053,6 +3179,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -3070,6 +3200,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -3080,6 +3211,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -3167,7 +3299,7 @@
           "R9"
         ]
       },
-      "fingerprint": "Kbv2e6OP0EsAxrVGYxsRyyV9CiwihXsNouyRPZtgK-o"
+      "fingerprint": "Dj4jp0dWSXwq-oDdBgdGqSnofBmKhtZyYbiw1v8gDXg"
     },
     {
       "id": "owner-email-case-in-two-parts",
@@ -3207,6 +3339,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -3224,6 +3360,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -3234,6 +3371,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -3321,7 +3459,7 @@
           "R9"
         ]
       },
-      "fingerprint": "Kbv2e6OP0EsAxrVGYxsRyyV9CiwihXsNouyRPZtgK-o"
+      "fingerprint": "Dj4jp0dWSXwq-oDdBgdGqSnofBmKhtZyYbiw1v8gDXg"
     },
     {
       "id": "alerts-to-mixed-case",
@@ -3363,6 +3501,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -3380,6 +3522,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -3390,6 +3533,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -3465,7 +3609,7 @@
           "R9"
         ]
       },
-      "fingerprint": "CPNlSpff2AI9fT-Q7p9b7KF0p5rlE5Q_ZkZguw5jhAY"
+      "fingerprint": "LCGyan-Tl3Cek59T35U0rBmElxwYRWxi_sWRwQBMOmA"
     },
     {
       "id": "non-defaults",
@@ -3554,6 +3698,10 @@
           "days": 3,
           "wrongCodes": 3
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -3571,6 +3719,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 30,
             "perMinute": 20
@@ -3581,6 +3730,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -3681,7 +3831,847 @@
           "R9"
         ]
       },
-      "fingerprint": "lBnUJHajM92g1sWoubnBtHNlnmSEK8v3DNmEVCf0afw"
+      "fingerprint": "_kvOsXyeuZOePQsP0RCUodxcvI5PibpW39-r_35q8Xw"
+    },
+    {
+      "id": "known-browser-off",
+      "description": "The today setup with knownBrowser.enabled false: no known_browser cookie and no reserve, the same routes, another fingerprint.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "knownBrowser": {
+            "enabled": false
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": {
+            "totp": {}
+          },
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "effective": {
+        "alerts": {
+          "to": null
+        },
+        "basePath": "/api/auth",
+        "baseURL": "https://acme.example",
+        "cookiePrefix": "acme",
+        "copy": {},
+        "google": null,
+        "invites": {
+          "days": 7,
+          "wrongCodes": 5
+        },
+        "knownBrowser": {
+          "enabled": false,
+          "maxAgeDays": 30
+        },
+        "limits": {
+          "code": {
+            "perClientPerHour": 15,
+            "perHour": 60,
+            "perMinute": 10
+          },
+          "register": {
+            "perClientPerHour": 8,
+            "perHour": 30,
+            "perMinute": 10
+          },
+          "setup": {
+            "perClientPerHour": 8,
+            "perHour": 30,
+            "perMinute": 10
+          },
+          "signIn": {
+            "knownBrowserPerHour": 10,
+            "perClientPerHour": 10,
+            "perHour": 40,
+            "perMinute": 20
+          },
+          "signUp": {
+            "perClientPerHour": 8,
+            "perHour": 30,
+            "perMinute": 10
+          },
+          "social": {
+            "knownBrowserPerHour": 25,
+            "perClientPerHour": 25,
+            "perHour": 100,
+            "perMinute": 20
+          }
+        },
+        "mail": {
+          "notifyAccount": true
+        },
+        "network": {
+          "allowedHosts": [
+            "acme.example"
+          ],
+          "trustProxyHops": "auto"
+        },
+        "oidc": null,
+        "owner": {
+          "email": "owner@acme.example",
+          "role": "owner"
+        },
+        "pages": {
+          "afterSignIn": "/",
+          "signIn": "/sign-in"
+        },
+        "password": {
+          "maxLength": 128,
+          "minLength": 12
+        },
+        "relax": {},
+        "roles": [
+          {
+            "alerts": false,
+            "label": "Member",
+            "name": "member"
+          },
+          {
+            "alerts": true,
+            "label": "Owner",
+            "name": "owner"
+          }
+        ],
+        "selfInviteMinutes": 60,
+        "signIn": [
+          "password"
+        ],
+        "signUp": [
+          "invite"
+        ],
+        "signUpRole": "member",
+        "siteName": "Acme",
+        "twoFactor": {
+          "totp": {
+            "issuer": "Acme",
+            "requiredFor": null,
+            "setup": "auto"
+          }
+        }
+      },
+      "ts": {
+        "problems": [],
+        "warnings": [],
+        "routes": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R5",
+          "R6",
+          "R7",
+          "R8",
+          "R9"
+        ]
+      },
+      "kotlin": {
+        "problems": [],
+        "warnings": [],
+        "routes": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R5",
+          "R6",
+          "R7",
+          "R8",
+          "R9"
+        ]
+      },
+      "fingerprint": "PIZq8rhHz4Gr5r863cnnR_d6Q9vWIKwS9-j441XhfLs"
+    },
+    {
+      "id": "known-browser-max-age-1",
+      "description": "knownBrowser.maxAgeDays at its lower bound.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "knownBrowser": {
+            "maxAgeDays": 1
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": {
+            "totp": {}
+          },
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "effective": {
+        "alerts": {
+          "to": null
+        },
+        "basePath": "/api/auth",
+        "baseURL": "https://acme.example",
+        "cookiePrefix": "acme",
+        "copy": {},
+        "google": null,
+        "invites": {
+          "days": 7,
+          "wrongCodes": 5
+        },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 1
+        },
+        "limits": {
+          "code": {
+            "perClientPerHour": 15,
+            "perHour": 60,
+            "perMinute": 10
+          },
+          "register": {
+            "perClientPerHour": 8,
+            "perHour": 30,
+            "perMinute": 10
+          },
+          "setup": {
+            "perClientPerHour": 8,
+            "perHour": 30,
+            "perMinute": 10
+          },
+          "signIn": {
+            "knownBrowserPerHour": 10,
+            "perClientPerHour": 10,
+            "perHour": 40,
+            "perMinute": 20
+          },
+          "signUp": {
+            "perClientPerHour": 8,
+            "perHour": 30,
+            "perMinute": 10
+          },
+          "social": {
+            "knownBrowserPerHour": 25,
+            "perClientPerHour": 25,
+            "perHour": 100,
+            "perMinute": 20
+          }
+        },
+        "mail": {
+          "notifyAccount": true
+        },
+        "network": {
+          "allowedHosts": [
+            "acme.example"
+          ],
+          "trustProxyHops": "auto"
+        },
+        "oidc": null,
+        "owner": {
+          "email": "owner@acme.example",
+          "role": "owner"
+        },
+        "pages": {
+          "afterSignIn": "/",
+          "signIn": "/sign-in"
+        },
+        "password": {
+          "maxLength": 128,
+          "minLength": 12
+        },
+        "relax": {},
+        "roles": [
+          {
+            "alerts": false,
+            "label": "Member",
+            "name": "member"
+          },
+          {
+            "alerts": true,
+            "label": "Owner",
+            "name": "owner"
+          }
+        ],
+        "selfInviteMinutes": 60,
+        "signIn": [
+          "password"
+        ],
+        "signUp": [
+          "invite"
+        ],
+        "signUpRole": "member",
+        "siteName": "Acme",
+        "twoFactor": {
+          "totp": {
+            "issuer": "Acme",
+            "requiredFor": null,
+            "setup": "auto"
+          }
+        }
+      },
+      "ts": {
+        "problems": [],
+        "warnings": [],
+        "routes": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R5",
+          "R6",
+          "R7",
+          "R8",
+          "R9"
+        ]
+      },
+      "kotlin": {
+        "problems": [],
+        "warnings": [],
+        "routes": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R5",
+          "R6",
+          "R7",
+          "R8",
+          "R9"
+        ]
+      },
+      "fingerprint": "_SjsSyJBJslgGQqX2JGf4r2sjQa9ZroNH65DvMWYe6s"
+    },
+    {
+      "id": "known-browser-max-age-400",
+      "description": "knownBrowser.maxAgeDays at its upper bound, the 400 days browsers keep a cookie at most.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "knownBrowser": {
+            "maxAgeDays": 400
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": {
+            "totp": {}
+          },
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "effective": {
+        "alerts": {
+          "to": null
+        },
+        "basePath": "/api/auth",
+        "baseURL": "https://acme.example",
+        "cookiePrefix": "acme",
+        "copy": {},
+        "google": null,
+        "invites": {
+          "days": 7,
+          "wrongCodes": 5
+        },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 400
+        },
+        "limits": {
+          "code": {
+            "perClientPerHour": 15,
+            "perHour": 60,
+            "perMinute": 10
+          },
+          "register": {
+            "perClientPerHour": 8,
+            "perHour": 30,
+            "perMinute": 10
+          },
+          "setup": {
+            "perClientPerHour": 8,
+            "perHour": 30,
+            "perMinute": 10
+          },
+          "signIn": {
+            "knownBrowserPerHour": 10,
+            "perClientPerHour": 10,
+            "perHour": 40,
+            "perMinute": 20
+          },
+          "signUp": {
+            "perClientPerHour": 8,
+            "perHour": 30,
+            "perMinute": 10
+          },
+          "social": {
+            "knownBrowserPerHour": 25,
+            "perClientPerHour": 25,
+            "perHour": 100,
+            "perMinute": 20
+          }
+        },
+        "mail": {
+          "notifyAccount": true
+        },
+        "network": {
+          "allowedHosts": [
+            "acme.example"
+          ],
+          "trustProxyHops": "auto"
+        },
+        "oidc": null,
+        "owner": {
+          "email": "owner@acme.example",
+          "role": "owner"
+        },
+        "pages": {
+          "afterSignIn": "/",
+          "signIn": "/sign-in"
+        },
+        "password": {
+          "maxLength": 128,
+          "minLength": 12
+        },
+        "relax": {},
+        "roles": [
+          {
+            "alerts": false,
+            "label": "Member",
+            "name": "member"
+          },
+          {
+            "alerts": true,
+            "label": "Owner",
+            "name": "owner"
+          }
+        ],
+        "selfInviteMinutes": 60,
+        "signIn": [
+          "password"
+        ],
+        "signUp": [
+          "invite"
+        ],
+        "signUpRole": "member",
+        "siteName": "Acme",
+        "twoFactor": {
+          "totp": {
+            "issuer": "Acme",
+            "requiredFor": null,
+            "setup": "auto"
+          }
+        }
+      },
+      "ts": {
+        "problems": [],
+        "warnings": [],
+        "routes": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R5",
+          "R6",
+          "R7",
+          "R8",
+          "R9"
+        ]
+      },
+      "kotlin": {
+        "problems": [],
+        "warnings": [],
+        "routes": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R5",
+          "R6",
+          "R7",
+          "R8",
+          "R9"
+        ]
+      },
+      "fingerprint": "lIK2mukoSKczWzZKinPR2V1nRkz2eYWxX-Flus8iPH0"
+    },
+    {
+      "id": "known-browser-reserves",
+      "description": "Password and Google with linking, and both known-browser reserves away from their defaults; the other limits of signIn and social keep theirs.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "signIn": [
+            "password",
+            "google"
+          ],
+          "google": {
+            "link": true
+          },
+          "limits": {
+            "signIn": {
+              "knownBrowserPerHour": 3
+            },
+            "social": {
+              "knownBrowserPerHour": 50
+            }
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example",
+          "LOCKSMITH_GOOGLE_CLIENT_ID": "contract-case-client-id",
+          "LOCKSMITH_GOOGLE_CLIENT_SECRET": "contract-case-google-client-secret"
+        },
+        "code": {
+          "twoFactor": {
+            "totp": {}
+          },
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "effective": {
+        "alerts": {
+          "to": null
+        },
+        "basePath": "/api/auth",
+        "baseURL": "https://acme.example",
+        "cookiePrefix": "acme",
+        "copy": {},
+        "google": {
+          "clientId": "contract-case-client-id",
+          "hostedDomain": null,
+          "link": true
+        },
+        "invites": {
+          "days": 7,
+          "wrongCodes": 5
+        },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
+        "limits": {
+          "code": {
+            "perClientPerHour": 15,
+            "perHour": 60,
+            "perMinute": 10
+          },
+          "register": {
+            "perClientPerHour": 8,
+            "perHour": 30,
+            "perMinute": 10
+          },
+          "setup": {
+            "perClientPerHour": 8,
+            "perHour": 30,
+            "perMinute": 10
+          },
+          "signIn": {
+            "knownBrowserPerHour": 3,
+            "perClientPerHour": 10,
+            "perHour": 40,
+            "perMinute": 20
+          },
+          "signUp": {
+            "perClientPerHour": 8,
+            "perHour": 30,
+            "perMinute": 10
+          },
+          "social": {
+            "knownBrowserPerHour": 50,
+            "perClientPerHour": 25,
+            "perHour": 100,
+            "perMinute": 20
+          }
+        },
+        "mail": {
+          "notifyAccount": true
+        },
+        "network": {
+          "allowedHosts": [
+            "acme.example"
+          ],
+          "trustProxyHops": "auto"
+        },
+        "oidc": null,
+        "owner": {
+          "email": "owner@acme.example",
+          "role": "owner"
+        },
+        "pages": {
+          "afterSignIn": "/",
+          "signIn": "/sign-in"
+        },
+        "password": {
+          "maxLength": 128,
+          "minLength": 12
+        },
+        "relax": {},
+        "roles": [
+          {
+            "alerts": false,
+            "label": "Member",
+            "name": "member"
+          },
+          {
+            "alerts": true,
+            "label": "Owner",
+            "name": "owner"
+          }
+        ],
+        "selfInviteMinutes": 60,
+        "signIn": [
+          "google",
+          "password"
+        ],
+        "signUp": [
+          "invite"
+        ],
+        "signUpRole": "member",
+        "siteName": "Acme",
+        "twoFactor": {
+          "totp": {
+            "issuer": "Acme",
+            "requiredFor": null,
+            "setup": "auto"
+          }
+        }
+      },
+      "ts": {
+        "problems": [],
+        "warnings": [],
+        "routes": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R5",
+          "R6",
+          "R7",
+          "R8",
+          "R9",
+          "R12",
+          "R13",
+          "R14",
+          "R15",
+          "R16"
+        ]
+      },
+      "kotlin": {
+        "problems": [],
+        "warnings": [],
+        "routes": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R5",
+          "R6",
+          "R7",
+          "R8",
+          "R9",
+          "R12",
+          "R13",
+          "R14",
+          "R15",
+          "R16"
+        ]
+      },
+      "fingerprint": "jCznvtEiHoE4LsLlRDF9LRo7OYafeRfHXy9hig7S5sE"
+    },
+    {
+      "id": "known-browser-reserve-with-budget-off",
+      "description": "A signIn reserve next to relax.disableBudgets naming signIn: allowed, and it does nothing, since the reserve goes with its budget.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "limits": {
+            "signIn": {
+              "knownBrowserPerHour": 5
+            }
+          },
+          "relax": {
+            "disableBudgets": [
+              "signIn"
+            ]
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": {
+            "totp": {}
+          },
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "effective": {
+        "alerts": {
+          "to": null
+        },
+        "basePath": "/api/auth",
+        "baseURL": "https://acme.example",
+        "cookiePrefix": "acme",
+        "copy": {},
+        "google": null,
+        "invites": {
+          "days": 7,
+          "wrongCodes": 5
+        },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
+        "limits": {
+          "code": {
+            "perClientPerHour": 15,
+            "perHour": 60,
+            "perMinute": 10
+          },
+          "register": {
+            "perClientPerHour": 8,
+            "perHour": 30,
+            "perMinute": 10
+          },
+          "setup": {
+            "perClientPerHour": 8,
+            "perHour": 30,
+            "perMinute": 10
+          },
+          "signIn": {
+            "knownBrowserPerHour": 5,
+            "perClientPerHour": 10,
+            "perHour": 40,
+            "perMinute": 20
+          },
+          "signUp": {
+            "perClientPerHour": 8,
+            "perHour": 30,
+            "perMinute": 10
+          },
+          "social": {
+            "knownBrowserPerHour": 25,
+            "perClientPerHour": 25,
+            "perHour": 100,
+            "perMinute": 20
+          }
+        },
+        "mail": {
+          "notifyAccount": true
+        },
+        "network": {
+          "allowedHosts": [
+            "acme.example"
+          ],
+          "trustProxyHops": "auto"
+        },
+        "oidc": null,
+        "owner": {
+          "email": "owner@acme.example",
+          "role": "owner"
+        },
+        "pages": {
+          "afterSignIn": "/",
+          "signIn": "/sign-in"
+        },
+        "password": {
+          "maxLength": 128,
+          "minLength": 12
+        },
+        "relax": {
+          "disableBudgets": [
+            "signIn"
+          ]
+        },
+        "roles": [
+          {
+            "alerts": false,
+            "label": "Member",
+            "name": "member"
+          },
+          {
+            "alerts": true,
+            "label": "Owner",
+            "name": "owner"
+          }
+        ],
+        "selfInviteMinutes": 60,
+        "signIn": [
+          "password"
+        ],
+        "signUp": [
+          "invite"
+        ],
+        "signUpRole": "member",
+        "siteName": "Acme",
+        "twoFactor": {
+          "totp": {
+            "issuer": "Acme",
+            "requiredFor": null,
+            "setup": "auto"
+          }
+        }
+      },
+      "ts": {
+        "problems": [],
+        "warnings": [],
+        "routes": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R5",
+          "R6",
+          "R7",
+          "R8",
+          "R9"
+        ]
+      },
+      "kotlin": {
+        "problems": [],
+        "warnings": [],
+        "routes": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R5",
+          "R6",
+          "R7",
+          "R8",
+          "R9"
+        ]
+      },
+      "fingerprint": "Wv97QDzC5Bla6UYsW7_LYeqQgY6suKsatjHVvhdJdZ8"
     },
     {
       "id": "v21-hosted-domain-open-password",
@@ -3738,6 +4728,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -3755,6 +4749,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -3765,6 +4760,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -3844,7 +4840,7 @@
           "R13"
         ]
       },
-      "fingerprint": "I_PKZwEOmx6JRsQDIrrwAZ0GYFaknTnY15FsEn5zV9o"
+      "fingerprint": "wGd-PZyDtxQ_SQvaMAUx_olzd0o3mYf5t0C5CZm9WpQ"
     },
     {
       "id": "v2-no-mail",
@@ -4095,6 +5091,76 @@
             "transport": {
               "host": "127.0.0.1"
             }
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V19"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V19"
+        ]
+      }
+    },
+    {
+      "id": "v19-reserve-on-a-budget-without-one",
+      "description": "limits.code.knownBrowserPerHour: only signIn and social have a known-browser reserve, so the key is unknown.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "limits": {
+            "code": {
+              "knownBrowserPerHour": 5
+            }
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V19"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V19"
+        ]
+      }
+    },
+    {
+      "id": "v19-known-browser-unknown-key",
+      "description": "An unknown key inside the knownBrowser block.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "knownBrowser": {
+            "maxAgeSeconds": 86400
           }
         },
         "env": {
@@ -5086,6 +6152,181 @@
       }
     },
     {
+      "id": "v14-known-browser-max-age-0",
+      "description": "knownBrowser.maxAgeDays below 1.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "knownBrowser": {
+            "maxAgeDays": 0
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V14"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V14"
+        ]
+      }
+    },
+    {
+      "id": "v14-known-browser-max-age-401",
+      "description": "knownBrowser.maxAgeDays above the 400 days browsers keep a cookie.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "knownBrowser": {
+            "maxAgeDays": 401
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V14"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V14"
+        ]
+      }
+    },
+    {
+      "id": "v14-known-browser-max-age-fraction",
+      "description": "30.0 days in the file: the integer rule reads the number's text.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "knownBrowser": {
+            "maxAgeDays": 30
+          }
+        },
+        "fileText": "{\"siteName\":\"Acme\",\"knownBrowser\":{\"maxAgeDays\":30.0}}",
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V14"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V14"
+        ]
+      }
+    },
+    {
+      "id": "v14-sign-in-reserve-0",
+      "description": "limits.signIn.knownBrowserPerHour below 1.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "limits": {
+            "signIn": {
+              "knownBrowserPerHour": 0
+            }
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V14"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V14"
+        ]
+      }
+    },
+    {
+      "id": "v14-social-reserve-ten-digits",
+      "description": "limits.social.knownBrowserPerHour with ten digits fails the integer rule.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "limits": {
+            "social": {
+              "knownBrowserPerHour": 3000000000
+            }
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V14"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V14"
+        ]
+      }
+    },
+    {
       "id": "v14-smtp-port",
       "description": "An SMTP port above 65535.",
       "input": {
@@ -5504,6 +6745,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -5521,6 +6766,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -5531,6 +6777,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -5615,7 +6862,7 @@
           "V27"
         ]
       },
-      "fingerprint": "1DaWfbYST6kVRqYR5405YdEhJzvwgdV6otx4YKQazT0"
+      "fingerprint": "hqAxEFSCb0XSLMES84zxx6_4xtZ6eqQ5NZcBVncIezk"
     },
     {
       "id": "oidc-other-clients",
@@ -5655,6 +6902,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -5672,6 +6923,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -5682,6 +6934,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -5766,7 +7019,7 @@
           "V27"
         ]
       },
-      "fingerprint": "1DaWfbYST6kVRqYR5405YdEhJzvwgdV6otx4YKQazT0"
+      "fingerprint": "hqAxEFSCb0XSLMES84zxx6_4xtZ6eqQ5NZcBVncIezk"
     },
     {
       "id": "oidc-base-path",
@@ -5808,6 +7061,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -5825,6 +7082,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -5835,6 +7093,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -5919,7 +7178,7 @@
           "V27"
         ]
       },
-      "fingerprint": "ssXBPa-0IYBcMgNii30EeCg-CA2F0LWwcN55h2vq0Ic"
+      "fingerprint": "mxg9iSZp3rh8Ll2H0U6dEEo9s9LAGDRg-AW-oGlr9fo"
     },
     {
       "id": "oidc-block-without-option",
@@ -6062,6 +7321,10 @@
           "days": 7,
           "wrongCodes": 5
         },
+        "knownBrowser": {
+          "enabled": true,
+          "maxAgeDays": 30
+        },
         "limits": {
           "code": {
             "perClientPerHour": 15,
@@ -6079,6 +7342,7 @@
             "perMinute": 10
           },
           "signIn": {
+            "knownBrowserPerHour": 10,
             "perClientPerHour": 10,
             "perHour": 40,
             "perMinute": 20
@@ -6089,6 +7353,7 @@
             "perMinute": 10
           },
           "social": {
+            "knownBrowserPerHour": 25,
             "perClientPerHour": 25,
             "perHour": 100,
             "perMinute": 20
@@ -6176,7 +7441,7 @@
           "R9"
         ]
       },
-      "fingerprint": "Kbv2e6OP0EsAxrVGYxsRyyV9CiwihXsNouyRPZtgK-o"
+      "fingerprint": "Dj4jp0dWSXwq-oDdBgdGqSnofBmKhtZyYbiw1v8gDXg"
     },
     {
       "id": "oidc-base-path-overlap",

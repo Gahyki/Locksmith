@@ -1,4 +1,5 @@
 import type { BetterAuthOptions } from "better-auth";
+import { createCookieGetter } from "better-auth/cookies";
 import { toNodeHandler } from "better-auth/node";
 import { TWO_FACTOR_ERROR_CODES } from "better-auth/plugins/two-factor";
 import express, { type ErrorRequestHandler } from "express";
@@ -16,9 +17,10 @@ import {
 import { createSignInLog, type SendAlert } from "./authLog.js";
 import { allowGetSession, createRequireAccount } from "./accountGate.js";
 import { CLIENT_IP_HEADER, clientSubnet } from "./clientIp.js";
+import { isTagOf, KNOWN_BROWSER_COOKIE, knownBrowserTag } from "./knownBrowser.js";
 import { getSmtpConfig, sendOwnerAlert } from "./mailer.js";
 import { type MeResponse, REGISTER_PATHS } from "./registrationContract.js";
-import { type Budget, clientOf, REGISTER_BUDGET, SIGN_IN_BUDGET, takeBudget } from "./signInBudget.js";
+import { type Budget, clientOf, REGISTER_BUDGET, SIGN_IN_BUDGET, takeBudget, takeReserve } from "./signInBudget.js";
 
 // Better Auth's default basePath, which createAuthOptions keeps.
 const AUTH_PATH = "/api/auth";
@@ -71,6 +73,20 @@ function parseInteger(
   }
 
   return parsed;
+}
+
+/**
+ * The reserve a sign-in spends in place of the client's share and the global budget: its budget's, when a valid
+ * known_browser cookie is the account of the body's email. Any other cookie is no cookie.
+ */
+function knownBrowserReserve(auth: Auth, budget: Budget, cookieHeader: string | undefined, email: unknown) {
+  const perHour = budget.knownBrowserPerHour;
+  if (perHour === undefined) {
+    return undefined;
+  }
+  const name = createCookieGetter(auth.options)(KNOWN_BROWSER_COOKIE).name;
+  const tag = knownBrowserTag(cookieHeader, name, auth.options.secret, Date.now());
+  return tag !== undefined && isTagOf(tag, auth.options.secret, email) ? { perHour, tag } : undefined;
 }
 
 export function createApp(options: AppOptions = {}) {
@@ -172,10 +188,13 @@ export function createApp(options: AppOptions = {}) {
     const loggedAuth = signInLog(auth, request, response, path);
     const shared = budgetFor(path);
     if (shared) {
-      const retryAfter = await takeBudget(auth, shared.name, shared.budget, clientOf(auth, request.headers));
+      const reserve = knownBrowserReserve(auth, shared.budget, request.headers.cookie, request.body?.email);
+      const retryAfter = reserve
+        ? await takeReserve(auth, shared.name, reserve.perHour, reserve.tag)
+        : await takeBudget(auth, shared.name, shared.budget, clientOf(auth, request.headers));
       if (retryAfter !== undefined) {
         // Better Auth's own 429, so clients read it the same way; only the log tells them apart.
-        loggedAuth.logCode = shared.logCode;
+        loggedAuth.logCode = reserve ? "KNOWN_BROWSER_RESERVE" : shared.logCode;
         response.setHeader("X-Retry-After", String(retryAfter));
         response.status(429).json({ message: "Too many requests. Please try again later." });
         return;

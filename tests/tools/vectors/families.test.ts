@@ -93,6 +93,49 @@ test("cookie signature: a Better Auth endpoint reads every accepted value and re
   for (const { cookie, reason } of refused) assert.ok(!(await readSigned(cookie, secret)), reason);
 });
 
+type KnownBrowserCase = { name: string; cookieHeader: string; now: number; email: string; signIn: string | null; social: string | null };
+
+/** The keys a request with this Cookie header and body email counts against, by the known-browser rule written again. */
+async function knownBrowserKeys(cookieHeader: string, name: string, secret: string, now: number, email: string) {
+  const sent = cookieHeader.split(";").flatMap((part) => {
+    const at = part.indexOf("=");
+    return at > 0 && part.slice(0, at).trim() === name ? [part.slice(at + 1).trim()] : [];
+  });
+  const none = { signIn: null, social: null };
+  if (sent.length !== 1) return none;
+  // The signature as a Better Auth endpoint checks it.
+  const value = await readSigned(sent[0], secret);
+  const parts = typeof value === "string" ? /^([A-Za-z0-9_-]{43})\.([1-9][0-9]{12})$/.exec(value) : null;
+  if (!parts || now >= Number(parts[2])) return none;
+  const tag = parts[1];
+  const hourEnd = (Math.floor(now / 3_600_000) + 1) * 3_600_000;
+  const own = createHmac("sha256", secret).update(`known-browser:${email.replace(/[A-Z]/g, (letter) => letter.toLowerCase())}`).digest("base64url");
+  return { signIn: own === tag ? `known|/sign-in/email|${tag}|${hourEnd}` : null, social: `known|/social|${tag}|${hourEnd}` };
+}
+
+test("known browser: each minted value is the tag and expiry, signed; the rule written again gives every case's keys", async () => {
+  const { secret, otherSecret, name, valuePattern, minted, cases } = vector("known-browser.json");
+  assert.equal(name, "__Secure-acme.known_browser");
+  for (const { email, mintedAt, maxAgeDays, maxAge, tag, expiresAt, value, cookie } of minted) {
+    assert.equal(email, email.toLowerCase());
+    assert.equal(tag, createHmac("sha256", secret).update(`known-browser:${email}`).digest("base64url"));
+    // The tag is keyed apart from a plain HMAC of the email, so no other use of the secret makes it.
+    assert.notEqual(tag, createHmac("sha256", secret).update(email).digest("base64url"));
+    assert.equal(expiresAt, mintedAt + maxAgeDays * 86_400_000);
+    assert.equal(maxAge, maxAgeDays * 86_400);
+    assert.equal(value, `${tag}.${expiresAt}`);
+    assert.match(value, new RegExp(valuePattern));
+    assert.equal(await readSigned(cookie, secret), value);
+    assert.equal(await readSigned(cookie, otherSecret), false);
+  }
+  for (const item of cases as KnownBrowserCase[]) {
+    assert.deepEqual(await knownBrowserKeys(item.cookieHeader, name, secret, item.now, item.email), { signIn: item.signIn, social: item.social }, item.name);
+  }
+  const names = (cases as KnownBrowserCase[]).map((item) => item.name);
+  for (const kind of ["valid", "expired", "wrong signature", "wrong tag", "malformed", "sent twice"]) assert.ok(names.some((item) => item.startsWith(kind)), kind);
+  assert.ok((cases as KnownBrowserCase[]).some((item) => item.signIn === null && item.social !== null), "a cookie only the social routes use");
+});
+
 const PENDING_KEYS = ["kind", "userId", "firstFactor", "tries", "setup"];
 
 /** What a reader accepts as a pending row's value. */

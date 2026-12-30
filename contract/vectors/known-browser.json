@@ -1,0 +1,183 @@
+{
+  "description": "The known_browser cookie (CONTRACT.md, Known browsers). tag = base64url-nopad(HMAC-SHA256(UTF-8 secret, UTF-8 of \"known-browser:\" + email)), email being the account's email ASCII-lowercased; value = tag + \".\" + expiresAt, expiresAt being the mint time plus maxAgeDays × 86400000, in epoch milliseconds; cookie is the value signed as cookie-signature.json describes, set with Max-Age = maxAgeDays × 86400. minted is what a writer sets for each account. A reader takes the cookie only when the Cookie header names it exactly once, its signature verifies, its value matches valuePattern and now < expiresAt. Then signIn is the key R4 counts the try against when the body's email, ASCII-lowercased, has the cookie's tag, else null (class A: the client share and the budget); social is the key R12, R13 and R14 count against, whichever account the tag is. A key is known|<budget key>|<tag>|<hourEndMs>, hourEndMs being the end of now's clock hour. name is the cookie's name on an https site whose cookiePrefix is acme.",
+  "secret": "contract-vector-secret-0123456789-abcdef",
+  "otherSecret": "contract-vector-other-secret-0123456789",
+  "name": "__Secure-acme.known_browser",
+  "valuePattern": "^[A-Za-z0-9_-]{43}\\.[1-9][0-9]{12}$",
+  "minted": [
+    {
+      "email": "owner@acme.example",
+      "mintedAt": 1798622142123,
+      "maxAgeDays": 30,
+      "maxAge": 2592000,
+      "tag": "T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q",
+      "expiresAt": 1801214142123,
+      "value": "T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q.1801214142123",
+      "cookie": "T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q.1801214142123.nN5sX275QSOWzr7LMYTfo2T5PhBW6b1qI4%2BMMZmKtDw%3D"
+    },
+    {
+      "email": "member+1@acme.example",
+      "mintedAt": 1798622142123,
+      "maxAgeDays": 30,
+      "maxAge": 2592000,
+      "tag": "cl9jqFvU3YeXzrLpoz9m6V-T_g9pWrUHdXcuo8qx4QI",
+      "expiresAt": 1801214142123,
+      "value": "cl9jqFvU3YeXzrLpoz9m6V-T_g9pWrUHdXcuo8qx4QI.1801214142123",
+      "cookie": "cl9jqFvU3YeXzrLpoz9m6V-T_g9pWrUHdXcuo8qx4QI.1801214142123.4aBUUXwSSVLqEzp6H5B0sDDaqccjEB5jG5w4lcq31gE%3D"
+    }
+  ],
+  "cases": [
+    {
+      "name": "valid, for the account of the body's email",
+      "cookieHeader": "__Secure-acme.known_browser=T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q.1801214142123.nN5sX275QSOWzr7LMYTfo2T5PhBW6b1qI4%2BMMZmKtDw%3D",
+      "now": 1798708542123,
+      "email": "owner@acme.example",
+      "signIn": "known|/sign-in/email|T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q|1798711200000",
+      "social": "known|/social|T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q|1798711200000"
+    },
+    {
+      "name": "valid, the body's email in another ASCII case: the tag is of the lowercased email",
+      "cookieHeader": "__Secure-acme.known_browser=T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q.1801214142123.nN5sX275QSOWzr7LMYTfo2T5PhBW6b1qI4%2BMMZmKtDw%3D",
+      "now": 1798708542123,
+      "email": "Owner@ACME.example",
+      "signIn": "known|/sign-in/email|T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q|1798711200000",
+      "social": "known|/social|T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q|1798711200000"
+    },
+    {
+      "name": "valid, next to other cookies",
+      "cookieHeader": "theme=dark; __Secure-acme.known_browser=T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q.1801214142123.nN5sX275QSOWzr7LMYTfo2T5PhBW6b1qI4%2BMMZmKtDw%3D; other=1",
+      "now": 1798708542123,
+      "email": "owner@acme.example",
+      "signIn": "known|/sign-in/email|T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q|1798711200000",
+      "social": "known|/social|T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q|1798711200000"
+    },
+    {
+      "name": "valid, one millisecond before its expiry",
+      "cookieHeader": "__Secure-acme.known_browser=T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q.1801214142123.nN5sX275QSOWzr7LMYTfo2T5PhBW6b1qI4%2BMMZmKtDw%3D",
+      "now": 1801214142122,
+      "email": "owner@acme.example",
+      "signIn": "known|/sign-in/email|T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q|1801216800000",
+      "social": "known|/social|T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q|1801216800000"
+    },
+    {
+      "name": "valid, its signature spelled with the unused bits of its 43rd character changed",
+      "cookieHeader": "__Secure-acme.known_browser=T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q.1801214142123.nN5sX275QSOWzr7LMYTfo2T5PhBW6b1qI4%2BMMZmKtDx%3D",
+      "now": 1798708542123,
+      "email": "owner@acme.example",
+      "signIn": "known|/sign-in/email|T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q|1798711200000",
+      "social": "known|/social|T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q|1798711200000"
+    },
+    {
+      "name": "wrong tag: another account's cookie, which only the social routes use",
+      "cookieHeader": "__Secure-acme.known_browser=T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q.1801214142123.nN5sX275QSOWzr7LMYTfo2T5PhBW6b1qI4%2BMMZmKtDw%3D",
+      "now": 1798708542123,
+      "email": "member+1@acme.example",
+      "signIn": null,
+      "social": "known|/social|T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q|1798711200000"
+    },
+    {
+      "name": "expired: now is its expiry",
+      "cookieHeader": "__Secure-acme.known_browser=T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q.1801214142123.nN5sX275QSOWzr7LMYTfo2T5PhBW6b1qI4%2BMMZmKtDw%3D",
+      "now": 1801214142123,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "wrong signature: signed with another secret, as after a secret change",
+      "cookieHeader": "__Secure-acme.known_browser=T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q.1801214142123.B49ApbRCyuvD11EGwEkaPHlyDj9NMO9LVv9RjAizgwE%3D",
+      "now": 1798708542123,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "wrong signature: another account's value under this one's signature",
+      "cookieHeader": "__Secure-acme.known_browser=cl9jqFvU3YeXzrLpoz9m6V-T_g9pWrUHdXcuo8qx4QI.1801214142123.nN5sX275QSOWzr7LMYTfo2T5PhBW6b1qI4%2BMMZmKtDw%3D",
+      "now": 1798708542123,
+      "email": "member+1@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "unsigned",
+      "cookieHeader": "__Secure-acme.known_browser=T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q.1801214142123",
+      "now": 1798708542123,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "sent twice",
+      "cookieHeader": "__Secure-acme.known_browser=T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q.1801214142123.nN5sX275QSOWzr7LMYTfo2T5PhBW6b1qI4%2BMMZmKtDw%3D; __Secure-acme.known_browser=T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q.1801214142123.nN5sX275QSOWzr7LMYTfo2T5PhBW6b1qI4%2BMMZmKtDw%3D",
+      "now": 1798708542123,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "under the http name on an https site",
+      "cookieHeader": "acme.known_browser=T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q.1801214142123.nN5sX275QSOWzr7LMYTfo2T5PhBW6b1qI4%2BMMZmKtDw%3D",
+      "now": 1798708542123,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "malformed, signed right: no expiry",
+      "cookieHeader": "__Secure-acme.known_browser=T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q.57j44Lz74AJIkO%2F7eLwAqAAZQUXFJB3aMdxXAZomQCM%3D",
+      "now": 1798708542123,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "malformed, signed right: an expiry of 12 digits",
+      "cookieHeader": "__Secure-acme.known_browser=T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q.801214142123.C2NYva0otqS8on5S5Bk0IwmlUUWqIKir9a3w81tHOB4%3D",
+      "now": 1798708542123,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "malformed, signed right: an expiry with a leading zero",
+      "cookieHeader": "__Secure-acme.known_browser=T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q.0801214142123.aH49xWIeS8NhbCTalJy5ed2GX52lynNHtAqpas2v30g%3D",
+      "now": 1798708542123,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "malformed, signed right: a tag of 42 characters",
+      "cookieHeader": "__Secure-acme.known_browser=1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q.1801214142123.SECcKb65%2B9%2FDjX5QYx3c1DGu14sPiR1ohOvPgk16y80%3D",
+      "now": 1798708542123,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "malformed, signed right: a tag in standard base64",
+      "cookieHeader": "__Secure-acme.known_browser=%2B1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q.1801214142123.%2BRDq3nYyFd1G8MGziaAt6AZj3aT72c1Osrbl9QwiAtE%3D",
+      "now": 1798708542123,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "malformed, signed right: a third part",
+      "cookieHeader": "__Secure-acme.known_browser=T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q.1801214142123.0.yOmON3%2FeocjWwT6cxbtEx2Kyj6ssHd%2BxyFCEmGD%2B6Qg%3D",
+      "now": 1798708542123,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "malformed, signed right: the expiry first",
+      "cookieHeader": "__Secure-acme.known_browser=1801214142123.T1IaUNcb2xuIxOiUSOZlXwZRsPZW7rGrBFtPnB2O9_Q.KvQMLSHAXUNT9nBizoy6RM%2F0IiTGzhHnvP%2FG7zf%2BBik%3D",
+      "now": 1798708542123,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    }
+  ]
+}

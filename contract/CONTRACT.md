@@ -137,7 +137,7 @@ Any failure turns the instance off: every request Locksmith owns (Wire conventio
 - **V11** The environment defines `BETTER_AUTH_SECRETS` or `BETTER_AUTH_TRUSTED_ORIGINS`. Better Auth reads both itself: the first switches the cookie key and turns encryption into `$ba$` envelopes, the second widens trusted origins.
 - **V12** The character rules of `siteName`, the TOTP issuer, `cookiePrefix` (an empty slug included) and role labels.
 - **V13** The `basePath` and `pages` rules: neither page is within `basePath` (Paths), and sign-in never redirects to itself.
-- **V14** Ranges: password, invites, `selfInviteMinutes`, limits, hops, pool, the SMTP port (1-65535); `password.maxLength` below the password minimum, `relax.passwordMinLength` included; and an integer whose text fails the integer rule.
+- **V14** Ranges: password, invites, `selfInviteMinutes`, limits, `knownBrowser.maxAgeDays` (1-400), hops, pool, the SMTP port (1-65535); `password.maxLength` below the password minimum, `relax.passwordMinLength` included; and an integer whose text fails the integer rule.
 - **V15** `google.hostedDomain` is a lowercase domain: what follows the `@` of an address the new-email rule accepts, with no upper-case letter.
 - **V16** The TOTP module with `setup: "at-sign-in"` while `totpUsed` is false.
 - **V17** Retired.
@@ -166,7 +166,7 @@ Any failure turns the instance off: every request Locksmith owns (Wire conventio
 Each is logged at start as `Locksmith relaxation: <key>`:
 - `extraTrustedOrigins`: more origins for the `Origin` check (also Better Auth's `trustedOrigins` on TypeScript);
 - `sessionMaxAgeSeconds`: a session lifetime of 300-2,592,000 s in place of 86400, for the session row's `expiresAt` and the `session_token` Max-Age; 86400 itself is accepted, and recorded like any given relaxation;
-- `disableBudgets`: budgets switched off by name; per-IP limits stay;
+- `disableBudgets`: budgets switched off by name, each with its known-browser reserve (Known browsers); per-IP limits stay;
 - `passwordMinLength`: the password minimum, 8-128, in place of `password.minLength`;
 - `cookieDomain`: a parent host as the cookies' `Domain`;
 - `consumerDatabase`: the consumer's pool instead of `database.url` (code only);
@@ -194,7 +194,8 @@ Never relaxable: origin or CSRF checks off, or a `Referer` fallback; `trustDevic
 | `pages` | `{signIn, afterSignIn}` |
 | `password` | `{minLength, maxLength}`, `minLength` being `relax.passwordMinLength` when that is given |
 | `invites` | `{days, wrongCodes}` |
-| `limits` | every budget of `routes.json`, each `{perMinute, perHour, perClientPerHour}` |
+| `knownBrowser` | `{enabled, maxAgeDays}` |
+| `limits` | every budget of `routes.json`, each `{perMinute, perHour, perClientPerHour}`, plus `knownBrowserPerHour` on the budgets with a reserve, `signIn` and `social` |
 | `relax` | the given relaxations, `consumerDatabase` left out; set values sorted |
 | `twoFactor` | `null`, or `{"totp": {"issuer", "requiredFor", "setup"}}` with `requiredFor` sorted, or `null` when unset |
 | `oidc` | `null`, or `{"basePath", "option"}` |
@@ -231,14 +232,14 @@ A **case** is one reason for a refusal. `errors.json` gives each case its code, 
 | `FORBIDDEN` | 403 | `NOT_ALLOWED`, `ROLE_TOO_LOW`, `METHOD_NOT_ALLOWED`, `TOTP_NOT_REQUIRED`, `TOTP_SETUP_UNAVAILABLE`, `MISSING_OR_NULL_ORIGIN`, `INVALID_ORIGIN` |
 | `NOT_FOUND` | 404 | `NOT_FOUND` |
 | `CONFLICT` | 409 | `TOTP_ALREADY_ENABLED`, `BACKUP_CODE_CONFLICT`, `INVITE_BUSY`, `GOOGLE_ALREADY_LINKED` |
-| `RATE_LIMITED` | 429 | `TOO_MANY_REQUESTS`, `ACCOUNT_TEMPORARILY_LOCKED`, `TOO_MANY_SETUP_CODES` |
+| `RATE_LIMITED` | 429 | `TOO_MANY_REQUESTS`, `KNOWN_BROWSER_RESERVE`, `ACCOUNT_TEMPORARILY_LOCKED`, `TOO_MANY_SETUP_CODES` |
 | `INTERNAL_ERROR` | 500 | `INTERNAL_ERROR` |
 | `UNAVAILABLE` | 503 | `UNAVAILABLE`, `NOT_CONFIGURED` |
 
 - **Messages** are shared: both branches send each case's message as `errors.json` writes it, byte for byte. A message may hold a placeholder `{<key>}`, `<key>` a path into the effective settings (Fingerprint) whose value is an integer, written in decimal: `{password.minLength}` and `{password.maxLength}`. A `{` opens a placeholder and nothing else does. A message has no other parameter, so it never carries an email, a token or anything else from the request. On TypeScript Locksmith writes every error body itself, Better Auth's endpoints included, so Better Auth's own codes and messages never reach a client.
 - **`field`** names the input an input error is about, so a page can highlight it: `email`, `password` or `code`, body keys of `routes.json`. Only the cases `errors.json` gives a field have one. The server never sees a repeated password, so no case names one.
 - **`next`** comes only with `SIGN_IN_INCOMPLETE` and says what the sign-in still owes: `code` (`TWO_FACTOR_REQUIRED`), `setup` (`TWO_FACTOR_SETUP_REQUIRED`) or `sign-in` (`SIGN_IN_INCOMPLETE`, `SESSION_NOT_FRESH`). No refusal sets a pending cookie, so for each of them the page's way on is a new sign-in (R4 or R12), whose answer then leads to the code or setup step.
-- **Telling refusals apart.** A page acts on the code. Where one code covers cases that a page handles differently on the same route, something besides the message tells them apart. On R9, `INVALID_CREDENTIALS` with `"field":"code"` is a wrong setup code, to try again, and without a field a dead invite; `RATE_LIMITED` without `X-Retry-After` is `TOO_MANY_SETUP_CODES`, which has ended the invite, and with it `TOO_MANY_REQUESTS`, a wait (Headers). On R5 and R6, `RATE_LIMITED` (`ACCOUNT_TEMPORARILY_LOCKED`) and `TOO_MANY_REQUESTS` differ only in their message, and a page needs no more: both ask for the wait `X-Retry-After` gives, and a wait longer than what is left of the pending step's 600 s means a new sign-in after it. These differ only in their message too, but a page that follows the contract gets only one side: on R5 and R6, 400 `BAD_REQUEST` (`TOTP_NOT_ENABLED` / `BACKUP_CODES_NOT_ENABLED`), an account whose factor `check` lists under I4, against `VALIDATION_ERROR` and `INVALID_JSON`, which a page that sends `routes.json`'s bodies never gets; on R9, `SETUP_NOT_STARTED`, `CODE_REQUIRED` and `CODE_NOT_ALLOWED`, which a page that follows R7's `totp` never gets.
+- **Telling refusals apart.** A page acts on the code. Where one code covers cases that a page handles differently on the same route, something besides the message tells them apart. On R9, `INVALID_CREDENTIALS` with `"field":"code"` is a wrong setup code, to try again, and without a field a dead invite; `RATE_LIMITED` without `X-Retry-After` is `TOO_MANY_SETUP_CODES`, which has ended the invite, and with it `TOO_MANY_REQUESTS`, a wait (Headers). On R5 and R6, `RATE_LIMITED` (`ACCOUNT_TEMPORARILY_LOCKED`) and `TOO_MANY_REQUESTS` differ only in their message, and a page needs no more: both ask for the wait `X-Retry-After` gives, and a wait longer than what is left of the pending step's 600 s means a new sign-in after it. These differ only in their message too, but a page that follows the contract gets only one side: on R5 and R6, 400 `BAD_REQUEST` (`TOTP_NOT_ENABLED` / `BACKUP_CODES_NOT_ENABLED`), an account whose factor `check` lists under I4, against `VALIDATION_ERROR` and `INVALID_JSON`, which a page that sends `routes.json`'s bodies never gets; on R9, `SETUP_NOT_STARTED`, `CODE_REQUIRED` and `CODE_NOT_ALLOWED`, which a page that follows R7's `totp` never gets. `RATE_LIMITED` (`KNOWN_BROWSER_RESERVE`) has the body of `TOO_MANY_REQUESTS` and an `X-Retry-After` too: a page handles them alike, and only the sign-in log tells them apart (Known browsers).
 - **Same answer.** Until a caller proves it, conditions whose answers would show whether an account, an invite, a session, a Google link or a route exists share one case, so one code, status and message, and one fragment on R13, and that case names no field that singles out one of its inputs: `INVALID_EMAIL_OR_PASSWORD` names neither `email` nor `password`. A caller proves an account with a right password (R4) or a Google email that passes the claim checks (R13), and an open invite with its token, which R7 answers with the invite's email. R2's `null` and R11's always-200 keep the same rule without an error body. The groups (`errors.json`, `sameAnswer`):
   - `INVALID_EMAIL_OR_PASSWORD` (R4): no account has the email; a wrong password; an account with no password, a Google-only one included.
   - `INVALID_INVITE` (R7, R8, R9, R12): an unknown, expired, used or cancelled invite; an account already exists for its email; its role is no longer listed; its kind fails `kindAllowed`; a lost unique-email race at R9.
@@ -261,7 +262,7 @@ A **case** is one reason for a refusal. `errors.json` gives each case its code, 
 ### Headers
 
 - Every answer carries `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
-- A 429 adds `X-Retry-After`: the whole seconds, rounded up, until the limit that refused lets a request through again, so at least 1. That is the end of the refusing window for a budget or a client share, `lastRequest` plus the window for a per-IP limit, and the end of the account's lock for `ACCOUNT_TEMPORARILY_LOCKED`. `TOO_MANY_SETUP_CODES` is the one 429 without it: the invite has ended, so no wait helps (`errors.json`, `codes.RATE_LIMITED`).
+- A 429 adds `X-Retry-After`: the whole seconds, rounded up, until the limit that refused lets a request through again, so at least 1. That is the end of the refusing window for a budget, a client share or a known-browser reserve, `lastRequest` plus the window for a per-IP limit, and the end of the account's lock for `ACCOUNT_TEMPORARILY_LOCKED`. `TOO_MANY_SETUP_CODES` is the one 429 without it: the invite has ended, so no wait helps (`errors.json`, `codes.RATE_LIMITED`).
 - No CORS headers.
 - Redirects are bodiless 302s to `baseURL`'s origin.
 
@@ -295,13 +296,14 @@ Times in answers are written as JavaScript's `Date.toJSON` writes them: UTC with
 | `session_token` | the session's token, signed | 86400, or `relax.sessionMaxAgeSeconds` (the session's lifetime), on every route that mints |
 | `pending` | the pending row's unhashed identifier, signed | 600 |
 | `state` | the OAuth state, signed | 300 (the state row lives 600 s) |
+| `known_browser` | an account's tag and the cookie's expiry, signed (Known browsers) | `knownBrowser.maxAgeDays` × 86400 |
 | `session_data`, `dont_remember` | never set, only expired | — |
 
 **Per-outcome Set-Cookie sets** (`routes.json`, `cookieSets`; shared as sets):
 
 | Outcome | Sets | Expires |
 |---|---|---|
-| Session minted (R4 or R13 `done`; R5, R6, R9, R16 success) | `session_token` | `pending`, `session_data`, `dont_remember` |
+| Session minted (R4 or R13 `done`; R5, R6, R9, R16 success) | `session_token`, `known_browser` | `pending`, `session_data`, `dont_remember` |
 | Pending step made (R4, R13) | `pending` | `session_token`, `session_data`, `dont_remember` |
 | First factor refused after it passed (the cases `NOT_ALLOWED` and `TOTP_SETUP_UNAVAILABLE`) | — | `session_token`, `session_data`, `dont_remember` |
 | Pending step ended (tries used up, a lost consume) | — | `pending` |
@@ -310,7 +312,7 @@ Times in answers are written as JavaScript's `Date.toJSON` writes them: UTC with
 | R13 once Better Auth's state check has passed | — | `state`, together with the outcome's own set |
 | R13 before Better Auth's state check has passed (the cases `invalid_request`, `rate_limited`, every `state_mismatch`, and `server_error` for a database failure in the check), and the wrapper's `server_error` | — | — (no Set-Cookie at all) |
 
-No other answer writes a Set-Cookie. The request Better Auth sees never carries `dont_remember` or `session_data`.
+`known_browser` is in the session-minted set only with `knownBrowser.enabled`, and in no set that expires a cookie: sign-out and refusals leave it. No other answer writes a Set-Cookie. The request Better Auth sees never carries `dont_remember` or `session_data`.
 
 ## Pre-filter
 
@@ -359,7 +361,7 @@ On Better Auth's paths. TypeScript answers through Better Auth where it has the 
 - `routes.json` is the only source of these numbers. A per-IP key is `<subnet or no-trusted-ip>|<route path>`, the path relative to `basePath`.
 - **R1** answers `{"signIn":[…],"signUp":[…],"twoFactor":[…]}`, each list in a fixed order: `signIn` ⊆ `["password","google"]`, `signUp` ⊆ `["invite","password","google"]`, `twoFactor` is `["totp"]` or `[]`. It says what the site offers, not who must use TOTP. No database, no cookies.
 - **R2** runs the account check (Session and 2FA). It answers `{next:"done", account}` on success; `null`, Better Auth's signed-out shape, on the account check's cases `SIGNED_OUT`, `NOT_ALLOWED`, `TWO_FACTOR_REQUIRED` and `TWO_FACTOR_SETUP_REQUIRED`; and 503 `UNAVAILABLE` when the database can't be reached, so a lost database never looks like a sign-out. R2 has no per-IP limit, so it writes no `rateLimit` row.
-- **R3** deletes the session row named by a valid `session_token` and the pending row named by a valid `pending`, either one alone included, then answers `{success:true}` with the R3 cookie set. A connection-class error answers 503 `UNAVAILABLE`, any other failure 500 `INTERNAL_ERROR`; neither row is ever left live behind a 200. With no `session_token` and no `pending` cookie it answers `{success:true}` with no Set-Cookie.
+- **R3** deletes the session row named by a valid `session_token` and the pending row named by a valid `pending`, either one alone included, then answers `{success:true}` with the R3 cookie set. A connection-class error answers 503 `UNAVAILABLE`, any other failure 500 `INTERNAL_ERROR`; neither row is ever left live behind a 200. With no `session_token` and no `pending` cookie it answers `{success:true}` with no Set-Cookie. It never expires `known_browser`, so a signed-out browser stays known (Known browsers).
 - The today profile (`{"siteName":"Acme"}`, an owner, `totp()`) derives exactly R1-R9.
 - **Never routed** (pre-filter step 2 answers 404 before Better Auth sees the request): Better Auth's `/sign-up/email`, every `/two-factor/*` path other than R5 and R6, `/change-*`, `/update-*`, `/delete-user`, `/revoke-*`, password reset, `/verify-email`, `/send-verification-email`, token routes, `/list-accounts`, `/unlink-account`, `/error`, `/ok`, `POST /callback/*`, `GET /callback/<any provider but google>`, and every other path Better Auth serves (`routes.json`, `neverRouted`).
 
@@ -373,8 +375,8 @@ Every sign-in and sign-up answer names the next screen. The JSON answers of R4, 
 |---|---|---|
 | `{"next":"code"}` | Only after a correct first factor, with the TOTP module on, for an account that `hasFactor` | sets `pending` |
 | `{"next":"setup","qr":…,"key":…}` | A factorless account whose role needs TOTP, where setup is offered (R4, R8, R15) | sets `pending` (R4); R8 and R15 set nothing |
-| `{"next":"backup-codes","codes":[10 × "xxxxx-xxxxx"]}` | R9 with TOTP, R16 | sets `session_token` |
-| `{"next":"done","account":Account}` | The sign-in or sign-up is complete | sets `session_token` (R2 sets nothing) |
+| `{"next":"backup-codes","codes":[10 × "xxxxx-xxxxx"]}` | R9 with TOTP, R16 | sets `session_token` and `known_browser` |
+| `{"next":"done","account":Account}` | The sign-in or sign-up is complete | sets `session_token` and `known_browser` (R2 sets nothing) |
 
 - `qr` is the `otpauth://` URI for the page to draw; `key` is the same secret in base32 without padding, for typing.
 - `Account` is the public part of the account check: exactly `{email, emailVerified, role, roleLabel, twoFactorEnabled, methods, session: {createdAt, expiresAt, twoFactorVerified}}`. `methods` lists what the account can sign in with now: `password` when it has a `credential` account row with a password and `signIn ∋ password`, then `google` when it has a Google account row and `signIn ∋ google`. So it is `[]`, `["password"]`, `["google"]` or `["password","google"]`.
@@ -451,7 +453,7 @@ Who may consume it:
 - Body: exactly `{email, password}`; any other key is 400 `BAD_REQUEST` (`VALIDATION_ERROR`) at step 6.
 - Order:
   1. The account email rule (Emails) → 400 `BAD_REQUEST` (`INVALID_EMAIL`); then a password longer than `password.maxLength` UTF-16 units → 400 `BAD_REQUEST` (`PASSWORD_TOO_LONG`). No database, no budget spent.
-  2. Class A: the client share, then the signIn budget, then the per-IP limit.
+  2. Class A: the client share, then the signIn budget, then the per-IP limit; or, with a valid `known_browser` cookie of the body email's account, that account's signIn reserve, then the per-IP limit (Known browsers).
   3. The password check. A miss (no user, a Google-only user, a credential row with no password) is 401 `INVALID_CREDENTIALS` (`INVALID_EMAIL_OR_PASSWORD`) after a dummy hash.
 - On a right password a session is minted, and `finishFirstFactor("password")` decides. `next:"code"` only ever follows a correct password.
 - **Log account:** `owner` when the body email, ASCII-lowercased and not trimmed (Emails), is `owner.email`, on every logged R4 answer; otherwise the role on success, else null.
@@ -497,13 +499,14 @@ Always 200 `{}`, no sooner than 2000 ms after arrival, whatever happened. The pe
 - **The authorization URL** is `https://accounts.google.com/o/oauth2/v2/auth` with `response_type=code`, `client_id`, `state`, `scope=email profile openid`, `redirect_uri`, `login_hint` (the invite's or the session's email), `prompt=select_account`, `code_challenge_method=S256`, `code_challenge` and `include_granted_scopes=true`; no `nonce` and no `hd`. `redirect_uri` = `baseURL`'s origin + `basePath` + `/callback/google`, so one Google console entry serves either branch.
 - **State:** a `verification` row for 600 s and the signed `state` cookie for 300 s. Each branch keeps its own row payload.
 - Every callback target is set by the server from `pages.*`; client values are refused.
+- **Limits** (class A): the client share and the social budget, or with a valid `known_browser` cookie its account's social reserve (Known browsers), then the per-IP limit.
 
 ### R13 `GET /callback/google`
 
 Always a 302. In order:
 1. **Query** (step 6, before anything parses it). The raw query is read as `vectors/callback-query.json` describes: at most 4096 characters; a listed key (`code`, `state`, `error`, `error_description`, `scope`, `authuser`, `prompt`, `hd`, `iss`) twice, or a listed value that isn't form-encoded UTF-8, is `sign_in_failed` (`invalid_request`); unlisted raw keys are ignored, so `co%64e` is unknown; neither `code` nor `error` is `sign_in_failed` (`invalid_request`); with both, `error` wins. On TypeScript the request Better Auth sees carries a query rebuilt from the listed keys the reader kept, and nothing else, so Better Auth reads the same `code` and `state`; when the query carried `error`, it also drops `error`, `error_description` and `code` (R13's redirects and fragment codes).
 2. **State, signature only** (step 7). The signed `state` cookie must verify and equal the query's `state`, else `sign_in_failed` (`state_mismatch`). No database.
-3. **Limits** (class A): the client share, the social budget, then the per-IP limit; else `rate_limited`.
+3. **Limits** (class A): the client share, the social budget, then the per-IP limit, or with a valid `known_browser` cookie its account's social reserve, then the per-IP limit (Known browsers); else `rate_limited`.
 4. **Claim**: the callback reserves `oauth-callback:<state>` with a first-writer-wins insert on a fixed primary key, so one callback per state is finished. The loser gets `sign_in_failed` (`state_mismatch`).
 5. **Better Auth's state check, Google's error, the exchange,** in that order. A failed state check is `sign_in_failed` (`state_mismatch`) whatever the query's `error` says, and a database failure in it is `server_error`. Past it, Google's `access_denied` → `access_denied`; any other Google error → `sign_in_failed` (`oauth_failed`); an exchange error → `sign_in_failed` (`oauth_failed`). One 10 s deadline bounds the whole callback.
 6. **ID-token claims** (Google claims). No signature check.
@@ -556,19 +559,19 @@ Rows written on both branches: `account.providerId = "google"`, `accountId = sub
 
 ## Budgets and keys
 
-| Budget | Default per minute / per hour | Per-client share per hour (per /64) | Covers |
-|---|---|---|---|
-| signIn | 20 / 40 | 10 | R4 |
-| register | 10 / 30 | 8 | R7-R9 |
-| code | 10 / 60 | 15 | R5, R6 (a right code gives back its budget and share) |
-| setup | 10 / 30 | 8 | R16 (a right code gives them back) |
-| signUp | 10 / 30 | 8 | R11 |
-| social | 20 / 100 | 25 | R12-R14 |
+| Budget | Default per minute / per hour | Per-client share per hour (per /64) | Known-browser reserve per hour (per account) | Covers |
+|---|---|---|---|---|
+| signIn | 20 / 40 | 10 | 10 | R4 |
+| register | 10 / 30 | 8 | none | R7-R9 |
+| code | 10 / 60 | 15 | none | R5, R6 (a right code gives back its budget and share) |
+| setup | 10 / 30 | 8 | none | R16 (a right code gives them back) |
+| signUp | 10 / 30 | 8 | none | R11 |
+| social | 20 / 100 | 25 | 25 | R12-R14 |
 
 Windows are clock minutes and hours, UTC.
 
 **Orders.** In each class a refusal at one step spends nothing at the later ones.
-- **Class A** (R4, R7-R9, R11, R12, R14, and R13 after its signature-only state check): client share → global budget → per-IP limit.
+- **Class A** (R4, R7-R9, R11, R12, R14, and R13 after its signature-only state check): client share → global budget → per-IP limit. A request on a known browser's reserve (Known browsers) takes the reserve → per-IP limit instead, and spends no client share and no global budget.
 - **Class B** (R5, R6): the cookie signature, the per-IP limit, the pending row and one of its tries, then client share → code budget; a share or budget refusal gives the try back.
 - **Class C** (R16): the cookie signature, the per-IP limit, client share → setup budget, then the row, one try, the code, and only after a right code the transaction. R15 has no budget: cookie, per-IP limit, then its row.
 
@@ -578,6 +581,7 @@ Windows are clock minutes and hours, UTC.
 |---|---|---|
 | Global budgets | `global\|<name>\|minute\|<endMs>`, `global\|<name>\|hour\|<endMs>`; names `/sign-in/email`, `/register`, `/two-factor`, `/totp-setup`, `/sign-up`, `/social` | window end |
 | Client share | `client\|<name>\|<subnet or no-trusted-ip>\|<hourEndMs>` | window end |
+| Known-browser reserves | `known\|<name>\|<tag>\|<hourEndMs>`; names `/sign-in/email`, `/social` | window end |
 | Per IP | `<subnet or no-trusted-ip>\|<route path>` | the last allowed request |
 | Slots | `sign-in-log\|counted-rows\|<hourEnd>`, `sign-in-log\|wrong-code\|<hourEnd>`, `sign-in-log\|prune\|<hourEnd>`, `sign-up\|mail\|<hmac>\|<endMs>` | window end |
 
@@ -585,6 +589,20 @@ Windows are clock minutes and hours, UTC.
 - Slots: `UPDATE … count + 1 WHERE key = ? AND count < max`, then read, then insert, retrying once.
 - Per IP (Better Auth 1.7.30's database path): reset when `now − lastRequest ≥ window`, and on each reset delete every `rateLimit` row with `lastRequest < now − W`, where **W = max(10, 60, every per-IP window in `routes.json`)** seconds; refuse when `count ≥ max`; else `count + 1, lastRequest = now`. Budget and slot rows store their window end, a future time, so a reset never deletes a live one.
 - **Hourly prune** (whoever takes the `prune` slot): `authEvent` rows older than 90 days, and expired `verification` rows (invites, pending steps, OAuth state, callback claims). On Kotlin with OIDC, also expired OIDC token rows, and `oidcCode` rows an hour after they expire.
+
+### Known browsers
+
+A browser that has signed in before keeps signing in when strangers use up a shared budget: OWASP's device cookie, tied to the account rather than to the browser. It is on unless `knownBrowser.enabled` is false; then Locksmith never sets `known_browser` and ignores one a request sends.
+
+- **Set.** Every answer that mints a session sets `known_browser` with `session_token` (the session-minted set), so each mint writes it again with a new expiry, and a browser holds one, for the account that last signed in on it. Its Max-Age is `knownBrowser.maxAgeDays` × 86400. No outcome expires it: R3 and every refusal leave it, so a signed-out browser stays known. Lowering `knownBrowser.maxAgeDays` shortens only the cookies minted after.
+- **Value:** `<tag>.<expiresAt>`. `<tag>` = `base64url-nopad(HMAC-SHA256(secret, "known-browser:" + email))`, `email` being the account's email ASCII-lowercased (Emails); no other use of `secret` hashes a text that starts with `known-browser:`. `<expiresAt>` is the mint time plus `knownBrowser.maxAgeDays` days, in epoch milliseconds, as 13 decimal digits. The value is signed as every cookie is (Cookies), so it is checked with no database read. It holds no token, id or email, and only the holder of `secret` can tell whose tag it is. Both branches write it byte for byte (`vectors/known-browser.json`).
+- **Valid** means: sent once (a name sent twice is no cookie), a signature that verifies, a value that matches `^[A-Za-z0-9_-]{43}\.[1-9][0-9]{12}$`, and now < `<expiresAt>`. Anything else counts as no cookie: never an error, and never another answer.
+- **R4:** a valid cookie whose tag is the tag of the body's email, ASCII-lowercased once it passes the account email rule, puts the try on that account's reserve: the key `known|/sign-in/email|<tag>|<hourEndMs>`, at most `limits.signIn.knownBrowserPerHour` per clock hour, then the per-IP limit. It spends no client share and no signIn budget. Every other request, one with a valid cookie for another email included, takes class A. Past the limits the answer is the one the same request gets without the cookie, so the cookie never shows whether an email has an account.
+- **R12, R14, and R13 after its signature-only state check:** a valid cookie, whichever account its tag is, puts the request on that account's social reserve: the key `known|/social|<tag>|<hourEndMs>`, at most `limits.social.knownBrowserPerHour` per clock hour, then the per-IP limit, in place of the client share and the social budget.
+- **A reserve's refusal** answers as a budget's does: 429 `RATE_LIMITED` (`KNOWN_BROWSER_RESERVE`) on R4, R12 and R14, with the body and the `X-Retry-After` (the hour's end) of `TOO_MANY_REQUESTS`; `rate_limited` on R13. Only the sign-in log tells it apart.
+- **Only signIn and social have a reserve.** register, code, setup and signUp don't: a new user or an invitee has no cookie yet, and the code and setup budgets are spent only after a right password or with a pending step.
+- `relax.disableBudgets` naming signIn or social turns that budget's reserve off too: with no budget there is nothing to go around.
+- **The secret.** The contract has one `secret` (V11 refuses Better Auth's `BETTER_AUTH_SECRETS` list), and the cookie is signed and tagged with it, as `session_token` is signed with it. So a new `secret` revokes every `known_browser` cookie, and signs everyone out too. Should a list of secrets come, `known_browser` follows `session_token`: signed and tagged with the current secret, accepted when its signature and its tag hold under one listed secret, and revoked with a dropped one.
 
 ## Session and 2FA
 
@@ -595,6 +613,7 @@ Windows are clock minutes and hours, UTC.
 | Factor | a verified `twoFactor` row and `twoFactorEnabled = true`, set together | until `totp clear` or removal | R9, R16, the CLI |
 | OAuth state | a `verification` row and the signed `state` cookie | row 600 s, cookie 300 s | R12, R14 |
 | Callback claim | a `verification` row reserved for `oauth-callback:<state>` | 600 s | R13 |
+| Known browser | the signed `known_browser` cookie, no row | `knownBrowser.maxAgeDays` days from its last mint | every answer that mints a session |
 
 **The account check** (R2, R14, the consumer API, the live check), in this order:
 
@@ -661,6 +680,7 @@ There are no invite or setup tables: invites are typed `verification` rows, and 
 - **Backup codes:** 10 codes `xxxxx-xxxxx` of letters and digits, stored as encrypted JSON.
 - **Verification identifiers:** `invite:` and `pending:` identifiers stored as `base64url-nopad(SHA-256(UTF-8 identifier))`, Better Auth's hashed form; other identifiers plain.
 - **Pending and invite values:** the typed JSON of the pending row and of `invite-rows.json`, in that key order.
+- **Known browser:** the `known_browser` value `<tag>.<expiresAt>` and its tag (Known browsers; `known-browser.json`).
 - **otpauth:** `otpauth://totp/<enc(issuer)>:<enc(email)>?secret=<base32, no padding>&issuer=<enc(issuer)>&digits=6&period=30`, `enc` = `encodeURIComponent`, so a space is `%20` in both places.
 - **Ids:** 32 letters and digits.
 
@@ -685,7 +705,7 @@ There are no invite or setup tables: invites are typed `verification` rows, and 
 ## Log, alerts, events
 
 - **`authEvent`** logs the routes `routes.json` marks `logged` (R4-R16). Steps 0-7 of the pre-filter are never written to it. The answer waits for its row; a failed write still answers.
-  - **Own rows** (`bucket` null, `count` 1) for: every R4 answer past the signIn budget but a 429; every R5 and R6 answer that is a 200 or used one of the pending row's tries; every R7, R8 and R9 answer past a valid invite; every R15 and R16 answer past a valid pending row; every R13 outcome once Better Auth's state check has passed.
+  - **Own rows** (`bucket` null, `count` 1) for: every R4 answer past the signIn budget or the account's reserve but a 429; every R5 and R6 answer that is a 200 or used one of the pending row's tries; every R7, R8 and R9 answer past a valid invite; every R15 and R16 answer past a valid pending row; every R13 outcome once Better Auth's state check has passed.
   - **Counted rows** for every other logged answer: the bucket is `<subnet or no-trusted-ip>|<path>|<status>|<code>|<role>|<hour>`, `<code>` and `<role>` empty when null and `<hour>` = floor(epoch ms / 3,600,000). A row is made once, with `count` 1, and each later answer in the bucket adds 1. At most 50 new counted rows an hour, through the `sign-in-log|counted-rows|<hourEnd>` slot (`<hourEnd>` the hour's end in epoch ms); past that, the bucket is `*|<path>|<status>|<code>|<role>|<hour>`, with `ipAddress` and `userAgent` null.
   - `path` is relative to `basePath`. `code` is the answer's case, or null on a 200, so the log keeps the reason the generic code leaves to the message. For R13 it is the fragment's case, or `SIGNED_IN`, `SIGNED_UP`, `TOTP_CODE`, `TOTP_SETUP` or `LINKED` (`errors.json`, `logCodes`).
   - `account` is a role name or null. It never holds an email, user id, body, code, token, state or claim. `ipAddress` is canonical or null; `userAgent` is cut to 256.
@@ -759,6 +779,7 @@ There are no invite or setup tables: invites are typed `verification` rows, and 
 | `google-claims.json` | the claim checks, and which ID tokens decode |
 | `otpauth.json` | otpauth URIs with a space and a `&` in the issuer, and TOTP codes, `base32:` secrets in either case included |
 | `cookie-signature.json` | signed cookie values, the other accepted spellings of a signature, and the ones a reader refuses |
+| `known-browser.json` | `known_browser` values as minted, and which cookies R4 and the social routes take, with their reserve keys |
 | `pending-rows.json` | pending identifiers, their stored hashes, values, and refused values |
 | `invite-rows.json` | invite tokens, identifiers, hashes, links, values, and refused values |
 | `password.json` | password hashes, the salt used as hex text |

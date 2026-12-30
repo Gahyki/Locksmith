@@ -1,5 +1,5 @@
 {
-  "description": "The route table on Better Auth's paths, relative to basePath, with each route's predicate, schema, per-IP limit, budget, route class and cookie outcomes; the cookies, the per-outcome Set-Cookie sets, the budgets and the answer shapes. The only source of these numbers on both branches. A predicate names a derived value of CONTRACT.md (Config).",
+  "description": "The route table on Better Auth's paths, relative to basePath, with each route's predicate, schema, per-IP limit, budget, route class and cookie outcomes; each route class's order; the cookies, the per-outcome Set-Cookie sets, the budgets with their known-browser reserves, and the answer shapes. The only source of these numbers on both branches. A predicate names a derived value of CONTRACT.md (Config).",
   "routes": [
     {
       "id": "R1",
@@ -78,7 +78,8 @@
       "budget": "signIn",
       "class": "A",
       "reads": [
-        "session_token"
+        "session_token",
+        "known_browser"
       ],
       "answers": {
         "200": "next.done, next.code or next.setup"
@@ -281,7 +282,9 @@
       },
       "budget": "social",
       "class": "A",
-      "reads": [],
+      "reads": [
+        "known_browser"
+      ],
       "answers": {
         "200": "url"
       },
@@ -304,7 +307,8 @@
       "class": "A",
       "reads": [
         "state",
-        "session_token"
+        "session_token",
+        "known_browser"
       ],
       "answers": {
         "302": "redirect"
@@ -354,7 +358,8 @@
       "budget": "social",
       "class": "A",
       "reads": [
-        "session_token"
+        "session_token",
+        "known_browser"
       ],
       "answers": {
         "200": "url"
@@ -447,12 +452,19 @@
     "every other path Better Auth serves"
   ],
   "perIpPrune": "On a reset, every rateLimit row with lastRequest < now - W is deleted, W = max(10, 60, every perIp window here), in seconds.",
+  "classes": {
+    "description": "Each route class's order of limits, as CONTRACT.md (Budgets and keys, Orders) writes it. In each class a refusal at one step spends nothing at the later ones.",
+    "A": "client share → global budget → per-IP limit. A request on a known browser's reserve (Known browsers) takes the reserve → per-IP limit instead, and spends no client share and no global budget.",
+    "B": "the cookie signature, the per-IP limit, the pending row and one of its tries, then client share → code budget; a share or budget refusal gives the try back.",
+    "C": "the cookie signature, the per-IP limit, client share → setup budget, then the row, one try, the code, and only after a right code the transaction. R15 has no budget: cookie, per-IP limit, then its row."
+  },
   "budgets": {
     "signIn": {
       "key": "/sign-in/email",
       "perMinute": 20,
       "perHour": 40,
       "perClientPerHour": 10,
+      "knownBrowserPerHour": 10,
       "covers": [
         "R4"
       ]
@@ -501,6 +513,7 @@
       "perMinute": 20,
       "perHour": 100,
       "perClientPerHour": 25,
+      "knownBrowserPerHour": 25,
       "covers": [
         "R12",
         "R13",
@@ -529,6 +542,12 @@
         "maxAge": 300,
         "value": "the OAuth state"
       },
+      "known_browser": {
+        "signed": true,
+        "maxAgeDays": "knownBrowser.maxAgeDays",
+        "value": "<tag>.<expiresAt>: the account's tag and the cookie's expiry (vectors/known-browser.json)",
+        "setWhen": "knownBrowser.enabled"
+      },
       "session_data": {
         "set": false
       },
@@ -538,10 +557,11 @@
     }
   },
   "cookieSets": {
-    "description": "Each outcome's Set-Cookie headers, as sets of cookie names (order not shared). An expiry is the cookie with an empty value and Max-Age=0. An answer no route lists here writes no Set-Cookie.",
+    "description": "Each outcome's Set-Cookie headers, as sets of cookie names (order not shared). An expiry is the cookie with an empty value and Max-Age=0. A cookie whose cookies.list entry has setWhen is set only while that setting is true; known_browser is in no expires list. An answer no route lists here writes no Set-Cookie.",
     "sessionMinted": {
       "sets": [
-        "session_token"
+        "session_token",
+        "known_browser"
       ],
       "expires": [
         "pending",

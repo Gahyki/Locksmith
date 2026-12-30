@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import type { Auth } from "../../server/betterAuth.js";
-import { type Budget, REGISTER_BUDGET, SIGN_IN_BUDGET, takeBudget } from "../../server/signInBudget.js";
+import { type Budget, REGISTER_BUDGET, SIGN_IN_BUDGET, takeBudget, takeReserve } from "../../server/signInBudget.js";
 
 type Row = { key: string; count: number; lastRequest: number };
 type Where = { field: string; value: unknown }[];
@@ -178,11 +178,33 @@ test("the share comes before the global budget: a global refusal has spent the c
   assert.equal(count("global|/sign-in/email|hour|"), 1);
 });
 
-test("the app's budgets are the contract's numbers", async () => {
+test("the app's budgets are the contract's numbers, the sign-in reserve included", async () => {
   const { budgets } = JSON.parse(await readFile(new URL("../../contract/routes.json", import.meta.url), "utf8"));
-  const numbers = ({ perMinute, perHour, perClientPerHour }: Budget) => ({ perMinute, perHour, perClientPerHour });
+  const numbers = ({ perMinute, perHour, perClientPerHour, knownBrowserPerHour }: Budget) => ({
+    perMinute,
+    perHour,
+    perClientPerHour,
+    ...(knownBrowserPerHour === undefined ? {} : { knownBrowserPerHour }),
+  });
   assert.deepEqual(SIGN_IN_BUDGET, numbers(budgets.signIn));
   assert.deepEqual(REGISTER_BUDGET, numbers(budgets.register));
-  assert.deepEqual(SIGN_IN_BUDGET, { perMinute: 20, perHour: 40, perClientPerHour: 10 });
+  assert.deepEqual(SIGN_IN_BUDGET, { perMinute: 20, perHour: 40, perClientPerHour: 10, knownBrowserPerHour: 10 });
   assert.deepEqual(REGISTER_BUDGET, { perMinute: 10, perHour: 30, perClientPerHour: 8 });
+});
+
+test("a reserve counts in the account's own row for the clock hour, and spends no share or global budget", async () => {
+  const { rows, auth } = racingAuth();
+  const tag = "T".repeat(43);
+  assert.equal(await takeReserve(auth, "/sign-in/email", 2, tag, NOW), undefined);
+  assert.equal(await takeReserve(auth, "/sign-in/email", 2, tag, NOW), undefined);
+  assert.equal(await takeReserve(auth, "/sign-in/email", 2, tag, NOW), 60 * 60 - 30);
+  assert.equal(await takeReserve(auth, "/sign-in/email", 2, "U".repeat(43), NOW), undefined);
+  assert.deepEqual(
+    rows.map((row) => [row.key, row.count, row.lastRequest]),
+    [
+      [`known|/sign-in/email|${tag}|${HOUR_END}`, 2, HOUR_END],
+      [`known|/sign-in/email|${"U".repeat(43)}|${HOUR_END}`, 1, HOUR_END],
+    ],
+  );
+  assert.equal(await takeReserve(auth, "/sign-in/email", 2, tag, HOUR_END), undefined);
 });
