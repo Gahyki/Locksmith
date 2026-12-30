@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import type { BetterAuthOptions } from "better-auth";
 import { toNodeHandler } from "better-auth/node";
 import { TWO_FACTOR_ERROR_CODES } from "better-auth/plugins/two-factor";
@@ -16,8 +15,6 @@ import {
 } from "./betterAuth.js";
 import { createSignInLog, type SendAlert } from "./authLog.js";
 import { createRequireAccount } from "./accountGate.js";
-import { BUILD_DIRS, createAppGate } from "./appGate.js";
-import { APP_PAGES, type AppPage, menuFor } from "./appPages.js";
 import { getSmtpConfig, sendOwnerAlert } from "./mailer.js";
 import { type MeResponse, REGISTER_PATHS } from "./registrationContract.js";
 import { type GlobalBudget, REGISTER_BUDGET, SIGN_IN_BUDGET, takeBudget } from "./signInBudget.js";
@@ -34,12 +31,6 @@ type AppOptions = {
   registerBudget?: GlobalBudget;
   /** Replaces the Postgres pool, e.g. with an in-memory adapter in tests. */
   authDatabase?: BetterAuthOptions["database"];
-  /** The private page's build; defaults to BUILD_DIRS's. */
-  privateDir?: string;
-  /** The site's build, whose index.html is the app host's landing; defaults to BUILD_DIRS's. */
-  appDir?: string;
-  /** The app host's pages and their roles; defaults to APP_PAGES. */
-  appPages?: readonly AppPage[];
 };
 
 function parseInteger(
@@ -163,27 +154,14 @@ export function createApp(options: AppOptions = {}) {
     await toNodeHandler(loggedAuth)(request, response);
   });
 
-  const appPages = options.appPages ?? APP_PAGES;
   app.get("/api/me", createRequireAccount(getAuth, authConfig?.ownerEmail), (_request, response) => {
     const { email, role } = response.locals.account;
-    response.json({ email, role, menu: menuFor(role, appPages) } satisfies MeResponse);
+    response.json({ email, role } satisfies MeResponse);
   });
 
   app.get("/api/health", (_request, response) => {
     response.json({ status: "ok" });
   });
-
-  app.use(
-    createAppGate(
-      getAuth,
-      authConfig?.ownerEmail,
-      {
-        appDir: options.appDir ?? join(process.cwd(), BUILD_DIRS.appDir),
-        privateDir: options.privateDir ?? join(process.cwd(), BUILD_DIRS.privateDir),
-      },
-      appPages,
-    ),
-  );
 
   app.use((_request, response) => {
     response.status(404).json({ error: "Not found." });

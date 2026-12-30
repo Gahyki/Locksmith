@@ -6,8 +6,6 @@ dist/
 build/
 .vercel/
 coverage/
-playwright-report/
-test-results/
 
 # Local backend configuration
 .env

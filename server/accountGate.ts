@@ -9,9 +9,9 @@ export type Account = { id: string; email: string; role: AccountRole };
 export type Refusal = "signed_out" | "not_allowed" | "two_factor_required" | "unavailable" | "not_configured";
 
 /**
- * The account check that /api/me and the app host's gate share: a live session for the owner or a
- * member whose sign-in was completed with a TOTP or backup code. Without `auth` (sign-in is not
- * configured) every request is refused.
+ * The account check behind /api/me: a live session for the owner or a member whose sign-in was
+ * completed with a TOTP or backup code. Without `auth` (sign-in is not configured) every request is
+ * refused.
  */
 export async function checkAccount(
   auth: Auth | undefined,

@@ -1,26 +1,12 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
   "files": {
-    "includes": [
-      "src/**",
-      "private/**",
-      "api/**",
-      "server/**",
-      "scripts/**",
-      "tests/**",
-      "ui-tests/**",
-      "playwright.config.ts",
-      "vite.config.ts",
-      "vite.private.config.ts"
-    ]
+    "includes": ["server/**", "scripts/**", "tests/**"]
   },
   "linter": {
     "enabled": true,
     "rules": {
-      "preset": "recommended",
-      "complexity": {
-        "noImportantStyles": "off"
-      }
+      "preset": "recommended"
     }
   }
 }

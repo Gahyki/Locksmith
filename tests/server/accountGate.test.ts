@@ -56,8 +56,8 @@ describe("/api/me", () => {
     t.mock.method(console, "warn", () => {});
     const other = "someone@example.com";
     for (const [account, expected] of [
-      [{ role: "owner", email: OWNER_EMAIL }, { email: OWNER_EMAIL, role: "owner", menu: [{ path: "/private", label: "Private page" }] }],
-      [{ role: "member", email: MEMBER_EMAIL }, { email: MEMBER_EMAIL, role: "member", menu: [{ path: "/private", label: "Private page" }] }],
+      [{ role: "owner", email: OWNER_EMAIL }, { email: OWNER_EMAIL, role: "owner" }],
+      [{ role: "member", email: MEMBER_EMAIL }, { email: MEMBER_EMAIL, role: "member" }],
       [{ role: "owner", email: other }, "not_allowed"],
       [{ role: "member", email: OWNER_EMAIL }, "not_allowed"],
       [{ role: "admin", email: other }, "not_allowed"],
@@ -98,6 +98,16 @@ describe("/api/me", () => {
       const response = await me(cookie);
       assert.equal(response.status, 401, cookie);
       assert.equal((await response.json()).code, "signed_out");
+    }
+  });
+
+  test("a signed-in owner gets a 404 for any path outside /api", async () => {
+    const cookie = signedIn({ role: "owner", email: OWNER_EMAIL });
+    assert.equal((await me(cookie)).status, 200);
+    for (const path of ["/", "/index.html", "/sign-in", "/private", "/private-assets/main.js"]) {
+      const response = await fetch(`${api.baseUrl}${path}`, { headers: { cookie } });
+      assert.equal(response.status, 404, path);
+      assert.deepEqual(await response.json(), { error: "Not found." }, path);
     }
   });
 });
