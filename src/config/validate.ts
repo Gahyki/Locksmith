@@ -68,6 +68,7 @@ const SIGN_IN: readonly SignInMethod[] = ["password", "google"];
 const SIGN_UP: readonly SignUpMethod[] = ["invite", "password", "google"];
 const ROLE_KEYS = ["name", "label", "alerts"];
 const TOTP_KEYS = ["requiredFor", "setup", "issuer"];
+const IPV4_FORM = "a host ending in a number must be four numbers 0-255 with no leading zero";
 
 export interface Outcome {
   readonly settings: Settings | undefined;
@@ -110,7 +111,7 @@ export function validate(collected: Collected, env: EnvPart, smtpAdapterPresent:
   need("siteName", "V12");
   const origin = (raw: string) => {
     const read = originOf(raw);
-    return read === undefined ? no("must be an https origin, or http on loopback") : ok(read);
+    return read === undefined ? no(`must be an https origin, or http on loopback, and ${IPV4_FORM}`) : ok(read);
   };
   const baseURL = value("baseURL", "V10", (given) => then(text(given), origin), undefined);
   need("baseURL", "V10");
@@ -244,19 +245,20 @@ export function validate(collected: Collected, env: EnvPart, smtpAdapterPresent:
     (given) =>
       then(list(given), (items) => {
         const origins = items.map(originOf);
-        if (!origins.every((origin): origin is string => origin?.startsWith("https://") === true)) return no("must be https origins");
+        if (!origins.every((origin): origin is string => origin?.startsWith("https://") === true)) return no(`must be https origins, and ${IPV4_FORM}`);
         return new Set(origins).size === origins.length ? ok(origins) : no("holds an origin twice");
       }),
     undefined,
   );
   const sessionMaxAgeSeconds = value("relax.sessionMaxAgeSeconds", "V18", integer(300, 2_592_000), undefined);
   const disableBudgets = value("relax.disableBudgets", "V18", listOf(BUDGET_NAMES, "may hold only budget names"), undefined);
-  const cookieName = (name: string) => isHost(name) && !name.includes(":");
-  const cookieDomain = value("relax.cookieDomain", "V18", textWhere(cookieName, "must be a lowercase host name: no port, no IPv6 address"), undefined);
+  const isCookieDomain = (name: string) => isHost(name) && !name.includes(":");
+  const cookieDomain = value("relax.cookieDomain", "V18", textWhere(isCookieDomain, "must be a lowercase host name: no port, no IPv6 address"), undefined);
   if (cookieDomain !== undefined && baseURL !== undefined) {
     // RFC 6265 domain-match: only a host name has parents.
     const host = hostOf(baseURL).replace(/:[0-9]+$/, "");
-    if (isIpHost(host)) {
+    if (host === "[::1]") problem("V18", "relax.cookieDomain", "baseURL's host is an IPv6 address, which a cookie Domain can't name: leave cookieDomain out");
+    else if (isIpHost(host)) {
       if (cookieDomain !== host) problem("V18", "relax.cookieDomain", "must be baseURL's host itself: an IP address has no parent");
     } else if (host !== cookieDomain && !host.endsWith(`.${cookieDomain}`)) problem("V18", "relax.cookieDomain", "must be baseURL's host or a parent of it");
   }

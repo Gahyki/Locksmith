@@ -49,6 +49,14 @@ export function isNewEmail(email: string) {
 }
 
 export const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** A host the URL standard reads as an IP address: [::1], or one whose last label is a number (digits, or 0x and hex digits). */
+export const isIpHost = (host: string) => host === "[::1]" || /(?:^|\.)(?:[0-9]+|0x[0-9a-f]*)$/.test(host);
+
+const IPV4_PART = "(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])";
+/** An IPv4 address as the URL standard writes it out: four numbers 0-255, no leading zero. */
+const IPV4 = new RegExp(`^${IPV4_PART}(?:\\.${IPV4_PART}){3}$`);
+
 const BASE_URL = /^([Hh][Tt][Tt][Pp]([Ss]?)):\/\/(\[::1\]|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)(?::([1-9][0-9]{0,4}))?\/?$/;
 
 /** baseURL's rule: its origin, or undefined when the text fails the rule. */
@@ -60,15 +68,14 @@ export function originOf(text: string): string | undefined {
   const port = match[4] === undefined ? undefined : Number(match[4]);
   if (port !== undefined && port > 65535) return undefined;
   if (!https && !LOOPBACK_HOSTS.has(host) && !host.endsWith(".localhost")) return undefined;
+  // The URL standard reads a host ending in a number as IPv4: browsers send 127.1 as 127.0.0.1 and refuse a.1.
+  if (host !== "[::1]" && isIpHost(host) && !IPV4.test(host)) return undefined;
   const shown = port === undefined || port === (https ? 443 : 80) ? "" : `:${port}`;
   return `${https ? "https" : "http"}://${host}${shown}`;
 }
 
 /** The host, with its port when it has one, of an origin originOf made. */
 export const hostOf = (origin: string) => origin.slice(origin.indexOf("//") + 2);
-
-/** A host the URL standard reads as an IP address: [::1], or one whose last label is a number (digits, or 0x and hex digits). */
-export const isIpHost = (host: string) => host === "[::1]" || /(?:^|\.)(?:[0-9]+|0x[0-9a-f]*)$/.test(host);
 
 const HOST = /^(\[::1\]|[a-z0-9-]+(?:\.[a-z0-9-]+)*)(?::([1-9][0-9]{0,4}))?$/;
 

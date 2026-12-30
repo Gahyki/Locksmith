@@ -57,6 +57,8 @@ const ROWS: Row[] = [
   ["V10 a secret that isn't ASCII", ACME, { ...OWNER_ENV, LOCKSMITH_SECRET: "é".repeat(40) }, {}, ["V10"]],
   ["V10 a remote migration URL without TLS", ACME, { ...OWNER_ENV, LOCKSMITH_DATABASE_URL_UNPOOLED: "postgres://u:p@db.acme.example/db" }, {}, ["V10"]],
   ["V10 a remote migration URL with TLS", ACME, { ...OWNER_ENV, LOCKSMITH_DATABASE_URL_UNPOOLED: "postgres://u:p@db.acme.example/db?sslmode=require" }, {}, []],
+  ["V10 a baseURL whose IPv4 host isn't written out", ACME, { ...OWNER_ENV, LOCKSMITH_BASE_URL: "https://127.1" }, {}, ["V10"]],
+  ["V10 a baseURL whose IPv4 host is written out", ACME, { ...OWNER_ENV, LOCKSMITH_BASE_URL: "https://10.0.0.1" }, {}, []],
   ["V10 no allowed host", { ...ACME, network: { allowedHosts: [] } }, OWNER_ENV, {}, ["V10"]],
 
   ["V12 a siteName of 65 characters", { siteName: text(65) }, OWNER_ENV, {}, ["V12"]],
@@ -134,13 +136,13 @@ const ROWS: Row[] = [
   ["V18 a budget that exists", { ...ACME, relax: { disableBudgets: ["signIn"] } }, OWNER_ENV, {}, []],
   ["V18 an http origin", { ...ACME, relax: { extraTrustedOrigins: ["http://localhost:3000"] } }, OWNER_ENV, {}, ["V18"]],
   ["V18 one origin written twice", { ...ACME, relax: { extraTrustedOrigins: ["https://b.example", "HTTPS://b.example:443/"] } }, OWNER_ENV, {}, ["V18"]],
+  ["V18 an https origin whose IPv4 host isn't written out", { ...ACME, relax: { extraTrustedOrigins: ["https://10.0x1"] } }, OWNER_ENV, {}, ["V18"]],
   ["V18 an https origin", { ...ACME, relax: { extraTrustedOrigins: ["https://b.example"] } }, OWNER_ENV, {}, []],
   ["V18 a cookieDomain that isn't baseURL's", { ...ACME, relax: { cookieDomain: "evil.example" } }, OWNER_ENV, {}, ["V18"]],
   ["V18 a cookieDomain that only ends like baseURL's", { ...ACME, relax: { cookieDomain: "cme.example" } }, OWNER_ENV, {}, ["V18"]],
   ["V18 a cookieDomain with a colon, though it is baseURL's host", { ...ACME, relax: { cookieDomain: "[::1]" } }, { ...OWNER_ENV, LOCKSMITH_BASE_URL: "http://[::1]:3000" }, {}, ["V18"]],
   ["V18 a cookieDomain that ends an IPv4 host", { ...ACME, relax: { cookieDomain: "0.0.1" } }, { ...OWNER_ENV, LOCKSMITH_BASE_URL: "http://127.0.0.1:3000" }, {}, ["V18"]],
   ["V18 a cookieDomain that is an IPv4 host's last label", { ...ACME, relax: { cookieDomain: "1" } }, { ...OWNER_ENV, LOCKSMITH_BASE_URL: "http://127.0.0.1:3000" }, {}, ["V18"]],
-  ["V18 a cookieDomain that ends a host whose last label is hex", { ...ACME, relax: { cookieDomain: "0x1" } }, { ...OWNER_ENV, LOCKSMITH_BASE_URL: "https://10.0x1" }, {}, ["V18"]],
   ["V18 a cookieDomain that is an IPv4 host", { ...ACME, relax: { cookieDomain: "127.0.0.1" } }, { ...OWNER_ENV, LOCKSMITH_BASE_URL: "http://127.0.0.1:3000" }, {}, []],
   ["V18 a cookieDomain that is baseURL's host", { ...ACME, relax: { cookieDomain: "acme.example" } }, OWNER_ENV, {}, []],
   ["V18 a cookieDomain parent of a host whose last label ends in a digit", { ...ACME, relax: { cookieDomain: "acme.web3" } }, { ...OWNER_ENV, LOCKSMITH_BASE_URL: "https://app.acme.web3" }, {}, []],
@@ -164,13 +166,21 @@ test("each check inside each V-rule refuses the input just past it and accepts i
   for (const [what, file, env, code, want] of ROWS) assert.deepEqual(rules(read(file, env, code)), want, what);
 });
 
-test("relax.cookieDomain's reasons: a host name, the host itself on an IP address, else the host or a parent", () => {
-  const reason = (cookieDomain: string, base: string) => {
-    const result = read({ ...ACME, relax: { cookieDomain } }, { ...OWNER_ENV, LOCKSMITH_BASE_URL: base });
-    return "thrown" in result || result.on ? undefined : result.problems.map((problem) => problem.reason);
-  };
+const reasons = (file: Record<string, unknown>, env: Record<string, string>) => {
+  const result = read(file, env);
+  return "thrown" in result || result.on ? undefined : result.problems.map((problem) => problem.reason);
+};
+
+test("baseURL's and extraTrustedOrigins' reasons name the IPv4 form", () => {
+  const form = "a host ending in a number must be four numbers 0-255 with no leading zero";
+  assert.deepEqual(reasons(ACME, { ...OWNER_ENV, LOCKSMITH_BASE_URL: "https://127.1" }), [`must be an https origin, or http on loopback, and ${form}`]);
+  assert.deepEqual(reasons({ ...ACME, relax: { extraTrustedOrigins: ["https://127.1"] } }, OWNER_ENV), [`must be https origins, and ${form}`]);
+});
+
+test("relax.cookieDomain's reasons: a host name, the host itself on an IPv4 address, none on an IPv6 one, else the host or a parent", () => {
+  const reason = (cookieDomain: string, base: string) => reasons({ ...ACME, relax: { cookieDomain } }, { ...OWNER_ENV, LOCKSMITH_BASE_URL: base });
   assert.deepEqual(reason("[::1]", "http://[::1]:3000"), ["must be a lowercase host name: no port, no IPv6 address"]);
-  assert.deepEqual(reason("localhost", "http://[::1]:3000"), ["must be baseURL's host itself: an IP address has no parent"]);
+  assert.deepEqual(reason("localhost", "http://[::1]:3000"), ["baseURL's host is an IPv6 address, which a cookie Domain can't name: leave cookieDomain out"]);
   assert.deepEqual(reason("0.0.1", "http://127.0.0.1:3000"), ["must be baseURL's host itself: an IP address has no parent"]);
   assert.deepEqual(reason("evil.example", "https://acme.example"), ["must be baseURL's host or a parent of it"]);
 });

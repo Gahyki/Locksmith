@@ -129,6 +129,32 @@ test("baseURL's rule and the origin it is read as", () => {
   }
 });
 
+test("baseURL's host, when it ends in a number, only as the URL standard writes it out: the host a browser sends", () => {
+  for (const [host, sent] of [
+    ["10.0.0.1", true],
+    ["0.0.0.0", true],
+    ["192.168.100.250", true],
+    ["255.255.255.255", true],
+    ["1.a", true],
+    ["a.0xg", true],
+    ["app.acme.web3", true],
+    ["127.1", false],
+    ["2130706433", false],
+    ["0177.0.0.1", false],
+    ["10.0x1", false],
+    ["10.0.0.01", false],
+    ["256.0.0.1", false],
+    ["a.1", false],
+    ["a.0x", false],
+    ["a.1.2.3.4", false],
+    ["1.2.3.4.5", false],
+  ] as const) {
+    const text = `https://${host}`;
+    assert.equal(URL.canParse(text) && new URL(text).hostname === host, sent, `the URL standard on ${host}`);
+    assert.equal(originOf(text), sent ? text : undefined, host);
+  }
+});
+
 test("database.url's rule: loopback as given, a remote host only with verified TLS, require read as verify-full, two parameters", () => {
   assert.deepEqual(databaseUrlOf("postgres://u:p@127.0.0.1:5432/db"), { url: "postgres://u:p@127.0.0.1:5432/db" });
   assert.deepEqual(databaseUrlOf("postgresql://u:p@localhost/db?sslmode=disable"), { url: "postgresql://u:p@localhost/db?sslmode=disable" });
