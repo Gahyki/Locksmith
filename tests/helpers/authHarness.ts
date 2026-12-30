@@ -8,7 +8,7 @@ import type { SendAlert } from "../../server/authLog.js";
 import { createAuth, createPool } from "../../server/betterAuth.js";
 import { createInvite } from "../../server/inviteStore.js";
 import { REGISTER_FINISH_PATH, REGISTER_START_PATH, type RegisterStartResponse } from "../../server/registrationContract.js";
-import { type GlobalBudget, HOUR } from "../../server/signInBudget.js";
+import { type Budget, HOUR } from "../../server/signInBudget.js";
 import { beginTotpEnrollment, createOwner, finishTotpEnrollment } from "../../scripts/ownerSetup.js";
 import { serveAt, startApiServer } from "./apiServer.js";
 import { totpCode } from "./totp.js";
@@ -58,7 +58,7 @@ export const cookieHeader = (cookies: Map<string, string>) =>
   [...cookies].map(([name, value]) => `${name}=${value}`).join("; ");
 
 // Tests sign in far more often than the owner would.
-const TEST_BUDGET: GlobalBudget = { perMinute: 1_000_000, perHour: 1_000_000 };
+const TEST_BUDGET: Budget = { perMinute: 1_000_000, perHour: 1_000_000, perClientPerHour: 1_000_000 };
 
 export async function startAuthApi(
   database: BetterAuthOptions["database"],
@@ -136,7 +136,7 @@ export async function startAuthApi(
 export async function startLiveSite(
   database: BetterAuthOptions["database"],
   env: NodeJS.ProcessEnv = {},
-  { signInBudget = TEST_BUDGET, sendAlert }: { signInBudget?: GlobalBudget; sendAlert?: SendAlert } = {},
+  { signInBudget = TEST_BUDGET, sendAlert }: { signInBudget?: Budget; sendAlert?: SendAlert } = {},
 ) {
   let baseUrl = "";
   const deploy = (settings: NodeJS.ProcessEnv) =>

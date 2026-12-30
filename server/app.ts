@@ -17,7 +17,7 @@ import { createSignInLog, type SendAlert } from "./authLog.js";
 import { createRequireAccount } from "./accountGate.js";
 import { getSmtpConfig, sendOwnerAlert } from "./mailer.js";
 import { type MeResponse, REGISTER_PATHS } from "./registrationContract.js";
-import { type GlobalBudget, REGISTER_BUDGET, SIGN_IN_BUDGET, takeBudget } from "./signInBudget.js";
+import { type Budget, clientOf, REGISTER_BUDGET, SIGN_IN_BUDGET, takeBudget } from "./signInBudget.js";
 
 // Better Auth's default basePath, which createAuthOptions keeps.
 const AUTH_PATH = "/api/auth";
@@ -26,9 +26,9 @@ type AppOptions = {
   env?: NodeJS.ProcessEnv;
   /** Mails the owner about sign-ins; defaults to mailer.ts's SMTP when it is set up. */
   sendAlert?: SendAlert;
-  signInBudget?: GlobalBudget;
-  /** The three registration steps' shared global budget. */
-  registerBudget?: GlobalBudget;
+  signInBudget?: Budget;
+  /** The three registration steps' shared budget. */
+  registerBudget?: Budget;
   /** Replaces the Postgres pool, e.g. with an in-memory adapter in tests. */
   authDatabase?: BetterAuthOptions["database"];
 };
@@ -75,7 +75,7 @@ export function createApp(options: AppOptions = {}) {
   }
   const authConfig = "config" in authSettings ? authSettings.config : undefined;
   const signInLog = createSignInLog(sendAlert, authConfig?.ownerEmail);
-  // Global budgets, each with the code its refusals are logged with. Sign-in's caps password checks; registration's, what reaches Better Auth.
+  // Budgets, each with the code its refusals are logged with. Sign-in's caps password checks; registration's, what reaches Better Auth.
   const budgetFor = (path: string) =>
     path === "/sign-in/email"
       ? { name: path, budget: options.signInBudget ?? SIGN_IN_BUDGET, logCode: "SIGN_IN_BUDGET" }
@@ -142,7 +142,7 @@ export function createApp(options: AppOptions = {}) {
     const loggedAuth = signInLog(auth, request, response, path);
     const shared = budgetFor(path);
     if (shared) {
-      const retryAfter = await takeBudget(auth, shared.name, shared.budget);
+      const retryAfter = await takeBudget(auth, shared.name, shared.budget, clientOf(auth, request.headers));
       if (retryAfter !== undefined) {
         // Better Auth's own 429, so clients read it the same way; only the log tells them apart.
         loggedAuth.logCode = shared.logCode;
@@ -151,7 +151,12 @@ export function createApp(options: AppOptions = {}) {
         return;
       }
     }
-    await toNodeHandler(loggedAuth)(request, response);
+    // better-call builds Better Auth's URL from Host and X-Forwarded-Proto, so check it names the path filtered above.
+    const handler = (webRequest: Request) =>
+      new URL(webRequest.url).pathname === request.path
+        ? loggedAuth.handler(webRequest)
+        : Promise.resolve(Response.json({ error: "Not found." }, { status: 404 }));
+    await toNodeHandler(handler)(request, response);
   });
 
   app.get("/api/me", createRequireAccount(getAuth, authConfig?.ownerEmail), (_request, response) => {

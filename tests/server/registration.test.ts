@@ -710,8 +710,8 @@ describe("the registration budget", () => {
     const db = emptyMemoryDb();
     t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 15, 9) + 30_700 });
     const harness = await startRegistrationApi(memoryAdapter(db), {
-      registerBudget: { perMinute: 3, perHour: 4 },
-      signInBudget: { perMinute: 2, perHour: 100 },
+      registerBudget: { perMinute: 3, perHour: 4, perClientPerHour: 8 },
+      signInBudget: { perMinute: 2, perHour: 100, perClientPerHour: 10 },
     });
     const signIn = () => harness.post("/sign-in/email", { email: OWNER_EMAIL, password: "not the password" });
     const budgetRows = () =>
@@ -769,6 +769,58 @@ describe("the registration budget", () => {
       assert.equal((await attempt()).headers.get("x-retry-after"), "30");
       t.mock.timers.tick(60_000);
       assert.equal((await attempt()).headers.get("x-retry-after"), String(60 * 60 - 90));
+    } finally {
+      await api.close();
+    }
+  });
+
+  test("each client gets one share of the hour for the three steps together, before the budget, while others go on", async (t) => {
+    const db = emptyMemoryDb();
+    const now = Date.UTC(2026, 11, 15, 9) + 30_700;
+    const hourEnd = Date.UTC(2026, 11, 15, 10);
+    t.mock.timers.enable({ apis: ["Date"], now });
+    const harness = await startRegistrationApi(memoryAdapter(db), {
+      registerBudget: { perMinute: 100, perHour: 100, perClientPerHour: 2 },
+    });
+    const ip = "2001:db8:5::1";
+    const count = (key: string) => rows(db, "rateLimit").find((row) => row.key === key)?.count;
+    try {
+      assert.equal((await harness.check(newInviteToken(), { ip })).status, 401);
+      assert.equal((await harness.start(newInviteToken(), { ip: "2001:db8:5::2" })).status, 401);
+      const refused = await harness.finish(newInviteToken(), MEMBER_PASSWORD, "123456", { ip: "2001:db8:5::3" });
+      assert.equal(refused.status, 429);
+      assert.equal(refused.headers.get("x-retry-after"), String(Math.ceil((hourEnd - now) / 1000)));
+      assert.deepEqual(await refused.json(), { message: "Too many requests. Please try again later." });
+      assert.equal(count(`client|/register|2001:0db8:0005:0000:0000:0000:0000:0000|${hourEnd}`), 2);
+      assert.equal(count(`global|/register|hour|${hourEnd}`), 2);
+      assert.equal(count(`2001:0db8:0005:0000:0000:0000:0000:0000|${REGISTER_FINISH_PATH}`), undefined);
+      assert.equal((await harness.check(newInviteToken(), { ip: "2001:db8:6::1" })).status, 401);
+      t.mock.timers.setTime(hourEnd);
+      assert.equal((await harness.check(newInviteToken(), { ip })).status, 401);
+    } finally {
+      await harness.api.close();
+    }
+  });
+
+  test("the app's own share is 8 an hour per client, in the contract's key", async (t) => {
+    const minuteEnd = Date.UTC(2026, 11, 15, 0, 1);
+    const hourEnd = Date.UTC(2026, 11, 15, 1);
+    const db = emptyMemoryDb();
+    (db.rateLimit as unknown[]).push({ id: "share", key: `client|/register|198.51.100.9|${hourEnd}`, count: 7, lastRequest: hourEnd });
+    t.mock.timers.enable({ apis: ["Date"], now: minuteEnd - 30_000 });
+    const api = await startApiServer(createApp({ env: authEnv(), authDatabase: memoryAdapter(db) }));
+    const attempt = (ip: string) =>
+      fetch(`${api.baseUrl}/api/auth${REGISTER_CHECK_PATH}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: ORIGIN, "x-forwarded-for": ip },
+        body: JSON.stringify({ token: newInviteToken() }),
+      });
+    try {
+      assert.equal((await attempt("198.51.100.9")).status, 401);
+      const refused = await attempt("198.51.100.9");
+      assert.equal(refused.status, 429);
+      assert.equal(refused.headers.get("x-retry-after"), String(60 * 60 - 30));
+      assert.equal((await attempt("198.51.100.10")).status, 401);
     } finally {
       await api.close();
     }

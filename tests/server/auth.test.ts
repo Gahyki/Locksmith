@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHmac, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { request as httpRequest } from "node:http";
 import { connect } from "node:net";
 import { PassThrough } from "node:stream";
 import { stripVTControlCharacters } from "node:util";
@@ -533,7 +534,7 @@ describe("the global sign-in budget", () => {
   test("caps sign-in requests per minute, then per hour, across clients", async (t) => {
     const db = emptyMemoryDb();
     t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 13) + 30_700 });
-    const harness = await startAuthApi(memoryAdapter(db), authEnv(), { perMinute: 4, perHour: 6 });
+    const harness = await startAuthApi(memoryAdapter(db), authEnv(), { perMinute: 4, perHour: 6, perClientPerHour: 10 });
     const attempt = (ip: string, cookie?: string) =>
       harness.post("/sign-in/email", { email: OWNER_EMAIL, password: "not the password" }, { ip, cookie });
     const ownRow = (ip: string) =>
@@ -602,6 +603,160 @@ describe("the global sign-in budget", () => {
       assert.equal((await attempt()).headers.get("x-retry-after"), String(60 * 60 - 90));
     } finally {
       await api.close();
+    }
+  });
+});
+
+describe("each client's share of the sign-in budget", () => {
+  const NOW = Date.UTC(2026, 11, 13, 14) + 30_700;
+  const HOUR_END = Date.UTC(2026, 11, 13, 15);
+  const limits = (db: ReturnType<typeof emptyMemoryDb>) => db.rateLimit as unknown as { key: string; count: number }[];
+  const count = (db: ReturnType<typeof emptyMemoryDb>, key: string) => limits(db).find((row) => row.key === key)?.count;
+
+  test("one client past its share gets the budget's 429 until the hour ends, spending nothing after it, while another signs in", async (t) => {
+    const db = emptyMemoryDb();
+    t.mock.timers.enable({ apis: ["Date"], now: NOW });
+    const harness = await startAuthApi(memoryAdapter(db), authEnv(), { perMinute: 100, perHour: 100, perClientPerHour: 2 });
+    const attempt = (ip: string, password = "not the password") => harness.post("/sign-in/email", { email: OWNER_EMAIL, password }, { ip });
+    try {
+      await harness.setUpOwner();
+      assert.equal((await attempt("198.51.100.1")).status, 401);
+      assert.equal((await attempt("198.51.100.1")).status, 401);
+      const refused = await attempt("198.51.100.1");
+      assert.equal(refused.status, 429);
+      assert.equal(refused.headers.get("x-retry-after"), String(Math.ceil((HOUR_END - NOW) / 1000)));
+      assert.deepEqual(await refused.json(), { message: "Too many requests. Please try again later." });
+      // Better Auth's per-IP limit would have let it through, and neither it nor the global budget counted it.
+      assert.equal(count(db, "198.51.100.1|/sign-in/email"), 2);
+      assert.equal(count(db, `global|/sign-in/email|hour|${HOUR_END}`), 2);
+      assert.equal(count(db, `client|/sign-in/email|198.51.100.1|${HOUR_END}`), 2);
+      const other = await attempt("198.51.100.2", OWNER_PASSWORD);
+      assert.equal(other.status, 200);
+      assert.equal((await other.json()).twoFactorRedirect, true);
+      const logged = (db.authEvent as unknown as Record<string, unknown>[]).filter((row) => row.status === 429);
+      assert.deepEqual(
+        logged.map((row) => row.code),
+        ["SIGN_IN_BUDGET"],
+      );
+
+      // A new minute doesn't give it back; the next clock hour does.
+      t.mock.timers.tick(60_000);
+      assert.equal((await attempt("198.51.100.1")).status, 429);
+      t.mock.timers.setTime(HOUR_END - 1);
+      assert.equal((await attempt("198.51.100.1")).headers.get("x-retry-after"), "1");
+      t.mock.timers.setTime(HOUR_END);
+      assert.equal((await attempt("198.51.100.1")).status, 401);
+    } finally {
+      await harness.api.close();
+    }
+  });
+
+  test("the app's own share is 10 an hour per client, in the contract's key", async (t) => {
+    const db = emptyMemoryDb();
+    (db.rateLimit as unknown[]).push({ id: "share", key: `client|/sign-in/email|198.51.100.9|${HOUR_END}`, count: 9, lastRequest: HOUR_END });
+    t.mock.timers.enable({ apis: ["Date"], now: NOW });
+    const api = await startApiServer(createApp({ env: authEnv(), authDatabase: memoryAdapter(db) }));
+    const attempt = (ip: string) =>
+      fetch(`${api.baseUrl}/api/auth/sign-in/email`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: ORIGIN, "x-forwarded-for": ip },
+        body: JSON.stringify({ email: OWNER_EMAIL, password: "not the password" }),
+      });
+    try {
+      assert.equal((await attempt("198.51.100.9")).status, 401);
+      const refused = await attempt("198.51.100.9");
+      assert.equal(refused.status, 429);
+      assert.equal(refused.headers.get("x-retry-after"), String(Math.ceil((HOUR_END - NOW) / 1000)));
+      assert.equal((await attempt("198.51.100.10")).status, 401);
+      assert.equal(count(db, `client|/sign-in/email|198.51.100.10|${HOUR_END}`), 1);
+    } finally {
+      await api.close();
+    }
+  });
+
+  test("the client is the one Better Auth's per-IP limit counts, an IPv6 one by its /64", async (t) => {
+    t.mock.method(console, "warn", () => {});
+    const db = emptyMemoryDb();
+    t.mock.timers.enable({ apis: ["Date"], now: NOW });
+    const harness = await startAuthApi(memoryAdapter(db), authEnv(), { perMinute: 100, perHour: 100, perClientPerHour: 2 });
+    const attempt = (forwardedFor?: string) =>
+      fetch(`${harness.api.baseUrl}/api/auth/sign-in/email`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: ORIGIN, ...(forwardedFor ? { "x-forwarded-for": forwardedFor } : {}) },
+        body: JSON.stringify({ email: OWNER_EMAIL, password: "not the password" }),
+      });
+    try {
+      for (const [sent, status] of [
+        ["2001:db8:1:2::1", 401],
+        ["2001:DB8:1:2:ffff:ffff:ffff:ffff", 401],
+        ["2001:db8:1:2::abcd", 429],
+        ["2001:db8:1:3::1", 401],
+        ["::ffff:198.51.100.7", 401],
+        ["198.51.100.7", 401],
+        ["198.51.100.7", 429],
+        // No single address: Better Auth's limit and the share both fall back to one shared client.
+        ["198.51.100.20, 198.51.100.21", 401],
+        [undefined, 401],
+        ["198.51.100.22, 198.51.100.23", 429],
+      ] as const) {
+        assert.equal((await attempt(sent)).status, status, sent);
+      }
+      assert.equal(count(db, `client|/sign-in/email|2001:0db8:0001:0002:0000:0000:0000:0000|${HOUR_END}`), 2);
+      const shares = limits(db).filter((row) => row.key.startsWith("client|")).map((row) => row.key.split("|")[2]);
+      const perIp = limits(db).filter((row) => row.key.endsWith("|/sign-in/email")).map((row) => row.key.split("|")[0]);
+      assert.equal(shares.length, 4);
+      assert.deepEqual(new Set(shares), new Set(perIp));
+    } finally {
+      await harness.api.close();
+    }
+  });
+
+  test("a Host or X-Forwarded-Proto that would route Better Auth to another path is 404, so no route skips its budget", async () => {
+    const db = emptyMemoryDb();
+    const harness = await startAuthApi(memoryAdapter(db), authEnv(), { perMinute: 0, perHour: 0, perClientPerHour: 0 });
+    const { hostname, port } = new URL(harness.api.baseUrl);
+    const send = (path: string, headers: Record<string, string>) =>
+      new Promise<{ status?: number; body: string }>((resolve, reject) => {
+        const body = JSON.stringify({ email: OWNER_EMAIL, password: "not the password" });
+        const sent = httpRequest(
+          {
+            hostname,
+            port,
+            path,
+            method: "POST",
+            headers: {
+              host: `${hostname}:${port}`,
+              "content-type": "application/json",
+              "content-length": Buffer.byteLength(body),
+              origin: ORIGIN,
+              "x-forwarded-for": "198.51.100.30",
+              cookie: "better-auth.session_token=x",
+              ...headers,
+            },
+          },
+          (response) => {
+            let text = "";
+            response.on("data", (chunk) => {
+              text += chunk;
+            });
+            response.on("end", () => resolve({ status: response.statusCode, body: text }));
+          },
+        );
+        sent.on("error", reject);
+        sent.end(body);
+      });
+    try {
+      for (const headers of [{ host: "x/api/auth/sign-in/email?" }, { "x-forwarded-proto": "http://x/api/auth/sign-in/email?" }] as Record<string, string>[]) {
+        const answer = await send("/api/auth/sign-out", headers);
+        assert.equal(answer.status, 404, JSON.stringify(headers));
+        assert.deepEqual(JSON.parse(answer.body), { error: "Not found." });
+      }
+      assert.deepEqual(db.rateLimit, []);
+      assert.deepEqual(db.authEvent, []);
+      // Any other host name still reaches Better Auth.
+      assert.equal((await send("/api/auth/sign-out", { host: "other.example" })).status, 200);
+    } finally {
+      await harness.api.close();
     }
   });
 });
@@ -1292,7 +1447,7 @@ describe("the sign-in log", () => {
   test("counts the sign-in budget's 429s apart from Better Auth's", async (t) => {
     const budgetDb = emptyMemoryDb();
     t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 13, 14, 10) });
-    const limited = await startAuthApi(memoryAdapter(budgetDb), authEnv(), { perMinute: 5, perHour: 10 });
+    const limited = await startAuthApi(memoryAdapter(budgetDb), authEnv(), { perMinute: 5, perHour: 10, perClientPerHour: 10 });
     try {
       const answers = [];
       for (let index = 0; index < 6; index += 1) {
@@ -1375,7 +1530,7 @@ describe("the sign-in log", () => {
     const slow = await startAuthApi(
       aroundWrites(slowDb, (method, write) => (method === "create" ? delay(100).then(write) : write())),
       authEnv(),
-      { perMinute: 1, perHour: 10 },
+      { perMinute: 1, perHour: 10, perClientPerHour: 10 },
     );
     try {
       await slow.post("/sign-in/email", { email: OWNER_EMAIL, password: "not it" });
