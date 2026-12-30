@@ -485,10 +485,15 @@ test("the workflow's steps, run with bash: the push job pushes only contract-syn
     { args: ["api", "-X", "PATCH", "repos/owner/repo/pulls/7", "-f", title, "-F", `body=@${again.temp}/sync-pr.md`, "--jq", ".html_url"], body },
   ]);
 
+  // A build job that says in-step while kotlin still lags closes nothing.
+  const close = "Close a sync PR that kotlin no longer needs";
+  const lagging = bash(close, fresh("workspace"), remote, { GH_OPEN: "7\n" }, 1);
+  assert.equal(lagging.out, "::error::Not closed: kotlin's contract/ differs from main's.\n");
+  assert.deepEqual(lagging.calls, []);
+
   // kotlin reaches main's contract/ while the PR is still open.
   git(remote, "update-ref", "refs/heads/kotlin", handOff.commit);
   assert.deepEqual(bash("Build the sync commit", checkout(remote), remote, {}).outputs, { verdict: "in-step" });
-  const close = "Close a sync PR that kotlin no longer needs";
   assert.deepEqual(bash(close, fresh("workspace"), remote, {}).calls, [listCall]);
   assert.deepEqual(bash(close, fresh("workspace"), remote, { GH_OPEN: "7\n" }).calls, [
     listCall,
@@ -528,6 +533,9 @@ test("the push step refuses a hand-off that isn't one commit on kotlin bringing 
   const elsewhere = commit(main, []);
   const otherKotlin = commit(kotlin, [], { "build.gradle.kts": "other\n" });
   const handOffs: [string, Record<string, string>][] = [
+    ["names a main commit that isn't a full commit id", { COMMIT: commit(handOff.commit, [kotlin], { "contract/UPSTREAM": "origin/main\n" }), MAIN: "origin/main", KOTLIN: kotlin }],
+    ["names a main commit that isn't a full commit id", { COMMIT: commit(handOff.commit, [kotlin], { "contract/UPSTREAM": `${main.slice(0, 7)}\n` }), MAIN: main.slice(0, 7), KOTLIN: kotlin }],
+    ["names a main commit that isn't a full commit id", { COMMIT: commit(handOff.commit, [kotlin], { "contract/UPSTREAM": `${main}~0\n` }), MAIN: `${main}~0`, KOTLIN: kotlin }],
     ["names a main commit that main doesn't have", { COMMIT: commit(handOff.commit, [kotlin], { "contract/UPSTREAM": `${elsewhere}\n` }), MAIN: elsewhere, KOTLIN: kotlin }],
     ["names a kotlin commit that kotlin doesn't have", { COMMIT: commit(handOff.commit, [otherKotlin], { "build.gradle.kts": "other\n" }), MAIN: main, KOTLIN: otherKotlin }],
     ["doesn't have that kotlin commit as its only parent", { COMMIT: commit(handOff.commit, [kotlin, main]), MAIN: main, KOTLIN: kotlin }],
@@ -537,6 +545,7 @@ test("the push step refuses a hand-off that isn't one commit on kotlin bringing 
       { COMMIT: commit(handOff.commit, [kotlin], { "conformance/pending.txt/run.sh": ["100755", "#!/bin/sh\n"] }), MAIN: main, KOTLIN: kotlin },
     ],
     ["has a contract/UPSTREAM that doesn't name that main commit", { COMMIT: commit(handOff.commit, [kotlin], { "contract/UPSTREAM": `${kotlin}\n` }), MAIN: main, KOTLIN: kotlin }],
+    ["has a contract/UPSTREAM that doesn't name that main commit", { COMMIT: commit(handOff.commit, [kotlin], { "contract/UPSTREAM": `${main}\n\n\n` }), MAIN: main, KOTLIN: kotlin }],
     ["has a contract/ that differs from that main commit's", { COMMIT: commit(handOff.commit, [kotlin], { "contract/VERSION": "9.9.9\n" }), MAIN: main, KOTLIN: kotlin }],
     ["changes kotlin outside contract/ and conformance/pending.txt", { COMMIT: commit(handOff.commit, [kotlin], { "build.gradle.kts": "other\n" }), MAIN: main, KOTLIN: kotlin }],
   ];

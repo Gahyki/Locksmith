@@ -78,10 +78,10 @@ jobs:
       OPEN: '.[] | select(.head.ref == "contract-sync" and .head.repo.full_name == .base.repo.full_name) | .number'
     steps:
       # git reads main's and kotlin's history by name, without the token. The build job's commit is pushed only if its
-      # one parent is a kotlin commit, its contract/ is main's now, with UPSTREAM naming a main commit that has it, and
-      # it changes nothing else but pending.txt. UPSTREAM and pending.txt must be plain files. The PR text is taken as
-      # sent. A PR the token opens or updates gets its pull_request runs held until someone with write access approves
-      # them on the PR.
+      # one parent is a kotlin commit, its contract/ is main's now, with an UPSTREAM of the full id of a main commit that
+      # has it and a newline, and it changes nothing else but pending.txt. UPSTREAM and pending.txt must be plain files.
+      # The PR text is taken as sent. A PR the token opens or updates gets its pull_request runs held until someone with
+      # write access approves them on the PR.
       - name: Push the sync branch and open or update its PR
         if: needs.build.outputs.verdict == 'sync'
         shell: bash
@@ -91,6 +91,7 @@ jobs:
           git fetch --quiet --no-tags "https://github.com/$REPO.git" refs/heads/main:refs/remotes/origin/main refs/heads/kotlin:refs/remotes/origin/kotlin
           base64 -d <<< "$OBJECTS" | git unpack-objects -q
           refuse() { echo "::error::Not pushed: the build job's commit $COMMIT $1."; exit 1; }
+          [[ $MAIN =~ ^[0-9a-f]{40}$ ]] || refuse "names a main commit that isn't a full commit id"
           git merge-base --is-ancestor "$MAIN" origin/main || refuse "names a main commit that main doesn't have"
           git diff --quiet "$MAIN" origin/main -- contract || refuse "names a main commit whose contract/ isn't main's now"
           git merge-base --is-ancestor "$KOTLIN" origin/kotlin || refuse "names a kotlin commit that kotlin doesn't have"
@@ -98,7 +99,7 @@ jobs:
           for file in contract/UPSTREAM conformance/pending.txt; do
             [ "$(git ls-tree "$COMMIT" -- "$file" | cut -d' ' -f1,2)" = "100644 blob" ] || refuse "has a $file that isn't a plain file"
           done
-          [ "$(git cat-file blob "$COMMIT:contract/UPSTREAM")" = "$MAIN" ] || refuse "has a contract/UPSTREAM that doesn't name that main commit"
+          [ "$(git rev-parse "$COMMIT:contract/UPSTREAM")" = "$(printf '%s\n' "$MAIN" | git hash-object --stdin)" ] || refuse "has a contract/UPSTREAM that doesn't name that main commit"
           git diff --quiet "$MAIN" "$COMMIT" -- contract ':!contract/UPSTREAM' || refuse "has a contract/ that differs from that main commit's"
           git diff --quiet "$KOTLIN" "$COMMIT" -- . ':!contract' ':!conformance/pending.txt' || refuse "changes kotlin outside contract/ and conformance/pending.txt"
           base64 -d <<< "$BODY" > "$RUNNER_TEMP/sync-pr.md"
@@ -120,11 +121,16 @@ jobs:
           OBJECTS: ${{ needs.build.outputs.objects }}
           BODY: ${{ needs.build.outputs.body }}
       # Here an open sync PR is stale: main's contract/ went back to kotlin's, or kotlin reached main's another way.
-      # Its branch is deleted too, as the repo's setting does on a merge, so the next sync pushes a new branch.
+      # git checks that first, on main's and kotlin's tips read by name without the token. The PR's branch is deleted
+      # too, as the repo's setting does on a merge, so the next sync pushes a new branch.
       - name: Close a sync PR that kotlin no longer needs
         if: needs.build.outputs.verdict == 'in-step'
         shell: bash
         run: |
+          git init --quiet sync
+          cd sync
+          git fetch --quiet --no-tags --depth=1 "https://github.com/$REPO.git" refs/heads/main:refs/remotes/origin/main refs/heads/kotlin:refs/remotes/origin/kotlin
+          git diff --quiet origin/main origin/kotlin -- contract ':!contract/UPSTREAM' || { echo "::error::Not closed: kotlin's contract/ differs from main's."; exit 1; }
           number=$(gh api "repos/$REPO/pulls?state=open&base=kotlin&head=$OWNER:contract-sync" --jq "$OPEN")
           if [ -n "$number" ]; then
             gh api "repos/$REPO/issues/$number/comments" -f body="kotlin's contract/ already matches main's, so this PR is no longer needed." --jq .html_url
