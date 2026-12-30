@@ -34,12 +34,13 @@ export function readSmtp(values: Readonly<Record<string, string>>): SmtpRead {
   return { transport: { kind: "smtp", host, port, user, password: new Redacted(password), from, secure }, problems };
 }
 
-/** Whether the SMTP adapter's package resolves. It is only resolved here, never loaded or connected. */
+/** Whether the SMTP adapter's package resolves. It is only resolved here, never loaded or connected. Only a missing package counts as absent; any other failure throws. */
 export function smtpAdapterPresent(resolve: (specifier: string) => string = (specifier) => import.meta.resolve(specifier)): boolean {
   try {
     resolve("emailjs");
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code === "ERR_MODULE_NOT_FOUND") return false;
+    throw error;
   }
 }

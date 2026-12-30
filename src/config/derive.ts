@@ -43,8 +43,9 @@ export interface Derived {
   /** In answer order: password, google. Derived, never stored. */
   methods(kind: InviteKind): readonly SignInMethod[];
   roleOf(stored: string, email: string): string | null;
-  hasFactor(user: FactorUser, row: FactorRow | null): boolean;
-  factorUsable(user: FactorUser, row: FactorRow | null): boolean;
+  /** row: the user's twoFactor row; null or undefined when there is none. */
+  hasFactor(user: FactorUser, row: FactorRow | null | undefined): boolean;
+  factorUsable(user: FactorUser, row: FactorRow | null | undefined): boolean;
   /** The routes that are on, in routes.json's order. */
   readonly routes: readonly RouteId[];
 }
@@ -119,8 +120,8 @@ export function derive(settings: DeriveInput): Derived {
       // The owner role only for owner.email, every other listed role only for any other email.
       return (stored === ownerRole) === isOwnerEmail(email) ? stored : null;
     },
-    hasFactor: (user, row) => totpOn && (user.twoFactorEnabled === true || row !== null),
-    factorUsable: (user, row) => totpOn && user.twoFactorEnabled === true && row !== null && row.verified !== false,
+    hasFactor: (user, row) => totpOn && (user.twoFactorEnabled === true || row != null),
+    factorUsable: (user, row) => totpOn && user.twoFactorEnabled === true && row != null && row.verified !== false,
     routes: (Object.keys(on) as RouteId[]).filter((id) => on[id]),
   };
 }

@@ -34,8 +34,8 @@ export interface ConfigParts {
 }
 
 export interface ReadOptions {
-  /** Whether the SMTP adapter resolves; resolved only when the SMTP env is set. */
-  readonly smtpAdapter?: () => boolean;
+  /** Whether the SMTP adapter resolves; asked only when the SMTP env is set. */
+  readonly smtpAdapterPresent?: () => boolean;
 }
 
 export type ConfigResult =
@@ -76,7 +76,8 @@ function collect(file: Readonly<Record<string, unknown>> | undefined, env: EnvPa
         if (isPlainObject(value)) gather(part, value, `${path}.`);
         else problems.push({ rule: path === "relax" ? "V18" : "V19", setting: path, reason: "must be an object" });
       } else {
-        problems.push({ rule: underRelax ? "V18" : "V19", setting: path, reason: "isn't a config key" });
+        const reason = path === "mail.send" ? "isn't a config key: a Mailer goes in mail.transport" : "isn't a config key";
+        problems.push({ rule: underRelax ? "V18" : "V19", setting: path, reason });
       }
     }
   };
@@ -100,7 +101,7 @@ function collect(file: Readonly<Record<string, unknown>> | undefined, env: EnvPa
 
 /**
  * Reads a config from its parts. Under onInvalid "off" a config with problems is off; under "throw" it throws.
- * V24, any oidc part, throws a LocksmithConfigError whatever onInvalid says.
+ * V24, any oidc part, throws a LocksmithConfigError whatever onInvalid says, unless the file is V28: no other rule runs then.
  */
 export function readConfig(parts: ConfigParts, options: ReadOptions = {}): ConfigResult {
   const fileValue = parts.file instanceof SettingsFile ? parts.file.value : (parts.file ?? {});
@@ -119,7 +120,7 @@ export function readConfig(parts: ConfigParts, options: ReadOptions = {}): Confi
   }
 
   const collected = collect(isPlainObject(fileValue) ? fileValue : undefined, env, code);
-  const outcome = validate(collected, env, options.smtpAdapter ?? smtpAdapterPresent);
+  const outcome = validate(collected, env, options.smtpAdapterPresent ?? smtpAdapterPresent);
   const problems = isPlainObject(fileValue) ? outcome.problems : [{ rule: "V19" as const, setting: "settings file", reason: "must be an object" }, ...outcome.problems];
   throws(problems, outcome.onInvalid);
   if (problems.length > 0 || outcome.settings === undefined) return { on: false, problems, warnings: outcome.warnings };

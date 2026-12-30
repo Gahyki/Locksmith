@@ -100,6 +100,7 @@ test("baseURL's rule and the origin it is read as", () => {
     "https://acme..example",
     "https://acme.example.",
     "https://ac\u212Ame.example",
+    "http://xlocalhost",
     "ftp://acme.example",
     "acme.example",
   ]) {
@@ -132,6 +133,7 @@ test("database.url's rule: loopback as given, a remote host only with verified T
     "postgres://u:p@127.0.0.1/db?host=db.example",
     "postgres://u:p@db.example/db?sslmode=require&sslmode=disable",
     "postgres:///db",
+    "postgres:///db?sslmode=require",
     "mysql://u:p@127.0.0.1/db",
     "not a url",
   ]) {

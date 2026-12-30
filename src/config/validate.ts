@@ -1,4 +1,5 @@
 // The V-rules of CONTRACT.md (Config, Startup validation) over the composed parts, and the effective settings.
+import { env as betterAuthEnv } from "@better-auth/core/env";
 import type { TotpSetup } from "../totp/module.js";
 import type { Collected, Given } from "./compose.js";
 import { derive } from "./derive.js";
@@ -82,7 +83,7 @@ function must<T>(value: T | undefined): T {
   return value;
 }
 
-export function validate(collected: Collected, env: EnvPart, smtpAdapter: () => boolean): Outcome {
+export function validate(collected: Collected, env: EnvPart, smtpAdapterPresent: () => boolean): Outcome {
   const problems: ConfigProblem[] = [...collected.problems];
   const warnings: ConfigProblem[] = [];
   const problem = (rule: Rule, setting: string, reason: string) => problems.push({ rule, setting, reason });
@@ -142,7 +143,7 @@ export function validate(collected: Collected, env: EnvPart, smtpAdapter: () => 
   const roleInputs = has("roles") ? readRoles(givens("roles")[0], problem) : [{ name: "member" }, ...(ownerGiven ? [{ name: "owner" }] : [])];
   const roleNames = roleInputs?.map((role) => role.name);
   const ownerRole = !ownerGiven ? null : roleNames === undefined || ownerRoleName === undefined ? undefined : (ownerRoleName ?? roleNames[roleNames.length - 1]);
-  if (ownerRoleName && roleNames && !roleNames.includes(ownerRoleName)) problem("V8", "owner.role", "must be a listed role");
+  if (ownerRoleName !== null && ownerRoleName !== undefined && roleNames && !roleNames.includes(ownerRoleName)) problem("V8", "owner.role", "must be a listed role");
   const invitable = roleNames === undefined || ownerRole === undefined ? undefined : roleNames.filter((role) => role !== ownerRole);
   if (signUpHas("invite") && invitable?.length === 0) problem("V8", "roles", "invites need a role that isn't the owner role");
   const signUpRoleGiven = value("signUpRole", "V8", text, null);
@@ -186,15 +187,16 @@ export function validate(collected: Collected, env: EnvPart, smtpAdapter: () => 
   for (const item of smtp?.problems ?? []) problem(item.rule, item.setting, item.reason);
   const mailer = mailerGiven === undefined ? undefined : isMailer(mailerGiven.value) ? mailerGiven.value : undefined;
   if (mailerGiven !== undefined && mailer === undefined) problem("V10", "mail.transport", "must be a Mailer with a send function");
-  const adapter = smtpGiven !== undefined && smtpAdapter();
+  const adapter = smtpGiven !== undefined && smtpAdapterPresent();
   const mailGiven = mailerGiven !== undefined || adapter;
+  const needsMail = smtpGiven !== undefined && !adapter ? "needs mail: the SMTP env is set, but the SMTP adapter, emailjs, isn't installed" : "needs mail";
   const transport: MailTransport | null = mailer ? { kind: "mailer", mailer: new Redacted(mailer) } : adapter ? (smtp?.transport ?? null) : null;
   const notifyAccount = value("mail.notifyAccount", "V19", boolean, true);
   const alertsTo = value("alerts.to", "V9", (given) => then(textWhere(isNewEmail, "must pass the new-email rule")(given), (email) => ok(asciiLower(email))), null);
-  if (has("alerts.to") && !mailGiven) problem("V6", "alerts.to", "needs mail");
+  if (has("alerts.to") && !mailGiven) problem("V6", "alerts.to", needsMail);
   if (signUpHas("password")) {
     if (signIn !== undefined && !signInHas("password")) problem("V2", "signUp", "password sign-up needs password sign-in");
-    if (!mailGiven) problem("V2", "signUp", "password sign-up needs mail");
+    if (!mailGiven) problem("V2", "signUp", `password sign-up ${needsMail}`);
   }
   if (has("copy")) {
     const copy = givens("copy")[0].value;
@@ -204,7 +206,8 @@ export function validate(collected: Collected, env: EnvPart, smtpAdapter: () => 
 
   // Network.
   const trustProxyHops = value<"auto" | number>("network.trustProxyHops", "V14", (given) => (given.value === "auto" ? ok("auto") : integer(0, 10)(given)), "auto");
-  const allowedHosts = value<string[] | null>("network.allowedHosts", "V10", (given) => then(list(given), (hosts) => (hosts.every(isHost) ? ok(hosts) : no("must be lowercase host or host:port names"))), null, sameSet);
+  const hostList = (hosts: string[]) => (hosts.length === 0 ? no("must name a host") : hosts.every(isHost) ? ok(hosts) : no("must be lowercase host or host:port names"));
+  const allowedHosts = value<string[] | null>("network.allowedHosts", "V10", (given) => then(list(given), hostList), null, sameSet);
 
   // Paths and cookies.
   const basePath = value("basePath", "V13", textWhere(isBasePath, "must match ^(/[a-z0-9-]+)+$, at most 64 characters"), "/api/auth");
@@ -278,15 +281,15 @@ export function validate(collected: Collected, env: EnvPart, smtpAdapter: () => 
     }
   }
 
-  // Better Auth reads these two itself.
+  // Better Auth reads these two from the process env itself, whatever the parts hold. Empty counts as unset there too.
   for (const name of ["BETTER_AUTH_SECRETS", "BETTER_AUTH_TRUSTED_ORIGINS"]) {
-    if (env.get(name) !== undefined) problem("V11", name, "must not be set: Better Auth would read it");
+    if (env.get(name) !== undefined || (betterAuthEnv[name] ?? "") !== "") problem("V11", name, "must not be set: Better Auth would read it");
   }
 
-  // Rules across keys, on the derived values.
+  // Rules across keys. V16 and V20 read derive()'s values.
   if (signUp?.length === 0 && !ownerGiven) problem("V7", "signUp", "no way to make an account: no sign-up and no owner");
   if (signUpHas("google") && signIn !== undefined && !signInHas("google")) problem("V3", "signUp", "Google sign-up needs Google sign-in");
-  const owner = ownerGiven ? (ownerEmail && ownerRole ? { email: ownerEmail, role: ownerRole } : undefined) : null;
+  const owner = !ownerGiven ? null : typeof ownerEmail === "string" && typeof ownerRole === "string" ? { email: ownerEmail, role: ownerRole } : undefined;
   const twoFactor = module === null ? null : module === undefined || requiredFor === undefined ? undefined : { totp: { requiredFor, setup: module.setup } };
   if (signIn && signUp && roles && signUpRole !== undefined && owner !== undefined && link !== undefined && twoFactor !== undefined) {
     const derived = derive({ signIn, signUp, signUpRole, roles, owner, google: { link }, twoFactor });

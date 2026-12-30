@@ -14,7 +14,7 @@ export type PoolLike = Pick<Pool, "connect" | "query">;
 
 export type Listener = (event: unknown, opts: { signal: AbortSignal }) => void | Promise<void>;
 
-/** The code-only part: secrets from anywhere, the Mailer, a consumer pool, the TOTP module, a listener, onInvalid. */
+/** The code part: secrets from anywhere, the Mailer, a consumer pool, the TOTP module, a listener, onInvalid. */
 export interface CodeConfig {
   readonly baseURL?: string;
   readonly secret?: string;

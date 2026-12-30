@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { readConfig } from "../../src/config/compose.js";
 import { fromEnv } from "../../src/config/env.js";
+import type { FactorRow } from "../../src/config/derive.js";
 import { totp } from "../../src/totp/module.js";
-import { BASE_ENV, GOOGLE_ENV, OWNER_ENV, read, SMTP_ENV, started } from "../helpers/config.js";
+import { ADAPTER_PRESENT, BASE_ENV, contractCases, GOOGLE_ENV, OWNER_ENV, read, SMTP_ENV, started } from "../helpers/config.js";
 
 const ACME = { siteName: "Acme" };
 
@@ -14,12 +14,10 @@ test("today, {\"siteName\":\"Acme\"} with an owner and totp(), derives exactly R
 });
 
 test("without the TOTP module no case turns on R5, R6, R8, R15 or R16", () => {
-  type Case = { id: string; input: { file: Record<string, unknown>; fileText?: string; env: Record<string, string>; code: { mailer: boolean } }; ts: { throws?: boolean } | null };
-  const { cases } = JSON.parse(readFileSync(new URL("../../contract/config/cases.json", import.meta.url), "utf8")) as { cases: Case[] };
   let checked = 0;
-  for (const { id, input, ts } of cases) {
+  for (const { id, input, ts } of contractCases()) {
     if (input.fileText !== undefined || input.code.mailer || ts === null || ts.throws) continue;
-    const result = readConfig({ file: input.file, env: fromEnv(input.env) });
+    const result = readConfig({ file: input.file, env: fromEnv(input.env) }, ADAPTER_PRESENT);
     if (!result.on) continue;
     for (const route of ["R5", "R6", "R8", "R15", "R16"] as const) assert.ok(!result.derived.routes.includes(route), `${id}: ${route}`);
     assert.equal(result.derived.totpOn, false, id);
@@ -110,6 +108,10 @@ test("hasFactor and factorUsable read the module, the user's flag and the row", 
   assert.equal(on.factorUsable({ twoFactorEnabled: true }, null), false);
   assert.equal(on.factorUsable({}, {}), false);
   assert.equal(off.factorUsable({ twoFactorEnabled: true }, {}), false);
+  // An undefined row, such as the first of an empty result, is no row.
+  const rows: FactorRow[] = [];
+  assert.equal(on.hasFactor({ twoFactorEnabled: false }, rows[0]), false);
+  assert.equal(on.factorUsable({ twoFactorEnabled: true }, rows[0]), false);
 });
 
 test("the effective lists keep the answers' order; signUpRole, roles and owner fall back to their defaults", () => {

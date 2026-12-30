@@ -27,34 +27,111 @@ test("the budgets' default limits are routes.json's", () => {
   assert.deepEqual(BUDGETS, fromContract);
 });
 
-/** Every combination of the inputs the predicates read, on three roles. */
+/** Every combination of the inputs the derived values read, on three roles. */
 function* inputs(): Generator<DeriveInput> {
   const signIns = [["password"], ["google"], ["password", "google"]] as const;
   const signUps = [[], ["invite"], ["password"], ["google"], ["invite", "password", "google"]] as const;
   const roles = [{ name: "member" }, { name: "admin" }, { name: "owner" }];
-  const totps = [null, { requiredFor: null, setup: "auto" }, { requiredFor: ["owner"], setup: "auto" }, { requiredFor: ["admin"], setup: "at-sign-in" }] as const;
+  const owners = [null, { email: "owner@acme.example", role: "owner" }, { email: "owner@acme.example", role: "admin" }];
+  const totps = [
+    null,
+    { requiredFor: null, setup: "auto" },
+    { requiredFor: ["owner"], setup: "auto" },
+    { requiredFor: ["member"], setup: "auto" },
+    { requiredFor: ["admin"], setup: "at-sign-in" },
+    { requiredFor: null, setup: "at-sign-in" },
+  ] as const;
   for (const signIn of signIns)
     for (const signUp of signUps)
-      for (const owner of [null, { email: "owner@acme.example", role: "owner" }])
-        for (const link of [false, true])
-          for (const totp of totps) {
-            yield { signIn, signUp, signUpRole: "member", roles, owner, google: { link }, twoFactor: totp && { totp } };
-          }
+      for (const signUpRole of ["member", null])
+        for (const owner of owners)
+          for (const link of [false, true])
+            for (const totp of totps) {
+              yield { signIn, signUp, signUpRole, roles, owner, google: { link }, twoFactor: totp && { totp } };
+            }
 }
 
-test("each route is on exactly when its routes.json predicate holds for the derived values", () => {
+const KINDS = ["operator", "self", "owner"] as const;
+
+/** CONTRACT.md's derived values (Config, Derived values), written out again here so the test doesn't take them from derive(). */
+function contractValues(input: DeriveInput) {
+  const signIn = (method: string) => (input.signIn as readonly string[]).includes(method);
+  const signUp = (method: string) => (input.signUp as readonly string[]).includes(method);
+  const roles = input.roles.map((role) => role.name);
+  const ownerRole = input.owner === null ? null : input.owner.role;
+  const totp = input.twoFactor === null ? null : input.twoFactor.totp;
+  const totpRequired = (role: string) => totp !== null && (totp.requiredFor === null || totp.requiredFor.includes(role));
+  const totpUsed = roles.some(totpRequired);
+  const invitable = roles.filter((role) => role !== ownerRole);
+  const googleInvites = signIn("google") && (signUp("invite") || (input.owner !== null && !signIn("password")));
+  const passwordRedemption = signIn("password") && (signUp("invite") || signUp("password"));
+  const signUpRole = input.signUpRole === null ? [] : [input.signUpRole];
+  const set = (...parts: (readonly string[])[]) => [...new Set(parts.flat())].sort();
+  const redeemRoles = set(signUp("invite") ? invitable : [], signUp("password") ? signUpRole : []);
+  const googleRoles = set(
+    signUp("google") ? signUpRole : [],
+    googleInvites && signUp("invite") ? invitable : [],
+    googleInvites && input.owner !== null && !signIn("password") && ownerRole !== null ? [ownerRole] : [],
+  );
+  const setupOn = totp !== null && ((totp.setup === "at-sign-in" && totpUsed) || (signIn("google") && googleRoles.some(totpRequired)));
+  return {
+    ownerRole,
+    totpOn: totp !== null,
+    totpUsed,
+    invitable,
+    googleInvites,
+    passwordRedemption,
+    redeemRoles,
+    inviteTotp: redeemRoles.some(totpRequired),
+    googleRoles,
+    setupOn,
+    linkOn: input.google?.link === true,
+    totpRequired: roles.map(totpRequired),
+    offerSetup: (["password", "google"] as const).map((first) => setupOn && (totp?.setup === "at-sign-in" || first === "google")),
+    kindAllowed: KINDS.map((kind) => (kind === "operator" ? signUp("invite") : kind === "self" ? signUp("password") : input.owner !== null && signIn("google") && !signIn("password"))),
+    methods: KINDS.map((kind) => [
+      ...(kind === "self" || (kind === "operator" && passwordRedemption) ? ["password"] : []),
+      ...((kind === "operator" || kind === "owner") && googleInvites ? ["google"] : []),
+    ]),
+  };
+}
+
+test("every derived value is CONTRACT.md's formula, and each route is on exactly when its routes.json predicate holds", () => {
   type Route = { id: string; on: string };
   let checked = 0;
   for (const input of inputs()) {
     const derived = derive(input);
+    const want = contractValues(input);
+    const at = JSON.stringify(input);
+    assert.deepEqual(
+      {
+        ownerRole: derived.ownerRole,
+        totpOn: derived.totpOn,
+        totpUsed: derived.totpUsed,
+        invitable: derived.invitable,
+        googleInvites: derived.googleInvites,
+        passwordRedemption: derived.passwordRedemption,
+        redeemRoles: [...derived.redeemRoles].sort(),
+        inviteTotp: derived.inviteTotp,
+        googleRoles: [...derived.googleRoles].sort(),
+        setupOn: derived.setupOn,
+        linkOn: derived.linkOn,
+        totpRequired: input.roles.map((role) => derived.totpRequired(role.name)),
+        offerSetup: [derived.offerSetup("password"), derived.offerSetup("google")],
+        kindAllowed: KINDS.map((kind) => derived.kindAllowed(kind)),
+        methods: KINDS.map((kind) => derived.methods(kind)),
+      },
+      want,
+      at,
+    );
     const values: Record<string, boolean> = {
       always: true,
-      totpOn: derived.totpOn,
-      passwordRedemption: derived.passwordRedemption,
-      googleInvites: derived.googleInvites,
-      inviteTotp: derived.inviteTotp,
-      linkOn: derived.linkOn,
-      setupOn: derived.setupOn,
+      totpOn: want.totpOn,
+      passwordRedemption: want.passwordRedemption,
+      googleInvites: want.googleInvites,
+      inviteTotp: want.inviteTotp,
+      linkOn: want.linkOn,
+      setupOn: want.setupOn,
     };
     for (const method of ["password", "google"] as const) values[`signIn ∋ ${method}`] = input.signIn.includes(method);
     for (const method of ["invite", "password", "google"] as const) values[`signUp ∋ ${method}`] = input.signUp.includes(method);
@@ -66,9 +143,9 @@ test("each route is on exactly when its routes.json predicate holds for the deri
     assert.deepEqual(
       derived.routes,
       (routes.routes as Route[]).filter((route) => holds(route.on)).map((route) => route.id),
-      JSON.stringify(input),
+      at,
     );
     checked += 1;
   }
-  assert.equal(checked, 240);
+  assert.equal(checked, 3 * 5 * 2 * 3 * 2 * 6);
 });

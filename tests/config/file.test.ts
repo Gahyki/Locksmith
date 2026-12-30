@@ -32,8 +32,13 @@ test("the settings file is strict JSON: CONTRACT.md's refusals are V28 and the r
   ]) {
     assert.equal(parseSettingsFile(bad).value, undefined, JSON.stringify(bad));
   }
-  // Nesting too deep for the stack is no crash: it reads as V28.
-  assert.equal(parseSettingsFile(`{"a":${"[".repeat(1_000_000)}${"]".repeat(1_000_000)}}`).value, undefined);
+  // Objects and arrays nest at most 64 deep, the top object included, so the stack never decides between V28 and another rule.
+  const nested = (depth: number) => `{"siteName":"Acme","x":${"[".repeat(depth - 1)}${"]".repeat(depth - 1)}}`;
+  assert.notEqual(parseSettingsFile(nested(64)).value, undefined);
+  assert.notEqual(parseSettingsFile(`{"a":${'{"a":'.repeat(63)}1${"}".repeat(63)}}`).value, undefined);
+  assert.deepEqual(rules(read(nested(64), OWNER_ENV)), ["V19"]);
+  for (const text of [nested(65), `{"a":${'{"a":'.repeat(64)}1${"}".repeat(64)}}`, nested(1_000_000)]) assert.equal(parseSettingsFile(text).value, undefined);
+  assert.deepEqual(rules(read(nested(65), OWNER_ENV)), ["V28"]);
 });
 
 test("a number whose text fails the integer rule is kept as its text, and a key named __proto__ stays a key", () => {

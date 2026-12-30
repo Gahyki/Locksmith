@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { inspect } from "node:util";
 import { readConfig } from "../../src/config/compose.js";
@@ -9,7 +8,7 @@ import { parseSettingsFile } from "../../src/config/file.js";
 import { Redacted } from "../../src/config/redact.js";
 import type { Mailer } from "../../src/config/types.js";
 import { totp } from "../../src/totp/module.js";
-import { codeOf, GOOGLE_ENV, OWNER_ENV, read, SMTP_ENV, started } from "../helpers/config.js";
+import { ADAPTER_PRESENT, codeOf, contractCases, GOOGLE_ENV, OWNER_ENV, read, SMTP_ENV, started } from "../helpers/config.js";
 
 const SECRETS = {
   LOCKSMITH_SECRET: "redact-test-secret-0123456789-abcdefghijkl",
@@ -53,19 +52,17 @@ test("Redacted and the env part print as [redacted] and env names only", () => {
 });
 
 test("no problem and no LocksmithConfigError holds a config value", () => {
-  type Case = { id: string; input: { file: Record<string, unknown>; fileText?: string; env: Record<string, string>; code: Parameters<typeof codeOf>[0] }; ts: { problems: string[] } | null };
-  const { cases } = JSON.parse(readFileSync(new URL("../../contract/config/cases.json", import.meta.url), "utf8")) as { cases: Case[] };
   const strings = (value: unknown): string[] =>
     typeof value === "string" ? [value] : value !== null && typeof value === "object" ? Object.values(value).flatMap(strings) : [];
   let checked = 0;
-  for (const { id, input, ts } of cases) {
+  for (const { id, input, ts } of contractCases()) {
     if (ts === null || ts.problems.length === 0) continue;
     // Values long enough not to be a word of a reason: secrets, emails, URLs, paths.
     const values = [...Object.values(input.env), ...strings(input.file)].filter((value) => value.length >= 12);
     let problems: readonly ConfigProblem[] = [];
     let message = "";
     try {
-      const result = readConfig({ file: parseSettingsFile(input.fileText ?? JSON.stringify(input.file)), env: fromEnv(input.env), code: { ...codeOf(input.code), onInvalid: "throw" } });
+      const result = readConfig({ file: parseSettingsFile(input.fileText ?? JSON.stringify(input.file)), env: fromEnv(input.env), code: { ...codeOf(input.code), onInvalid: "throw" } }, ADAPTER_PRESENT);
       assert.fail(`${id}: ${JSON.stringify(result)}`);
     } catch (error) {
       assert.ok(error instanceof LocksmithConfigError, id);
