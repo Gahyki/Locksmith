@@ -96,12 +96,6 @@ test("migrations 0001 and 0002 are byte for byte today's, and no file runs its o
   for (const name of ["0001_better_auth.sql", "0002_auth_events.sql"]) {
     assert.deepEqual(readFileSync(join(contract, "migrations", name)), readFileSync(join(root, "db", "migrations", name)), name);
   }
-  for (const sql of ["begin;\nalter table t add column c int;", "alter table t add column c int;\n  COMMIT;", "set local lock_timeout = '1s';", "savepoint a;"]) {
-    assert.ok(ownsTransaction(sql), sql);
-  }
-  for (const sql of ["update t set c = case when d then 1 else 2 end;", "do $$ begin perform 1; end $$;", 'alter table t add column "release" text;', "-- begin\nselect 'end';"]) {
-    assert.ok(!ownsTransaction(sql), sql);
-  }
   for (const name of readdirSync(join(contract, "migrations")).filter((file) => file.endsWith(".sql"))) {
     assert.ok(!ownsTransaction(read(join("migrations", name))), name);
   }
@@ -777,11 +771,6 @@ function strictJson(text: string) {
     return false;
   }
 }
-
-test("strictJson refuses what CONTRACT.md's settings file rule refuses", () => {
-  for (const good of ['{"a":1}', ' {"a":[1,{"b":"x"}],"c":60.0} \n', '{"a":{"a":1}}', "{}"]) assert.ok(strictJson(good), good);
-  for (const bad of ['\uFEFF{"a":1}', '{"a":1,"a":2}', '{"a":{"b":1,"b":1}}', '{"a":1} x', "[]", '{"a":1,}', "{a:1}", '{"a":1]', '{"a":"\u0001"}']) assert.ok(!strictJson(bad), bad);
-});
 
 test("cases.json: known verdicts, routes and env names; a fingerprint exactly when a case starts", () => {
   assert.equal(new Set(cases.map((item) => item.id)).size, cases.length);

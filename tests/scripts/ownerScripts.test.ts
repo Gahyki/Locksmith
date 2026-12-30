@@ -624,6 +624,7 @@ function ownerScopingTests(open: () => Promise<BetterAuthOptions["database"]>) {
     });
 
     test("the owner's email from the database is the one account with the owner role", async () => {
+      const members = await rowsOf(auth, memberIds);
       assert.equal(await ownerEmailOf(auth), OWNER_EMAIL);
       await (await auth.$context).internalAdapter.deleteUser((await requireOwner(auth, OWNER_EMAIL)).user.id);
       const create = { message: "No account has the owner role yet. Run npm run owner:create." };
@@ -631,7 +632,7 @@ function ownerScopingTests(open: () => Promise<BetterAuthOptions["database"]>) {
       const prompts = typed(["", PASTED_DATABASE]);
       await assert.rejects(script(prompts, { owner: "database", env: {} }), create);
       assert.deepEqual([prompts.log, ended], [[URL_QUESTION, DATABASE_QUESTION], 1]);
-      assert.equal(memberIds.length, MEMBERS.length);
+      assert.equal(await rowsOf(auth, memberIds), members);
     });
   });
 

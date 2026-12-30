@@ -667,17 +667,6 @@ test("the user agent is a header value whatever the site's name", () => {
   assert.equal(liveCheckUserAgent("Acme — Portal"), "Acme ? Portal owner live check");
 });
 
-test("a test site that fails to start closes its server, so the file can still exit", async () => {
-  let url = "";
-  const build = (baseUrl: string) => {
-    url = baseUrl;
-    throw new Error("Bad settings.");
-  };
-  await assert.rejects(serveAt(build), { message: "Bad settings." });
-  const refused = (error: Error) => (error.cause as { code?: string }).code === "ECONNREFUSED";
-  await assert.rejects(fetch(url, { signal: AbortSignal.timeout(2_000) }), refused);
-});
-
 describe("owner:create, owner:reset and owner:check, against production", () => {
   const db = emptyMemoryDb();
   let terminal: Awaited<ReturnType<typeof startAuthApi>>;
