@@ -101,7 +101,14 @@ export async function cookieSignatureVectors() {
   const decoded = decodeURIComponent(token.cookie);
   const signature = token.signature;
   const otherSecret = decodeURIComponent(await signed(token.value, "contract-vector-other-secret-0123456789"));
+  // The 43rd character carries 2 unused low bits, which atob ignores, so 3 more spellings decode to the same bytes.
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const last = alphabet.indexOf(signature[42]);
+  /** @param {number} index */
+  const respelled = (index) => encodeURIComponent(`${token.value}.${signature.slice(0, 42)}${alphabet[index]}=`);
+  const otherSpellings = [1, 2, 3].map((bits) => ({ value: token.value, cookie: respelled((last & ~3) | ((last + bits) & 3)) }));
   const refused = [
+    { cookie: respelled((last + 4) % 64), reason: "a used bit of the 43rd character changed" },
     { cookie: encodeURIComponent(`X${decoded.slice(1)}`), reason: "the value changed" },
     { cookie: encodeURIComponent(otherSecret), reason: "signed with another secret" },
     { cookie: encodeURIComponent(decoded.slice(0, -1)), reason: "a 43-character signature" },
@@ -112,9 +119,10 @@ export async function cookieSignatureVectors() {
   ];
   return {
     description:
-      "Signed cookies as Better Auth 1.7.30's endpoints set them (better-call 1.4.6's setSignedCookie). The Set-Cookie value is encodeURIComponent(value + \".\" + base64(HMAC-SHA256(UTF-8 secret, UTF-8 value))). A reader decodes it, splits at the last dot, needs a value of at least one character and a signature of exactly 44 characters ending in =, and compares the HMAC in constant time. The signature covers the value only, never the cookie name.",
+      "Signed cookies as Better Auth 1.7.30's endpoints set them (better-call 1.4.6's setSignedCookie). The Set-Cookie value is encodeURIComponent(value + \".\" + base64(HMAC-SHA256(UTF-8 secret, UTF-8 value))). A reader decodes it, splits at the last dot, needs a value of at least one character and a signature of exactly 44 characters ending in =, decodes the signature as standard base64 with the 2 unused low bits of its 43rd character ignored, as atob does, and compares those bytes with the HMAC in constant time. So otherSpellings, the first accepted cookie with those bits changed, are accepted too. The signature covers the value only, never the cookie name.",
     secret: SECRET,
     accepted,
+    otherSpellings,
     refused,
   };
 }

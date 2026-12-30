@@ -276,6 +276,36 @@ export const CONFIG_CASES = [
     },
   ),
   configCase(
+    "hops-in-two-parts",
+    "trustProxyHops as the number 1 in the file and the text 1 in the env: each part's rules read 1, so no V23.",
+    { file: { siteName: "Acme", network: { trustProxyHops: 1 } }, env: { ...OWNER_ENV, LOCKSMITH_TRUST_PROXY_HOPS: "1" } },
+    { effective: effective(WITH_OWNER, { network: { allowedHosts: ["acme.example"], trustProxyHops: 1 } }), both: on(["R1", "R2", "R3", "R4", "R7", "R9"]) },
+  ),
+  configCase(
+    "base-url-normalized",
+    "baseURL with upper case, the default port and a trailing slash is recorded as its origin, so the fingerprint is today-without-totp's.",
+    { file: { siteName: "Acme" }, env: { ...OWNER_ENV, LOCKSMITH_BASE_URL: "HTTPS://Acme.Example:443/" } },
+    { effective: effective(WITH_OWNER), both: on(["R1", "R2", "R3", "R4", "R7", "R9"]) },
+  ),
+  configCase(
+    "owner-only",
+    "Only the owner role and no sign-up: signUpRole has no role to take, so it is null, and nothing needs it.",
+    { file: { siteName: "Acme", roles: ["owner"], signUp: [] }, env: OWNER_ENV },
+    { effective: effective({ owner: { email: OWNER_EMAIL, role: "owner" }, roles: [OWNER], signUp: [], signUpRole: null }), both: on(["R1", "R2", "R3", "R4"]) },
+  ),
+  configCase(
+    "relax-password-min-length",
+    "relax.passwordMinLength is the password minimum, so the effective password.minLength is 8.",
+    { file: { siteName: "Acme", relax: { passwordMinLength: 8 } }, env: OWNER_ENV },
+    { effective: effective(WITH_OWNER, { password: { maxLength: 128, minLength: 8 }, relax: { passwordMinLength: 8 } }), both: on(["R1", "R2", "R3", "R4", "R7", "R9"]) },
+  ),
+  configCase(
+    "relax-session-86400",
+    "relax.sessionMaxAgeSeconds at 86400 is accepted, and recorded like any given relaxation.",
+    { file: { siteName: "Acme", relax: { sessionMaxAgeSeconds: 86400 } }, env: OWNER_ENV },
+    { effective: effective(WITH_OWNER, { relax: { sessionMaxAgeSeconds: 86400 } }), both: on(["R1", "R2", "R3", "R4", "R7", "R9"]) },
+  ),
+  configCase(
     "owner-email-mixed-case",
     "The today setup with the owner email in mixed case: emails are compared and recorded lowercased, so the fingerprint is today's.",
     { file: { siteName: "Acme" }, env: { LOCKSMITH_OWNER_EMAIL: "Owner@Acme.Example" }, twoFactor: { totp: {} } },
@@ -421,6 +451,18 @@ export const CONFIG_CASES = [
     { both: off("V8") },
   ),
   configCase(
+    "v8-sign-up-role-none",
+    "Open password sign-up where the only role is the owner role: signUpRole has no role to take.",
+    { file: { siteName: "Acme", roles: ["owner"], signUp: ["password"] }, env: { ...OWNER_ENV, ...SMTP_ENV } },
+    { both: off("V8") },
+  ),
+  configCase(
+    "v8-owner-role-without-email",
+    "owner.role with no owner email: an owner setting that nothing uses.",
+    { file: { siteName: "Acme", owner: { role: "member" } } },
+    { both: off("V8") },
+  ),
+  configCase(
     "v9-owner-email-not-ascii",
     "An owner email that isn't plain ASCII.",
     { file: { siteName: "Acme" }, env: { LOCKSMITH_OWNER_EMAIL: "\u00f3wner@acme.example" } },
@@ -512,6 +554,12 @@ export const CONFIG_CASES = [
     { both: off("V14") },
   ),
   configCase(
+    "v14-password-min-above-max",
+    "password.minLength above password.maxLength, each in its range.",
+    { file: { siteName: "Acme", password: { minLength: 100, maxLength: 20 } }, env: OWNER_ENV },
+    { both: off("V14") },
+  ),
+  configCase(
     "v14-smtp-port",
     "An SMTP port above 65535.",
     { file: { siteName: "Acme", signUp: ["password"] }, env: { ...SMTP_ENV, LOCKSMITH_SMTP_PORT: "70000" } },
@@ -542,11 +590,25 @@ export const CONFIG_CASES = [
     { both: off("V18") },
   ),
   configCase(
+    "v18-password-min-length-twice",
+    "relax.passwordMinLength next to password.minLength: a problem under relax.",
+    { file: { siteName: "Acme", password: { minLength: 16 }, relax: { passwordMinLength: 8 } }, env: OWNER_ENV },
+    { both: off("V18") },
+  ),
+  configCase(
     "v23-smtp-env-and-mailer",
     "The SMTP env and a Mailer in code: two parts of mail.transport.",
     { file: { siteName: "Acme", signUp: ["password"] }, env: SMTP_ENV, mailer: true },
     { both: off("V23") },
   ),
+  configCase(
+    "v28-duplicate-key",
+    "siteName twice in the file: JSON.parse would keep the last one, and strict JSON refuses it.",
+    { file: { siteName: "Acme" }, fileText: '{"siteName":"Other","siteName":"Acme"}', env: OWNER_ENV },
+    { both: off("V28") },
+  ),
+  configCase("v28-bom", "A file that starts with a BOM.", { file: {}, fileText: '\uFEFF{"siteName":"Acme"}', env: OWNER_ENV }, { both: off("V28") }),
+  configCase("v28-trailing-data", "Text after the object.", { file: {}, fileText: '{"siteName":"Acme"} {}', env: OWNER_ENV }, { both: off("V28") }),
   configCase(
     "oidc-on",
     "The oidc block and the Oidc() option. Kotlin starts with OIDC off (V27: the key is a placeholder) and records the block's default basePath; TypeScript throws V24.",
@@ -602,6 +664,17 @@ export const CONFIG_CASES = [
     "oidc-base-path-overlap",
     "oidc.basePath under basePath.",
     { file: { siteName: "Acme", oidc: { basePath: "/api/auth/oauth2" } }, env: { ...OWNER_ENV, ...OIDC_ENV }, twoFactor: { totp: {} }, oidc: true },
+    { kotlin: oidcOff(off("V26")), ts: tsThrows("V24", "V26") },
+  ),
+  configCase(
+    "oidc-page-within-base-path",
+    "pages.signIn within oidc.basePath: on Kotlin Locksmith would own the sign-in page.",
+    {
+      file: { siteName: "Acme", pages: { signIn: "/api/oauth2/login" }, oidc: {} },
+      env: { ...OWNER_ENV, ...OIDC_ENV },
+      twoFactor: { totp: {} },
+      oidc: true,
+    },
     { kotlin: oidcOff(off("V26")), ts: tsThrows("V24", "V26") },
   ),
   configCase(

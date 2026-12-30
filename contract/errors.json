@@ -206,7 +206,7 @@
     ]
   },
   "betterAuthErrors": {
-    "description": "On TypeScript: what the next-step layer makes of the ?error= code Better Auth 1.7.30 redirects R13 with. When the request's own query carried error (Google's), R13 step 5 decides, whatever Better Auth redirects with. Otherwise a code on the fragment list keeps its name: Locksmith's own hooks raise only those, and Better Auth raises state_mismatch, email_does_not_match and account_not_linked itself. A code in map becomes its value (unable_to_link_account by the flow), and any other code becomes oauth_failed.",
+    "description": "On TypeScript: what the next-step layer makes of the ?error= code Better Auth 1.7.30 redirects R13 with. When the request's own query carried error (Google's), the request Better Auth sees carries neither error nor code, so Better Auth runs only its state check: a code from that check is mapped as below, and its no_code means the check passed and R13 step 5's rule for Google's error decides. Otherwise a code on the fragment list keeps its name: Locksmith's own hooks raise only those, and Better Auth raises state_mismatch, email_does_not_match and account_not_linked itself. A code in map becomes its value (unable_to_link_account by the flow), and any other code becomes oauth_failed.",
     "map": {
       "state_security_mismatch": "state_mismatch",
       "state_not_found": "state_mismatch",

@@ -117,7 +117,7 @@
       },
       "cookies": {
         "done": "sessionMinted",
-        "tries used up": "pendingEnded"
+        "tries used up or a lost consume": "pendingEnded"
       },
       "logged": true
     },
@@ -147,7 +147,7 @@
       },
       "cookies": {
         "done": "sessionMinted",
-        "tries used up": "pendingEnded"
+        "tries used up or a lost consume": "pendingEnded"
       },
       "logged": true
     },
@@ -295,7 +295,7 @@
       "method": "GET",
       "path": "/callback/google",
       "on": "signIn ∋ google",
-      "query": "callback",
+      "query": "vectors/callback-query.json",
       "perIp": {
         "max": 10,
         "window": 60
@@ -332,7 +332,7 @@
         "any other error once Better Auth's state check has passed": [
           "stateEnded"
         ],
-        "invalid_request, rate_limited, a state_mismatch before that check, and the wrapper's server_error": "none"
+        "before Better Auth's state check has passed (invalid_request, rate_limited, every state_mismatch, a database failure in the check), and the wrapper's server_error": "none"
       },
       "logged": true
     },
@@ -516,6 +516,7 @@
       "session_token": {
         "signed": true,
         "maxAge": 86400,
+        "maxAgeRelax": "relax.sessionMaxAgeSeconds",
         "value": "the session's token"
       },
       "pending": {

@@ -75,13 +75,22 @@ test("encryption: Better Auth decrypts each case, the layout is nonce, ciphertex
 });
 
 test("cookie signature: a Better Auth endpoint reads every accepted value and refuses the rest", async () => {
-  const { secret, accepted, refused } = vector("cookie-signature.json");
+  const { secret, accepted, otherSpellings, refused } = vector("cookie-signature.json");
   for (const { value, cookie, signature } of accepted) {
     assert.equal(await readSigned(cookie, secret), value);
     assert.equal(decodeURIComponent(cookie), `${value}.${signature}`);
     assert.equal(signature, createHmac("sha256", secret).update(value).digest("base64"));
     assert.ok(signature.length === 44 && signature.endsWith("="));
   }
+  const spellings = new Set<string>();
+  for (const { value, cookie } of otherSpellings) {
+    assert.equal(await readSigned(cookie, secret), value);
+    const signature = decodeURIComponent(cookie).slice(value.length + 1);
+    assert.notEqual(signature, accepted[0].signature);
+    assert.deepEqual(Buffer.from(signature, "base64"), createHmac("sha256", secret).update(value).digest());
+    spellings.add(signature);
+  }
+  assert.equal(spellings.size, 3);
   for (const { cookie, reason } of refused) assert.ok(!(await readSigned(cookie, secret)), reason);
 });
 

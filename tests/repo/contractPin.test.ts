@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -10,9 +10,10 @@ const root = fileURLToPath(new URL("../..", import.meta.url));
 const contract = join(root, "contract");
 const read = (path: string) => readFileSync(join(contract, path), "utf8");
 const json = (path: string) => JSON.parse(read(path));
+const vector = (name: string) => json(join("vectors", name));
 const text = read("CONTRACT.md");
 
-type Field = { type: string; optional?: boolean };
+type Field = { type: string; optional?: boolean; pattern?: string; keys?: Record<string, Field> };
 type Route = {
   id: string;
   method: string;
@@ -21,12 +22,16 @@ type Route = {
   body?: Record<string, Field>;
   perIp: { max: number; window: number } | null;
   budget: string | null;
+  query?: string | Record<string, never>;
+  class: string | null;
+  answers: Record<string, string>;
   cookies?: Record<string, string | string[]>;
   pendingKind?: string;
 };
 type Option = { key: string; homes: string[]; env?: string | string[]; secret?: boolean | string[] };
 type Expect = { problems: string[]; oidcOff?: string[]; warnings?: string[]; routes?: string[]; throws?: boolean } | null;
-type Input = { file: Record<string, unknown>; fileText?: string; env: Record<string, string>; code: { oidc: boolean } };
+type Totp = { requiredFor?: string[]; setup?: string; issuer?: string };
+type Input = { file: Record<string, unknown>; fileText?: string; env: Record<string, string>; code: { oidc: boolean; twoFactor: { totp: Totp } | null } };
 type ConfigCase = { id: string; input: Input; effective?: Record<string, unknown>; fingerprint?: string; ts: Expect; kotlin: Expect };
 type Budget = { key: string; perMinute: number; perHour: number; perClientPerHour: number; covers: string[] };
 
@@ -76,13 +81,29 @@ test("SHA256SUMS lists every migration with its digest, in name order, and nothi
   assert.equal(read("migrations/SHA256SUMS"), sums);
 });
 
+/** Whether SQL opens, ends or saves a transaction, or sets its own lock timeout: a statement that starts so, outside comments and quoted text. */
+function ownsTransaction(sql: string) {
+  const bare = sql.replace(/--.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
+  const statements = bare
+    .replace(/\$([A-Za-z_]*)\$[\s\S]*?\$\1\$/g, "''")
+    .replace(/'(?:[^']|'')*'/g, "''")
+    .split(";")
+    .map((statement) => statement.trim());
+  return /\block_timeout\b/i.test(bare) || statements.some((statement) => /^(begin|start\s+transaction|commit|end|abort|rollback|savepoint|release)\b/i.test(statement));
+}
+
 test("migrations 0001 and 0002 are byte for byte today's, and no file runs its own transaction", () => {
   for (const name of ["0001_better_auth.sql", "0002_auth_events.sql"]) {
     assert.deepEqual(readFileSync(join(contract, "migrations", name)), readFileSync(join(root, "db", "migrations", name)), name);
   }
+  for (const sql of ["begin;\nalter table t add column c int;", "alter table t add column c int;\n  COMMIT;", "set local lock_timeout = '1s';", "savepoint a;"]) {
+    assert.ok(ownsTransaction(sql), sql);
+  }
+  for (const sql of ["update t set c = case when d then 1 else 2 end;", "do $$ begin perform 1; end $$;", 'alter table t add column "release" text;', "-- begin\nselect 'end';"]) {
+    assert.ok(!ownsTransaction(sql), sql);
+  }
   for (const name of readdirSync(join(contract, "migrations")).filter((file) => file.endsWith(".sql"))) {
-    const sql = read(join("migrations", name)).replace(/^--.*$/gm, "");
-    assert.doesNotMatch(sql, /\b(begin|start\s+transaction|commit|end|abort|rollback|savepoint|release|lock_timeout)\b/i, name);
+    assert.ok(!ownsTransaction(read(join("migrations", name))), name);
   }
 });
 
@@ -161,7 +182,10 @@ test("routes.json: R1-R16 without R10, one row per method and path, every refere
     if (route.budget !== null) assert.ok(routes.budgets[route.budget], `${route.id} budget`);
     for (const set of Object.values(route.cookies ?? {}).flat()) assert.ok(set === "none" || routes.cookieSets[set], `${route.id}: ${set}`);
     assert.equal(route.pendingKind !== undefined, ["R5", "R6", "R15", "R16"].includes(route.id), route.id);
+    for (const answer of Object.values(route.answers)) for (const shape of answer.split(/, | or /)) assert.ok(shape === "null" || routes.shapes[shape], `${route.id}: ${shape}`);
+    if (typeof route.query === "string") assert.ok(existsSync(join(contract, route.query)), `${route.id}: ${route.query}`);
   }
+  assert.ok(existsSync(join(contract, routes.cookies.signing)), routes.cookies.signing);
   const names = Object.keys(routes.cookies.list);
   for (const [name, set] of Object.entries(routes.cookieSets) as [string, { sets?: string[]; expires?: string[] }][]) {
     if (name === "description") continue;
@@ -200,8 +224,18 @@ test("CONTRACT.md's budget table, cookie table and Set-Cookie sets are routes.js
     Object.fromEntries(Object.entries(budgets).map(([name, budget]) => [name, { limits: `${budget.perMinute} / ${budget.perHour}`, share: budget.perClientPerHour, covers: budget.covers }])),
   );
   const cookieRows = tableRows("| Cookie | Value | Max-Age |");
-  const maxAges = Object.fromEntries(cookieRows.flatMap(([names, , maxAge]) => ticks(names).map((name) => [name, maxAge === "—" ? null : Number(maxAge.split(" ")[0])])));
-  assert.deepEqual(maxAges, Object.fromEntries(Object.entries(routes.cookies.list as Record<string, { maxAge?: number }>).map(([name, cookie]) => [name, cookie.maxAge ?? null])));
+  const maxAges = Object.fromEntries(
+    cookieRows.flatMap(([names, , maxAge]) => ticks(names).map((name) => [name, maxAge === "—" ? null : { maxAge: Number(maxAge.match(/^[0-9]+/)?.[0]), relax: ticks(maxAge) }])),
+  );
+  assert.deepEqual(
+    maxAges,
+    Object.fromEntries(
+      Object.entries(routes.cookies.list as Record<string, { maxAge?: number; maxAgeRelax?: string }>).map(([name, cookie]) => [
+        name,
+        cookie.maxAge === undefined ? null : { maxAge: cookie.maxAge, relax: cookie.maxAgeRelax ? [cookie.maxAgeRelax] : [] },
+      ]),
+    ),
+  );
   const outcomes: Record<string, string> = {
     "Session minted": "sessionMinted",
     "Pending step made": "pendingMade",
@@ -224,6 +258,34 @@ test("CONTRACT.md's budget table, cookie table and Set-Cookie sets are routes.js
   assert.deepEqual(sets, json);
 });
 
+test("each route's cookie outcomes are the ones CONTRACT.md's Set-Cookie table names for it", () => {
+  const byId = new Map(routeList.map((route) => [route.id, route]));
+  const routesWith = (set: string) =>
+    routeList
+      .filter((route) => Object.values(route.cookies ?? {}).flat().includes(set))
+      .map((route) => route.id)
+      .sort();
+  const ids = (cell: string) => [...new Set(cell.match(/R[0-9]+/g) ?? [])].sort();
+  const rows = tableRows("| Outcome | Sets | Expires |").map(([outcome]) => outcome);
+  const row = (start: string) => rows.find((outcome) => outcome.startsWith(start)) ?? assert.fail(start);
+  assert.deepEqual(routesWith("sessionMinted"), ids(row("Session minted")));
+  assert.deepEqual(routesWith("pendingMade"), ids(row("Pending step made")));
+  assert.deepEqual(routesWith("googleStarted"), ids(row("R12, R14 success")));
+  assert.deepEqual(routesWith("signedOut"), ["R3"]);
+  assert.deepEqual(routesWith("firstFactorEnded"), ids(text.match(/`finishFirstFactor\(firstFactor\)` runs after [^:]+: (.+)\./)?.[1] ?? ""));
+  // The tries a request takes belong to classes B and C, and each of those routes ends the pending step the same ways.
+  const ended = row("Pending step ended").match(/\((.+)\)/)?.[1].split(", ").join(" or ");
+  const tryRoutes = routeList.filter((route) => route.class === "B" || route.class === "C").map((route) => route.id);
+  assert.deepEqual(routesWith("pendingEnded"), tryRoutes.sort());
+  for (const id of tryRoutes) assert.equal(byId.get(id)?.cookies?.[ended ?? ""], "pendingEnded", id);
+  const callback = Object.entries(byId.get("R13")?.cookies ?? {});
+  const quiet = callback.filter(([, value]) => value === "none");
+  assert.equal(quiet.length, 1);
+  assert.equal(`R13 ${quiet[0][0]}`, row("R13 before").replaceAll("`", ""));
+  for (const [outcome, value] of callback) if (value !== "none") assert.ok([value].flat().includes("stateEnded"), `R13 ${outcome}`);
+  assert.deepEqual(routesWith("stateEnded"), ["R13"]);
+});
+
 test("routes.json sets a session cookie only with done or backup-codes, and a pending one with code or setup", () => {
   for (const route of routeList) {
     for (const [outcome, value] of Object.entries(route.cookies ?? {})) {
@@ -232,6 +294,98 @@ test("routes.json sets a session cookie only with done or backup-codes, and a pe
       if (outcome === "code" || outcome === "setup") assert.ok(named.includes("pendingMade") && !named.includes("sessionMinted"), `${route.id} ${outcome}`);
     }
   }
+});
+
+/** The keys of a shape as CONTRACT.md writes it, `{next:"done", account}` or `{"next":"setup","qr":…}`, nested keys as session.createdAt, sorted. */
+function shapeKeys(shape: string, prefix = ""): string[] {
+  const inner = shape.trim().slice(1, -1);
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let at = 0; at < inner.length; at += 1) {
+    if ("{[".includes(inner[at])) depth += 1;
+    else if ("}]".includes(inner[at])) depth -= 1;
+    else if (inner[at] === "," && depth === 0) {
+      parts.push(inner.slice(start, at));
+      start = at + 1;
+    }
+  }
+  parts.push(inner.slice(start));
+  return parts
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .flatMap((part) => {
+      const colon = part.indexOf(":");
+      const key = prefix + (colon < 0 ? part : part.slice(0, colon)).trim().replace(/^"|"$/g, "");
+      const value = colon < 0 ? "" : part.slice(colon + 1).trim();
+      return value.startsWith("{") ? shapeKeys(value, `${key}.`) : [key];
+    })
+    .sort();
+}
+/** The keys of a routes.json shape, written as shapeKeys writes them. */
+function jsonKeys(shape: Record<string, unknown>, prefix = ""): string[] {
+  return Object.entries(shape)
+    .flatMap(([key, value]) =>
+      value !== null && typeof value === "object" && !Array.isArray(value) ? jsonKeys(value as Record<string, unknown>, `${prefix}${key}.`) : [prefix + key],
+    )
+    .sort();
+}
+
+test("CONTRACT.md's answer shapes are routes.json's: the next-step shapes, Account, the start answers and R1's lists", () => {
+  const shapes = routes.shapes as Record<string, Record<string, unknown>>;
+  const nextRows = tableRows("| Shape | When | Cookies |");
+  assert.equal(nextRows.length, 4);
+  for (const [cell] of nextRows) {
+    const shape = ticks(cell)[0];
+    const next = shape.match(/"next":"([a-z-]+)"/)?.[1];
+    assert.ok(next && shapes[`next.${next}`], shape);
+    assert.equal(shapes[`next.${next}`].next, next);
+    assert.deepEqual(shapeKeys(shape), jsonKeys(shapes[`next.${next}`]), shape);
+  }
+  const account = text.match(/`Account` is the public part of the account check: exactly `(\{.+?\})`\./)?.[1];
+  assert.ok(account, "Account's key set");
+  assert.deepEqual(shapeKeys(account), jsonKeys(shapes.account));
+  const checked = section("## Session and 2FA").match(/^→ (\{.+\})$/m)?.[1];
+  assert.ok(checked, "the account check's answer");
+  const checkKeys = shapeKeys(checked);
+  for (const key of shapeKeys(account)) assert.ok(checkKeys.includes(key), `the account check gives ${key}`);
+  const starts = text.match(/^- Start answers are not screens: (.+)\.$/m)?.[1];
+  assert.ok(starts, "the start answers");
+  let named = 0;
+  for (const [, who, shape] of starts.matchAll(/(R[0-9]+(?: and R[0-9]+)?)(?: answer)? `(\{[^`]*\})`/g)) {
+    for (const id of who.split(" and ")) {
+      const route = routeList.find((item) => item.id === id);
+      assert.ok(route, id);
+      assert.deepEqual(shapeKeys(shape), jsonKeys(shapes[route.answers["200"]]), `${id} ${shape}`);
+      named += 1;
+    }
+  }
+  assert.equal(named, 5);
+  const methods = text.match(/^- \*\*R1\*\* answers `(\{[^`]+\})`, each list in a fixed order: (.+?)\. /m);
+  assert.ok(methods, "R1's lists");
+  assert.deepEqual(shapeKeys(methods[1]), jsonKeys(shapes.methods));
+  const lists = Object.fromEntries([...methods[2].matchAll(/`(\w+)` (?:⊆|is) `(\[[^\]]*\])`/g)].map(([, key, list]) => [key, JSON.parse(list)]));
+  assert.deepEqual(lists, shapes.methods);
+  const order = ticks(text.match(/^Written as a list, .+ a set of sign-in methods is in the order (.+)\.$/m)?.[1] ?? "");
+  for (const list of [shapes.methods.signIn, shapes.account.methods, shapes.inviteCheck.methods]) assert.deepEqual(list, order);
+});
+
+test("routes.json's code and token patterns are the vectors' formats", () => {
+  const field = (id: string, key: string) => routeList.find((route) => route.id === id)?.body?.[key]?.pattern;
+  const otpauth = vector("otpauth.json");
+  const digits = new Set(otpauth.uris.map(({ uri }: { uri: string }) => uri.match(/&digits=([0-9]+)&/)?.[1]));
+  assert.deepEqual([...digits], ["6"]);
+  for (const id of ["R5", "R9", "R16"]) {
+    assert.equal(field(id, "code"), "^[0-9]{6}$", id);
+    for (const { code } of otpauth.codes) assert.match(code, new RegExp(field(id, "code") ?? ""), id);
+  }
+  const backup = new RegExp(field("R6", "code") ?? "");
+  const backupCodes = [...vector("pending-rows.json").plain.backupCodes, ...vector("invite-rows.json").plain.backupCodes];
+  assert.equal(backupCodes.length, 20);
+  for (const code of backupCodes) assert.match(code, backup);
+  const tokenPattern = vector("invite-rows.json").tokenPattern;
+  for (const id of ["R7", "R8", "R9"]) assert.equal(field(id, "token"), tokenPattern, id);
+  assert.equal(routeList.find((route) => route.id === "R12")?.body?.additionalData?.keys?.invite?.pattern, tokenPattern);
 });
 
 test("the bodies CONTRACT.md spells out are routes.json's", () => {
@@ -273,6 +427,77 @@ test("CONTRACT.md and options.json give the SMTP env the same TLS rule: STARTTLS
   assert.ok(section("### Startup validation").replaceAll("`", "").includes(tls), "CONTRACT.md has the same words");
 });
 
+/** What JSON.parse makes of text when that is an object, else {}. */
+function parsedObject(text: string) {
+  try {
+    const value = JSON.parse(text);
+    return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Whether text is strict JSON as CONTRACT.md defines the settings file: no BOM, one object, no key twice in any object, nothing after it. */
+function strictJson(text: string) {
+  let at = 0;
+  const space = () => {
+    while (/[ \t\n\r]/.test(text[at] ?? "")) at += 1;
+  };
+  const take = (pattern: RegExp) => {
+    const match = pattern.exec(text.slice(at));
+    if (!match) throw new Error(`at ${at}`);
+    at += match[0].length;
+    return match[0];
+  };
+  // JSON.parse refuses a control character or a bad escape inside the quotes.
+  const string = (): string => JSON.parse(take(/^"(?:[^"\\]|\\.)*"/));
+  const value = (): void => {
+    space();
+    const open = text[at];
+    if (open === "{" || open === "[") {
+      at += 1;
+      const close = open === "{" ? "}" : "]";
+      const keys = new Set<string>();
+      space();
+      if (text[at] === close) {
+        at += 1;
+        return;
+      }
+      for (;;) {
+        if (open === "{") {
+          space();
+          const key = string();
+          if (keys.has(key)) throw new Error(`${key} twice`);
+          keys.add(key);
+          space();
+          take(/^:/);
+        }
+        value();
+        space();
+        const next = take(/^[,}\]]/);
+        if (next === close) return;
+        if (next !== ",") throw new Error(`${next} closes ${open}`);
+      }
+    }
+    if (open === '"') string();
+    else take(/^(-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?|true|false|null)/);
+  };
+  try {
+    space();
+    if (text[at] !== "{") return false;
+    value();
+    space();
+    return at === text.length;
+  } catch {
+    return false;
+  }
+}
+
+test("strictJson refuses what CONTRACT.md's settings file rule refuses", () => {
+  for (const good of ['{"a":1}', ' {"a":[1,{"b":"x"}],"c":60.0} \n', '{"a":{"a":1}}', "{}"]) assert.ok(strictJson(good), good);
+  for (const bad of ['\uFEFF{"a":1}', '{"a":1,"a":2}', '{"a":{"b":1,"b":1}}', '{"a":1} x', "[]", '{"a":1,}', "{a:1}", '{"a":1]', '{"a":"\u0001"}']) assert.ok(!strictJson(bad), bad);
+});
+
 test("cases.json: known verdicts, routes and env names; a fingerprint exactly when a case starts", () => {
   assert.equal(new Set(cases.map((item) => item.id)).size, cases.length);
   // V11's names are Better Auth's own, which a case must be able to set.
@@ -281,7 +506,10 @@ test("cases.json: known verdicts, routes and env names; a fingerprint exactly wh
   const roots = new Set((options.options as Option[]).map((option) => option.key.split(/[.[]/)[0]));
   for (const item of cases) {
     for (const name of Object.keys(item.input.env)) assert.ok(envs.has(name), `${item.id}: ${name}`);
-    if (item.input.fileText !== undefined) assert.deepEqual(JSON.parse(item.input.fileText), item.input.file, `${item.id}: fileText is the file`);
+    if (item.input.fileText !== undefined) assert.deepEqual(item.input.file, parsedObject(item.input.fileText), `${item.id}: file is what JSON.parse makes of fileText`);
+    const strict = strictJson(item.input.fileText ?? JSON.stringify(item.input.file));
+    for (const expect of [item.ts, item.kotlin]) if (expect !== null) assert.deepEqual(expect.problems.includes("V28"), !strict, `${item.id}: V28`);
+    if (!strict) for (const expect of [item.ts, item.kotlin]) assert.deepEqual(expect?.problems, ["V28"], `${item.id}: no other rule reads the file`);
     const unknownKeys = Object.keys(item.input.file).filter((key) => !roots.has(key));
     if (!item.ts?.problems.includes("V19") && !item.kotlin?.problems.includes("V19")) assert.deepEqual(unknownKeys, [], item.id);
     const starts = [item.ts, item.kotlin].some((expect) => expect !== null && expect.problems.length === 0);
@@ -376,6 +604,27 @@ test("each case's settings file earns exactly the home verdicts options.json giv
   assert.ok(checked >= 10, String(checked));
 });
 
+test("V13 and V26 hold the cases' paths apart by CONTRACT.md's within: X itself or under X + /", () => {
+  const within = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
+  const overlap = (a: string, b: string) => within(a, b) || within(b, a);
+  const defaults = Object.fromEntries((options.options as (Option & { default?: string })[]).map((option) => [option.key, option.default]));
+  let checked = 0;
+  for (const item of cases) {
+    const file = item.input.file as FileInput;
+    const basePath = file.basePath ?? defaults.basePath ?? "";
+    const pages = [file.pages?.signIn ?? defaults["pages.signIn"] ?? "", file.pages?.afterSignIn ?? defaults["pages.afterSignIn"] ?? ""];
+    const oidcPath = file.oidc ? (file.oidc.basePath ?? defaults["oidc.basePath"] ?? "") : null;
+    const v26 = oidcPath !== null && (!/^(\/[a-z0-9-]+)+$/.test(oidcPath) || oidcPath.length > 64 || [basePath, ...pages].some((path) => overlap(oidcPath, path)));
+    for (const expect of [item.ts, item.kotlin]) {
+      if (expect === null || expect.problems.includes("V28")) continue;
+      assert.equal(expect.problems.includes("V26"), v26, `${item.id}: V26`);
+      if (pages.some((page) => within(page, basePath))) assert.ok(expect.problems.includes("V13"), `${item.id}: V13`);
+      if (oidcPath !== null) checked += 1;
+    }
+  }
+  assert.ok(checked >= 10, String(checked));
+});
+
 test("each starting case's routes are the routes whose routes.json predicate holds for its effective settings", () => {
   let checked = 0;
   for (const item of cases) {
@@ -392,19 +641,129 @@ test("each starting case's routes are the routes whose routes.json predicate hol
   assert.ok(checked >= 20, String(checked));
 });
 
-test("every case's effective settings have exactly the keys of CONTRACT.md's fingerprint table, and the limits of routes.json where the file sets none", () => {
+test("every case's effective settings have exactly the keys of CONTRACT.md's fingerprint table", () => {
   const table = text.slice(text.indexOf("### Fingerprint"), text.indexOf("**OIDC is recorded"));
   const keys = [...table.matchAll(/^\| ([^|]+) \|/gm)].flatMap(([, cell]) => [...cell.matchAll(/`(\w+)`/g)].map(([, key]) => key)).sort();
   assert.ok(keys.length > 20, keys.join(" "));
+  for (const item of cases) if (item.effective) assert.deepEqual(Object.keys(item.effective).sort(), keys, item.id);
+});
+
+/** CONTRACT.md's slug(siteName). */
+const slug = (name: string) =>
+  name
+    .replace(/[A-Z]/g, (letter) => letter.toLowerCase())
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 32)
+    .replace(/^-+|-+$/g, "");
+const asciiLower = (email: string) => email.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+
+type RoleInput = string | { name: string; label?: string; alerts?: boolean };
+type FileInput = {
+  siteName: string;
+  signIn?: string[];
+  signUp?: string[];
+  signUpRole?: string;
+  selfInviteMinutes?: number;
+  roles?: RoleInput[];
+  owner?: { email?: string; role?: string };
+  google?: { clientId?: string; hostedDomain?: string; link?: boolean };
+  mail?: { notifyAccount?: boolean };
+  alerts?: { to?: string };
+  copy?: Record<string, string>;
+  network?: { trustProxyHops?: number | "auto"; allowedHosts?: string[] };
+  basePath?: string;
+  pages?: { signIn?: string; afterSignIn?: string };
+  cookiePrefix?: string;
+  password?: { minLength?: number; maxLength?: number };
+  invites?: { days?: number; wrongCodes?: number };
+  limits?: Record<string, Record<string, number>>;
+  oidc?: { basePath?: string };
+  relax?: Record<string, unknown>;
+};
+
+/** A case's effective settings worked out again from its input, options.json's defaults and routes.json's budgets. */
+function effectiveOf({ file, env, code }: Input) {
+  const f = file as FileInput;
+  const byKey = new Map((options.options as (Option & { default?: unknown })[]).map((option) => [option.key, option.default]));
+  const fallback = <T>(key: string) => byKey.get(key) as T;
+  const fromEnv = (name: string) => (env[name] ? env[name] : undefined);
+  const origin = new URL(env.LOCKSMITH_BASE_URL).origin;
+  const ownerEmail = f.owner?.email ?? fromEnv("LOCKSMITH_OWNER_EMAIL");
+  const roleList = (f.roles ?? (ownerEmail ? ["member", "owner"] : ["member"])).map((role) => (typeof role === "string" ? { name: role } : role));
+  const ownerRole = ownerEmail ? (f.owner?.role ?? roleList[roleList.length - 1].name) : null;
+  const signIn = [...(f.signIn ?? fallback<string[]>("signIn"))].sort();
+  const envHops = fromEnv("LOCKSMITH_TRUST_PROXY_HOPS");
+  const totp = code.twoFactor?.totp;
+  const relax = Object.fromEntries(
+    Object.entries(f.relax ?? {}).map(([key, value]) => [
+      key,
+      key === "extraTrustedOrigins" ? (value as string[]).map((item) => new URL(item).origin).sort() : Array.isArray(value) ? [...value].sort() : value,
+    ]),
+  );
+  return {
+    alerts: { to: f.alerts?.to ?? fromEnv("LOCKSMITH_ALERT_TO") ?? null },
+    basePath: f.basePath ?? fallback("basePath"),
+    baseURL: origin,
+    cookiePrefix: f.cookiePrefix ?? slug(f.siteName),
+    copy: Object.fromEntries(Object.entries(f.copy ?? {}).map(([key, copy]) => [key, createHash("sha256").update(copy).digest("base64url")])),
+    google: signIn.includes("google")
+      ? {
+          clientId: f.google?.clientId ?? fromEnv("LOCKSMITH_GOOGLE_CLIENT_ID"),
+          hostedDomain: f.google?.hostedDomain ?? fallback("google.hostedDomain"),
+          link: f.google?.link ?? fallback("google.link"),
+        }
+      : null,
+    invites: { days: f.invites?.days ?? fallback("invites.days"), wrongCodes: f.invites?.wrongCodes ?? fallback("invites.wrongCodes") },
+    limits: Object.fromEntries(
+      Object.entries(budgets).map(([name, { perMinute, perHour, perClientPerHour }]) => [name, { perClientPerHour, perHour, perMinute, ...f.limits?.[name] }]),
+    ),
+    mail: { notifyAccount: f.mail?.notifyAccount ?? fallback("mail.notifyAccount") },
+    network: {
+      allowedHosts: [...(f.network?.allowedHosts ?? fromEnv("LOCKSMITH_ALLOWED_HOSTS")?.split(",") ?? [new URL(origin).host])].sort(),
+      trustProxyHops: f.network?.trustProxyHops ?? (envHops === undefined ? fallback("network.trustProxyHops") : envHops === "auto" ? "auto" : Number(envHops)),
+    },
+    oidc: "oidc" in f || code.oidc ? { basePath: f.oidc ? (f.oidc.basePath ?? fallback("oidc.basePath")) : null, option: code.oidc } : null,
+    owner: ownerEmail ? { email: ownerEmail, role: ownerRole } : null,
+    pages: { afterSignIn: f.pages?.afterSignIn ?? fallback("pages.afterSignIn"), signIn: f.pages?.signIn ?? fallback("pages.signIn") },
+    password: {
+      maxLength: f.password?.maxLength ?? fallback("password.maxLength"),
+      minLength: (f.relax?.passwordMinLength as number | undefined) ?? f.password?.minLength ?? fallback("password.minLength"),
+    },
+    relax,
+    roles: roleList.map((role) => ({ alerts: role.alerts ?? role.name === ownerRole, label: role.label ?? role.name[0].toUpperCase() + role.name.slice(1), name: role.name })),
+    selfInviteMinutes: f.selfInviteMinutes ?? fallback("selfInviteMinutes"),
+    signIn,
+    signUp: [...(f.signUp ?? fallback<string[]>("signUp"))].sort(),
+    signUpRole: f.signUpRole ?? roleList.map((role) => role.name).find((name) => name !== ownerRole) ?? null,
+    siteName: f.siteName,
+    twoFactor: totp
+      ? { totp: { issuer: totp.issuer ?? f.siteName, requiredFor: totp.requiredFor ? [...totp.requiredFor].sort() : null, setup: totp.setup ?? fallback("twoFactor.totp.setup") } }
+      : null,
+  };
+}
+
+test("each starting case's effective settings are its input over options.json's defaults, worked out again", () => {
+  assert.equal(slug(text.match(/`([^`]+)` gives `acme-sign-in`/)?.[1] ?? ""), "acme-sign-in");
+  // The defaults options.json writes in words, which effectiveOf works out.
+  const defaults = Object.fromEntries((options.options as (Option & { default?: unknown })[]).map((option) => [option.key, option.default]));
+  assert.equal(defaults.cookiePrefix, "slug(siteName)");
+  assert.equal(defaults.signUpRole, "the lowest role that isn't the owner role, else null");
+  assert.equal(defaults["owner.role"], "the highest role");
+  assert.equal(defaults.roles, '["member"], plus "owner" last when owner.email is set');
+  assert.equal(defaults["roles[].label"], "the name with its first letter in upper case");
+  assert.equal(defaults["roles[].alerts"], "true for the owner role, else false");
+  assert.equal(defaults["network.allowedHosts"], "[the host of baseURL's origin, with its port when the origin has one]");
+  assert.equal(defaults["twoFactor.totp.issuer"], "siteName");
+  let checked = 0;
   for (const item of cases) {
     if (!item.effective) continue;
-    assert.deepEqual(Object.keys(item.effective).sort(), keys, item.id);
-    const given = (item.input.file.limits ?? {}) as Record<string, Record<string, number>>;
-    const limits = Object.fromEntries(
-      Object.entries(budgets).map(([name, { perMinute, perHour, perClientPerHour }]) => [name, { perClientPerHour, perHour, perMinute, ...given[name] }]),
-    );
-    assert.deepEqual(item.effective.limits, limits, item.id);
-    const emails = [(item.effective.owner as { email?: string } | null)?.email, (item.effective.alerts as { to: string | null }).to];
-    for (const email of emails) if (typeof email === "string") assert.equal(email, email.toLowerCase(), `${item.id}: emails are recorded lowercased`);
+    const effective = effectiveOf(item.input);
+    // Emails are recorded ASCII-lowercased.
+    if (effective.owner) effective.owner.email = asciiLower(effective.owner.email);
+    if (effective.alerts.to) effective.alerts.to = asciiLower(effective.alerts.to);
+    assert.deepEqual(item.effective, effective, item.id);
+    checked += 1;
   }
+  assert.ok(checked >= 25, String(checked));
 });
