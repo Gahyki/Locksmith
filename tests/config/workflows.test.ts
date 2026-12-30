@@ -4,6 +4,8 @@ import { test } from "node:test";
 
 const ci = await readFile(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
 const automerge = await readFile(new URL("../../.github/workflows/dependabot-automerge.yml", import.meta.url), "utf8");
+const sync = await readFile(new URL("../../.github/workflows/contract-sync.yml", import.meta.url), "utf8");
+const drift = await readFile(new URL("../../.github/workflows/contract-drift.yml", import.meta.url), "utf8");
 
 /** A job's lines, up to the next job. */
 function job(workflow: string, name: string) {
@@ -145,4 +147,71 @@ test("better-auth-gate always runs, and runs npm test unless the tree step found
 test("better-auth-gate starts Postgres the same way backend-tests does", () => {
   const gate = step(job(ci, "better-auth-gate"), "name: Start Postgres").replace(/^ {8}if: .*\n/m, "");
   assert.equal(gate, step(job(ci, "backend-tests"), "name: Start Postgres"));
+});
+
+/** The workflow's triggers: the keys of its `on:` block. */
+function triggers(workflow: string) {
+  const block = workflow.match(/^on:\n((?:(?: {2}.*)?\n)+)/m)?.[1] ?? "";
+  return [...block.matchAll(/^ {2}([a-z_]+):/gm)].map((found) => found[1]);
+}
+
+test("the contract sync and drift workflows start only from main's own events, never from a pull request", () => {
+  assert.deepEqual(triggers(sync), ["push", "workflow_dispatch"]);
+  assert.match(sync, /^ {2}push:\n {4}branches: \[main\]\n {4}paths:\n/m);
+  assert.deepEqual(triggers(drift), ["schedule", "workflow_dispatch"]);
+});
+
+test("the contract sync runs only for main, with no token where the script runs, and pushes only on its sync verdict", () => {
+  assert.match(sync, /^permissions: \{\}$/m);
+  const body = job(sync, "sync");
+  assert.match(body, /^ {4}if: github\.ref == 'refs\/heads\/main'$/m);
+  assert.deepEqual(body.match(/^ {4}permissions:.*\n(?: {6}.*\n)*/gm), ["    permissions:\n      contents: write\n      pull-requests: write\n"]);
+  const [checkout, setupNode, build, pushStep, ...more] = steps(body);
+  assert.deepEqual(more, [], "no step after the push step");
+  assertUses(checkout, "actions/checkout", "with:", "  ref: main", "  persist-credentials: false");
+  assertUses(setupNode, "actions/setup-node", "with:", "  node-version: 26");
+  assert.deepEqual(lines(build), [
+    "name: Build the sync commit",
+    "id: sync",
+    "run: |",
+    '  result=$(node tools/sync/contractSync.mjs sync "$RUNNER_TEMP/sync-pr.md")',
+    "  printf '%s\\n' \"$result\"",
+    '  read -r verdict commit <<< "$result"',
+    '  case "$verdict" in',
+    "    sync) ;;",
+    "    in-step) echo \"kotlin's contract/ already matches main's.\" ;;",
+    '    no-kotlin) echo "::notice::origin has no kotlin branch, so there is nothing to sync." ;;',
+    "    *) exit 1 ;;",
+    "  esac",
+    '  echo "verdict=$verdict" >> "$GITHUB_OUTPUT"',
+    '  echo "commit=$commit" >> "$GITHUB_OUTPUT"',
+  ]);
+  const [name, condition] = lines(pushStep);
+  assert.equal(name, "name: Push the sync branch and open or update its PR");
+  assert.equal(condition, "if: steps.sync.outputs.verdict == 'sync'");
+  assert.doesNotMatch(pushStep, /uses:/);
+  assert.deepEqual(sync.match(/\$\{\{[^}]*\}\}/g)?.filter((expression) => /token|secrets/.test(expression)), [`\${{ github.token }}`]);
+  assert.match(pushStep, /^ {10}GH_TOKEN: \$\{\{ github\.token \}\}$/m);
+});
+
+test("the drift job is read-only and passes only on the script's own words", () => {
+  assert.match(drift, /^permissions:\n {2}contents: read\n(?!\s{2}\S)/m);
+  const body = job(drift, "drift");
+  assert.doesNotMatch(body, /permissions:|token|secrets/);
+  const [checkout, setupNode, compare, ...more] = steps(body);
+  assert.deepEqual(more, []);
+  assertUses(checkout, "actions/checkout", "with:", "  persist-credentials: false");
+  assertUses(setupNode, "actions/setup-node", "with:", "  node-version: 26");
+  const have = lines(compare);
+  assert.deepEqual(have.slice(0, 8), [
+    "name: Compare kotlin's contract/ with main's",
+    "run: |",
+    "  result=$(node tools/sync/contractSync.mjs drift)",
+    "  printf '%s\\n' \"$result\"",
+    '  case "$result" in',
+    "    in-step) ;;",
+    '    no-kotlin) echo "::notice::origin has no kotlin branch, so there is nothing to compare." ;;',
+    "    *)",
+  ]);
+  assert.deepEqual(have.slice(9), ["      exit 1", "      ;;", "  esac"]);
 });

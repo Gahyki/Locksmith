@@ -1,0 +1,1 @@
+{ "profile": "a", "steps": [{ "request": { "method": "POST", "path": "/api/auth/two-factor/verify-totp" }, "expect": { "status": 401 } }] }
