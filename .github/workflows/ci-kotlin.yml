@@ -61,7 +61,7 @@ jobs:
       - name: Run the contract vectors on every Java major JavaRange allows
         run: |
           for java in 25 26 27; do
-            ./gradlew --no-daemon :locksmith-core:test -PtestJava="$java" -Porg.gradle.java.installations.fromEnv="JAVA_HOME_${java}_X64"
+            ./gradlew --no-daemon :locksmith-core:test -PtestJava="$java" -Dorg.gradle.java.installations.fromEnv="JAVA_HOME_${java}_X64"
           done
       - name: Upload test reports on failure
         if: failure()

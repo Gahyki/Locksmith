@@ -233,17 +233,6 @@ class CryptoTest {
         }
     }
 
-    /** Gives these bytes once. */
-    private class Bytes(private vararg val values: Int) : SecureRandom() {
-        private var given = false
-
-        override fun nextBytes(bytes: ByteArray) {
-            check(!given && bytes.size == values.size)
-            given = true
-            for (i in bytes.indices) bytes[i] = values[i].toByte()
-        }
-    }
-
     @Test
     fun `random text is what Better Auth makes from the same bytes`() {
         // generateId(), generateRandomString(64) and the backup codes, from Better Auth 1.7.30 with getRandomValues filling FixedBytes' bytes.
@@ -253,7 +242,7 @@ class CryptoTest {
             "5gHsT-48jKv", "fGrS3-eFiJu", "qR2dE-pQtU5", "1cDoP-04fGr", "CnOza-BeFqR", "NyZAl-MpQ1c", "Y9kLw-X0bCn", "jKvW7-aBmNy", "uV6hI-lMxY9", "5gHsT-wX8jK",
         )
         // 248 is the cut-off itself: Better Auth's generateId(1) skips it and reads 247 as "9".
-        assertThat(RandomText(Bytes(248, 247)).id(1)).isEqualTo("9")
+        assertThat(RandomText(OnceRandom(248, 247)).id(1)).isEqualTo("9")
         assertThatThrownBy { RandomText().string(1, "x".repeat(257)) }.isInstanceOf(IllegalArgumentException::class.java)
     }
 

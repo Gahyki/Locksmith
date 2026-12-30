@@ -21,12 +21,16 @@ This is the `kotlin` branch of Locksmith: the Kotlin implementation, a Spring Bo
 ## Contract
 
 - `contract/` is a byte copy of `main`'s `contract/` at the `main` commit named in `contract/UPSTREAM`. Never edit it here: it changes only through the sync PR from `main`, which replaces it and rewrites `UPSTREAM`.
-- `tools/contract-pin.sh` is the `contract-pin` check, and runs locally too: `migrations/SHA256SUMS` lists exactly the migrations with their digests, and `contract/` equals `UPSTREAM`'s, which it fetches from `origin` if the clone lacks it. `./gradlew verifyContract`, part of `check`, checks the sums and the form of `UPSTREAM`.
-- `ContractVectorsTest` checks each file in `contract/vectors/` in the PR that ports the code it pins. A file whose code comes later is skipped by name, with that PR, and a new file fails the test until it is listed.
+- `tools/contract-pin.sh` is the `contract-pin` check, and runs locally too: `migrations/SHA256SUMS` lists exactly the migrations with their digests, `UPSTREAM` is on `origin`'s `main`, and `contract/` equals `UPSTREAM`'s. Each run fetches `main` from `origin`; a shallow clone fetches `UPSTREAM`'s commit first, so that fetch stops there. `tools/contract-pin-test.sh`, part of `check`, runs it on throwaway repos. `./gradlew verifyContract`, part of `check`, checks the sums and the form of `UPSTREAM`.
+- `ContractVectorsTest` checks each file in `contract/vectors/` in the PR that ports the code it pins, with a check that reads the file. A file whose code comes later is skipped by name, with that PR, and may be listed before the sync brings it. An unlisted file fails the test. Most of the skipped files pin `locksmith-server` code: the first PR that checks one there moves this listing into `locksmith-core`'s test fixtures, so each module's vector test lists its own files.
 
 ## Java range
 
-Password hashes depend on the runtime's NFKC, so `JavaRange` allows only the Java majors on which the contract's vectors pass: 25 to 27 today. `JavaRange.problem()` says why Locksmith must stay off on this runtime: another major, or NFKC of U+A7F1 that isn't `S`. `contract-pin` runs `locksmith-core`'s tests on each allowed major, and `repoRules` checks that its list is `JavaRange`'s. To add a major, add it to that job's `java-version` list and loop, run `./gradlew --no-daemon :locksmith-core:test -PtestJava=<major> -Porg.gradle.java.installations.paths=<its JDK home>`, and raise `JavaRange.NEWEST` only if every test passes.
+Password hashes depend on the runtime's NFKC, so `JavaRange` allows only the Java majors on which `NodeText`'s NFKC gives the digest in `vectors/nfkc-node.txt`, for each code point alone: 25 to 27 today. On Java 25, some sequences of marks new in Unicode 17 still normalize differently from Node's (see `NodeText`).
+
+`JavaRange.problem()` says why Locksmith must stay off on this runtime: another major, or `NodeText` no longer turning U+A7F1 into `S`. That second check fails only if the patch is gone, which the vector test catches too; on a runtime, the major is what it checks. Nothing calls it yet: the engine's off state and the CLI call it at startup, once they exist.
+
+`contract-pin` runs `locksmith-core`'s tests on each allowed major, and `repoRules` checks that its list is `JavaRange`'s. To add a major, make one change: raise `JavaRange.NEWEST`, add the major to that job's `java-version` list and loop, and run `./gradlew --no-daemon :locksmith-core:test -PtestJava=<major> -Dorg.gradle.java.installations.paths=<its JDK home>`. Keep the change only if every test passes. The NFKC vector test is the one that decides.
 
 ## Dependency verification
 
@@ -57,12 +61,21 @@ In this mode Gradle trusts whatever key signed a new artifact. Before committing
 `.github/workflows/ci-kotlin.yml` is the `CI (kotlin)` workflow. Its `check` and `contract-pin` jobs are the required checks on `kotlin`.
 
 - `check` validates `gradle-wrapper.jar` first. It runs `./gradlew --no-daemon check` in a step with only `name:` and `run:`, with no flag but `--no-daemon`, `--stacktrace`, `--info`, `--continue` or `--warning-mode=`, and nothing after the call. The job has no `if:`, `continue-on-error` or `defaults`, and the workflow has no `defaults`.
-- `contract-pin` runs `tools/contract-pin.sh` in a step of its own, then `locksmith-core`'s tests on every major `JavaRange` allows, in a `for java in` loop over its `java-version` list. It has no `if:` or `continue-on-error`.
+- `contract-pin` runs `tools/contract-pin.sh` in a step of its own. Then it runs `locksmith-core`'s tests on every major `JavaRange` allows, each in its `java-version` list too, in a step with only a `name:` and this `run:`:
+
+  ```yaml
+          run: |
+            for java in 25 26 27; do
+              ./gradlew --no-daemon :locksmith-core:test -PtestJava="$java" -Dorg.gradle.java.installations.fromEnv="JAVA_HOME_${java}_X64"
+            done
+  ```
+
+  The job has no `if:`, `continue-on-error` or `defaults`. In both jobs, checkout has no input but `persist-credentials: false`.
 
 The repo is public, so pull requests from forks run this workflow, and GitHub gives those runs a read-only token and no secrets. Keep it that way:
 
 - `ci-kotlin.yml`: the triggers stay `push`, `pull_request` and `workflow_dispatch`; `permissions` stays `contents: read`, set once at the top; no secrets, which belong only in the release and smoke environments.
-- Every workflow: no `pull_request_target` or `workflow_run` trigger; checkout keeps `persist-credentials: false` under `with:`; `run:` steps take `${{ }}` values through `env:`, never inline; no `./gradlew` flag that turns off or replaces verification, or excludes a task; every action pinned to a full commit SHA with its version in a comment.
+- Every workflow: no `pull_request_target` or `workflow_run` trigger; checkout keeps `persist-credentials: false` under `with:`; `run:` steps take `${{ }}` values through `env:`, never inline; no `./gradlew` flag that turns off or replaces verification, or excludes a task, and no `org.gradle.dependency.verification` anywhere (through `-D` or `GRADLE_OPTS` it turns verification off); every action pinned to a full commit SHA with its version in a comment.
 - Every workflow restores no cache: it uses only the actions on `repoRules`' list (`actions/checkout`, `actions/setup-java`, `actions/upload-artifact`, `gradle/actions/wrapper-validation`) and sets no `cache:` input. Other actions may restore one, some by default, so check that a new action restores none before adding it to the list. Runs on `kotlin` can restore entries that runs on `main`, the default branch, wrote, and a restored Gradle distribution runs without its `distributionSha256Sum` check.
 - Jobs run on GitHub-hosted runners. Never register a self-hosted runner on this repo: a fork PR sets `runs-on` in its own copy of the workflow.
 

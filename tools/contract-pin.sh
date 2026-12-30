@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# contract-pin: contract/ is a byte copy of main's contract/ at the commit in contract/UPSTREAM.
+# contract-pin: contract/ is a byte copy of main's contract/ at the commit in contract/UPSTREAM, which is on main.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -18,14 +18,13 @@ listed=$(cut -d' ' -f3- contract/migrations/SHA256SUMS)
 present=$(cd contract/migrations && LC_ALL=C ls -1 -- *.sql)
 [[ $listed == "$present" ]] || fail "contract/migrations/SHA256SUMS doesn't list exactly the migrations, in name order."
 
-# A CI checkout holds only the commit under test, so UPSTREAM's commit is fetched first. A full clone stays full.
-if ! git cat-file -e "$upstream^{commit}" 2>/dev/null; then
-  if [[ $(git rev-parse --is-shallow-repository) == true ]]; then
-    git fetch --no-tags --depth=1 origin "$upstream"
-  else
-    git fetch --no-tags origin "$upstream"
-  fi
+# A CI checkout is shallow and holds only the commit under test. UPSTREAM's commit comes first, so main's fetch stops there.
+if [[ $(git rev-parse --is-shallow-repository) == true ]] && ! git cat-file -e "$upstream^{commit}" 2>/dev/null; then
+  git fetch --no-tags --depth=1 origin "$upstream" || fail "origin has no commit $upstream."
 fi
+git fetch --no-tags origin main || fail "can't fetch main from origin."
+main=$(git rev-parse FETCH_HEAD)
+git merge-base --is-ancestor "$upstream" "$main" 2>/dev/null || fail "contract/UPSTREAM names $upstream, which isn't on origin's main ($main)."
 
 if ! git diff --quiet "$upstream" HEAD -- contract ':!contract/UPSTREAM'; then
   git diff --stat "$upstream" HEAD -- contract ':!contract/UPSTREAM' >&2 || true

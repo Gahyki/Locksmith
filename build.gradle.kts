@@ -77,6 +77,7 @@ val repoRules = tasks.register("repoRules") {
             val text = yaml(raw)
             rule(!Regex("\\b(?:pull_request_target|workflow_run)\\b").containsMatchIn(text), "$name runs on pull_request_target or workflow_run")
             rule(!Regex("^\\s*cache:", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE)).containsMatchIn(text), "$name sets a cache: input, which restores a cache")
+            rule(!Regex("org\\.gradle\\.dependency\\.verification").containsMatchIn(text), "$name sets org.gradle.dependency.verification, which can turn dependency verification off")
             for (step in text.split(steps).drop(1)) {
                 if (Regex("^(?: {8})?uses: actions/checkout@", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE)).containsMatchIn(step)) {
                     rule(
@@ -127,8 +128,16 @@ val repoRules = tasks.register("repoRules") {
 
             val pinJob = Regex("^jobs:\n(?: .*\n)*?  contract-pin:\n((?: {4}.*\n)*)", RegexOption.MULTILINE).find(ci)?.groupValues?.get(1).orEmpty()
             rule(pinJob.isNotEmpty(), "ci-kotlin.yml has no contract-pin job")
-            rule(!Regex("^ {4}(?:if|continue-on-error):", RegexOption.MULTILINE).containsMatchIn(pinJob), "ci-kotlin.yml: the contract-pin job has if: or continue-on-error")
+            rule(
+                !Regex("^ {4}(?:if|continue-on-error|defaults):", RegexOption.MULTILINE).containsMatchIn(pinJob),
+                "ci-kotlin.yml: the contract-pin job has if:, continue-on-error or defaults",
+            )
             rule(pinJob.split(steps).drop(1).any { it == "run: tools/contract-pin.sh\n" }, "ci-kotlin.yml: no step in the contract-pin job runs only tools/contract-pin.sh")
+            val checkout = Regex("(?:name: .*\n {8})?uses: actions/checkout@[0-9a-f]{40} # v\\d+\\.\\d+\\.\\d+\n {8}with:\n {10}persist-credentials: false\n")
+            rule(
+                listOf(checkJob, pinJob).flatMap { it.split(steps).drop(1) }.filter { "actions/checkout@" in it }.all { checkout.matches(it) },
+                "ci-kotlin.yml: a checkout step in check or contract-pin has an input other than persist-credentials: false, so it may not check out the commit under test",
+            )
             val range = root.resolve(javaRange).takeIf { it.isFile }?.readText()?.let { source ->
                 val bound = { name: String -> Regex("const val $name = (\\d+)\n").find(source)?.groupValues?.get(1)?.toInt() }
                 bound("OLDEST")?.let { oldest -> bound("NEWEST")?.let { newest -> (oldest..newest).toList() } }
@@ -136,10 +145,15 @@ val repoRules = tasks.register("repoRules") {
             rule(range != null, "$javaRange has no OLDEST and NEWEST to read")
             val installed = Regex("^ {10}java-version: \\|\n((?: {12}\\d+\n)+)", RegexOption.MULTILINE).find(pinJob)?.groupValues?.get(1)
                 ?.lines()?.filter { it.isNotBlank() }?.map { it.trim().toInt() }
-            val tested = Regex("^ {10}for java in ([\\d ]+); do\n", RegexOption.MULTILINE).find(pinJob)?.groupValues?.get(1)?.split(" ")?.map { it.toInt() }
+            // The whole step, so nothing in it or on it lets a major's failure through.
+            val loop = Regex(
+                """(?:name: .*\n {8})?run: \|\n {10}for java in (\d+(?: \d+)*); do\n {12}\./gradlew --no-daemon :locksmith-core:test -PtestJava="\${'$'}java" """ +
+                    """-Dorg\.gradle\.java\.installations\.fromEnv="JAVA_HOME_\${'$'}\{java}_X64"\n {10}done\n(?: {8}name: .*\n)?""",
+            )
+            val tested = pinJob.split(steps).drop(1).firstNotNullOfOrNull { loop.matchEntire(it) }?.groupValues?.get(1)?.split(" ")?.map { it.toInt() }
             rule(
                 range != null && installed?.sorted() == range && tested == range,
-                "ci-kotlin.yml: the contract-pin job doesn't install and test exactly the Java majors JavaRange allows, $range, in a `for java in` loop",
+                "ci-kotlin.yml: the contract-pin job doesn't install the Java majors JavaRange allows, $range, and test each in a step that is exactly AGENTS.md's `for java in` loop",
             )
         }
 
@@ -170,6 +184,12 @@ val verifyContract = tasks.register("verifyContract") {
     }
 }
 
+val contractPinTest = tasks.register<Exec>("contractPinTest") {
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    description = "Runs tools/contract-pin.sh in throwaway repos and checks what it accepts and refuses."
+    commandLine("bash", "tools/contract-pin-test.sh")
+}
+
 tasks.check {
-    dependsOn(repoRules, verifyContract)
+    dependsOn(repoRules, verifyContract, contractPinTest)
 }
