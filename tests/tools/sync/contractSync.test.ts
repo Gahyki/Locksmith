@@ -374,10 +374,11 @@ test("the script refuses a command it doesn't know", () => {
   for (const args of [[], ["sync"], ["drift", "x"], ["push"]]) assert.equal(run(dir, ...args).status, 2, args.join(" "));
 });
 
-/** The `run: |` script of the contract sync step named `name`, as bash gets it. */
+/** The `run: |` script of the contract sync step named `name`, as bash gets it. The step must say `shell: bash`. */
 function runBlock(name: string) {
   const found = workflow.match(new RegExp(`^ {6}- name: ${name}\\n(?: {8}.*\\n)*? {8}run: \\|\\n((?: {10}.*\\n)+)`, "m"));
   assert.ok(found, name);
+  assert.match(found[0], /^ {8}shell: bash$/m, name);
   return found[1].replace(/^ {10}/gm, "");
 }
 
@@ -389,7 +390,7 @@ const pushEnv = {
   OPEN: workflow.match(/^ {6}OPEN: '(.*)'$/m)?.[1] ?? "",
 };
 
-/** Runs a step's script with bash as GitHub does, git sent to `remote` for github.com, and `gh` a stand-in that logs its calls. */
+/** Runs a step's script as GitHub runs `shell: bash`, git sent to `remote` for github.com, and `gh` a stand-in that logs its calls. */
 function bash(stepName: string, cwd: string, remote: string, extra: Record<string, string>, status = 0) {
   mkdirSync(cwd, { recursive: true });
   const temp = fresh("runner-temp");
@@ -454,7 +455,7 @@ const tools = Object.fromEntries(["contractSync.mjs", "cases.mjs"].map((name) =>
 
 const listCall = { args: ["api", "repos/owner/repo/pulls?state=open&base=kotlin&head=owner:contract-sync", "--jq", pushEnv.OPEN] };
 
-test("the workflow's steps, run with bash: the push job pushes only contract-sync, opens the PR, updates it next time, and closes it once kotlin is in step", () => {
+test("the workflow's steps, run with bash: the push job pushes only contract-sync, opens the PR, updates it next time, and closes it and deletes its branch once kotlin is in step", () => {
   const remote = origin();
   const main = push(remote, "main", { ...mainFiles(), ...tools }, mainModes);
   const kotlin = push(remote, "kotlin", kotlinFiles);
@@ -493,10 +494,11 @@ test("the workflow's steps, run with bash: the push job pushes only contract-syn
     listCall,
     { args: ["api", "repos/owner/repo/issues/7/comments", "-f", "body=kotlin's contract/ already matches main's, so this PR is no longer needed.", "--jq", ".html_url"] },
     { args: ["api", "-X", "PATCH", "repos/owner/repo/pulls/7", "-f", "state=closed", "--jq", ".html_url"] },
+    { args: ["api", "-X", "DELETE", "repos/owner/repo/git/refs/heads/contract-sync"] },
   ]);
 });
 
-test("the push step refuses a hand-off that isn't one commit on kotlin bringing main's contract/, and pushes one whose main and kotlin moved on", () => {
+test("the push step refuses a hand-off that isn't one commit on kotlin bringing main's contract/, and pushes one whose main and kotlin moved on outside contract/", () => {
   const remote = origin();
   const main = push(remote, "main", { ...mainFiles(), ...tools }, mainModes);
   const kotlin = push(remote, "kotlin", kotlinFiles);
@@ -508,13 +510,14 @@ test("the push step refuses a hand-off that isn't one commit on kotlin bringing 
   execFileSync("git", ["init", "--quiet", scratch], { env });
   git(scratch, "fetch", "--quiet", `file://${remote}`, "refs/heads/main:refs/remotes/origin/main", "refs/heads/kotlin:refs/remotes/origin/kotlin");
   execFileSync("git", ["unpack-objects", "-q"], { cwd: scratch, env, input: Buffer.from(handOff.objects, "base64") });
-  /** A commit on `parents` whose tree is `base`'s with `changes` (path -> content). */
-  const commit = (base: string, parents: string[], changes: Record<string, string> = {}) => {
+  /** A commit on `parents` whose tree is `base`'s with `changes` (path -> content, or [mode, content]). */
+  const commit = (base: string, parents: string[], changes: Record<string, string | [string, string]> = {}) => {
     const index = { ...env, GIT_INDEX_FILE: join(scratch, ".git", `index-${++count}`) };
     execFileSync("git", ["read-tree", base], { cwd: scratch, env: index });
-    for (const [path, text] of Object.entries(changes)) {
+    for (const [path, change] of Object.entries(changes)) {
+      const [mode, text] = typeof change === "string" ? ["100644", change] : change;
       const blob = execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: scratch, env, input: text, encoding: "utf8" }).trim();
-      execFileSync("git", ["update-index", "--add", "--cacheinfo", `100644,${blob},${path}`], { cwd: scratch, env: index });
+      execFileSync("git", ["update-index", "--add", "--replace", "--cacheinfo", `${mode},${blob},${path}`], { cwd: scratch, env: index });
     }
     const tree = execFileSync("git", ["write-tree"], { cwd: scratch, env: index, encoding: "utf8" }).trim();
     return git(scratch, "commit-tree", ...parents.flatMap((parent) => ["-p", parent]), "-m", `made ${count}`, tree).trim();
@@ -528,6 +531,11 @@ test("the push step refuses a hand-off that isn't one commit on kotlin bringing 
     ["names a main commit that main doesn't have", { COMMIT: commit(handOff.commit, [kotlin], { "contract/UPSTREAM": `${elsewhere}\n` }), MAIN: elsewhere, KOTLIN: kotlin }],
     ["names a kotlin commit that kotlin doesn't have", { COMMIT: commit(handOff.commit, [otherKotlin], { "build.gradle.kts": "other\n" }), MAIN: main, KOTLIN: otherKotlin }],
     ["doesn't have that kotlin commit as its only parent", { COMMIT: commit(handOff.commit, [kotlin, main]), MAIN: main, KOTLIN: kotlin }],
+    ["has a contract/UPSTREAM that isn't a plain file", { COMMIT: commit(handOff.commit, [kotlin], { "contract/UPSTREAM": ["120000", main] }), MAIN: main, KOTLIN: kotlin }],
+    [
+      "has a conformance/pending.txt that isn't a plain file",
+      { COMMIT: commit(handOff.commit, [kotlin], { "conformance/pending.txt/run.sh": ["100755", "#!/bin/sh\n"] }), MAIN: main, KOTLIN: kotlin },
+    ],
     ["has a contract/UPSTREAM that doesn't name that main commit", { COMMIT: commit(handOff.commit, [kotlin], { "contract/UPSTREAM": `${kotlin}\n` }), MAIN: main, KOTLIN: kotlin }],
     ["has a contract/ that differs from that main commit's", { COMMIT: commit(handOff.commit, [kotlin], { "contract/VERSION": "9.9.9\n" }), MAIN: main, KOTLIN: kotlin }],
     ["changes kotlin outside contract/ and conformance/pending.txt", { COMMIT: commit(handOff.commit, [kotlin], { "build.gradle.kts": "other\n" }), MAIN: main, KOTLIN: kotlin }],
@@ -546,4 +554,11 @@ test("the push step refuses a hand-off that isn't one commit on kotlin bringing 
   git(scratch, "push", "--quiet", `file://${remote}`, `${later[0]}:refs/heads/main`, `${later[1]}:refs/heads/kotlin`);
   assert.equal(bash(pushStep, fresh("workspace"), remote, fromBuild(handOff)).calls.length, 2);
   assert.equal(git(remote, "rev-parse", "refs/heads/contract-sync").trim(), handOff.commit);
+
+  // main's contract/ moves on too: the build job's main commit is still on main, but its contract/ is no longer main's.
+  const moved = commit(later[0], [later[0]], { "contract/VERSION": "9.9.9\n" });
+  git(scratch, "push", "--quiet", `file://${remote}`, `${moved}:refs/heads/main`);
+  const stale = bash(pushStep, fresh("workspace"), remote, fromBuild(handOff), 1);
+  assert.equal(stale.out, `::error::Not pushed: the build job's commit ${handOff.commit} names a main commit whose contract/ isn't main's now.\n`);
+  assert.deepEqual(stale.calls, []);
 });
