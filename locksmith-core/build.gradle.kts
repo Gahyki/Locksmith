@@ -11,7 +11,6 @@ kotlin {
 
 dependencies {
     implementation(libs.bouncycastle)
-    implementation(libs.java.otp)
     implementation(libs.jackson.core)
 
     testImplementation(platform(libs.junit.bom))
@@ -20,8 +19,16 @@ dependencies {
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 
+tasks.processTestResources {
+    from(rootProject.layout.projectDirectory.dir("contract/vectors")) { into("vectors") }
+}
+
 tasks.test {
     useJUnitPlatform()
+    // contract-pin runs the tests again on each Java major JavaRange allows: -PtestJava=<major>. The root build checks it.
+    providers.gradleProperty("testJava").orNull?.let { major ->
+        javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(major) }
+    }
     testLogging {
         events("failed", "skipped")
         exceptionFormat = TestExceptionFormat.FULL

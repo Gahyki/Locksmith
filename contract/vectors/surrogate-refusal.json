@@ -1,0 +1,93 @@
+{
+  "description": "Every config string value is refused when it holds U+FFFD or a UTF-16 surrogate that isn't half of a pair; any other value passes this rule (and then meets its own key's rules). The strings are given as UTF-16 code units, since a lone surrogate can't be written as UTF-8 JSON text. Why: TextEncoder writes U+FFFD for a lone surrogate and Java's getBytes(UTF_8) writes ?, so a hash over the text would differ between branches.",
+  "cases": [
+    {
+      "name": "plain ASCII",
+      "utf16": [
+        65,
+        99,
+        109,
+        101
+      ],
+      "refused": false
+    },
+    {
+      "name": "an empty string",
+      "utf16": [],
+      "refused": false
+    },
+    {
+      "name": "a BMP letter",
+      "utf16": [
+        65,
+        233
+      ],
+      "refused": false
+    },
+    {
+      "name": "a surrogate pair",
+      "utf16": [
+        65,
+        55357,
+        56593
+      ],
+      "refused": false
+    },
+    {
+      "name": "U+FFFD",
+      "utf16": [
+        65,
+        65533
+      ],
+      "refused": true
+    },
+    {
+      "name": "a lone high surrogate at the end",
+      "utf16": [
+        65,
+        55357
+      ],
+      "refused": true
+    },
+    {
+      "name": "a lone high surrogate before a letter",
+      "utf16": [
+        55357,
+        65
+      ],
+      "refused": true
+    },
+    {
+      "name": "a lone low surrogate",
+      "utf16": [
+        65,
+        56593
+      ],
+      "refused": true
+    },
+    {
+      "name": "a pair in the wrong order",
+      "utf16": [
+        56593,
+        55357
+      ],
+      "refused": true
+    },
+    {
+      "name": "two high surrogates and one low",
+      "utf16": [
+        55357,
+        55357,
+        56593
+      ],
+      "refused": true
+    },
+    {
+      "name": "U+FFFE is not U+FFFD",
+      "utf16": [
+        65534
+      ],
+      "refused": false
+    }
+  ]
+}

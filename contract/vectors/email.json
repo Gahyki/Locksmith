@@ -1,0 +1,191 @@
+{
+  "description": "The account email rule is zod 4.6.7's z.email() pattern, ^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$. The new-email rule is the account email rule plus: at most 254 characters, a local part of at most 64, every domain label before the last matching [A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?, and a last label of 2-63 letters. Both accept only printable ASCII. Each pattern matches the whole value, so a line break at the end fails it. Emails are stored and compared ASCII-lowercased; nothing is trimmed.",
+  "cases": [
+    {
+      "email": "ana@acme.example",
+      "account": true,
+      "newEmail": true,
+      "why": "plain"
+    },
+    {
+      "email": "Ana.Lee@Acme.Example",
+      "account": true,
+      "newEmail": true,
+      "why": "upper case is kept here and lowercased where it is stored"
+    },
+    {
+      "email": "ana+tag_1@sub.acme.example",
+      "account": true,
+      "newEmail": true,
+      "why": "+ and _ in the local part, a subdomain"
+    },
+    {
+      "email": "o'brien@acme.example",
+      "account": true,
+      "newEmail": true,
+      "why": "an apostrophe inside the local part"
+    },
+    {
+      "email": "o'@acme.example",
+      "account": false,
+      "newEmail": false,
+      "why": "an apostrophe at the end of the local part"
+    },
+    {
+      "email": ".ana@acme.example",
+      "account": false,
+      "newEmail": false,
+      "why": "a leading dot"
+    },
+    {
+      "email": "ana..lee@acme.example",
+      "account": false,
+      "newEmail": false,
+      "why": "two dots"
+    },
+    {
+      "email": "ana@localhost",
+      "account": false,
+      "newEmail": false,
+      "why": "no dot in the domain"
+    },
+    {
+      "email": "ana@acme.c",
+      "account": false,
+      "newEmail": false,
+      "why": "a one-letter last label"
+    },
+    {
+      "email": "ana@acme.123",
+      "account": false,
+      "newEmail": false,
+      "why": "a last label of digits"
+    },
+    {
+      "email": "ana@-acme.example",
+      "account": false,
+      "newEmail": false,
+      "why": "a label that starts with a hyphen"
+    },
+    {
+      "email": "ana@acme-.example",
+      "account": true,
+      "newEmail": false,
+      "why": "a label that ends with a hyphen: the account rule takes it"
+    },
+    {
+      "email": "ana@acme_x.example",
+      "account": false,
+      "newEmail": false,
+      "why": "an underscore in the domain"
+    },
+    {
+      "email": "ana@xn--bcher-kva.example",
+      "account": true,
+      "newEmail": true,
+      "why": "an internationalized domain written in ASCII"
+    },
+    {
+      "email": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@acme.example",
+      "account": true,
+      "newEmail": true,
+      "why": "a 64-character local part"
+    },
+    {
+      "email": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@acme.example",
+      "account": true,
+      "newEmail": false,
+      "why": "a 65-character local part: the account rule takes it"
+    },
+    {
+      "email": "ana@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.example",
+      "account": true,
+      "newEmail": false,
+      "why": "a 64-character label: the account rule takes it"
+    },
+    {
+      "email": "ana@acme.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "account": true,
+      "newEmail": true,
+      "why": "a 63-letter last label"
+    },
+    {
+      "email": "ana@acme.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "account": true,
+      "newEmail": false,
+      "why": "a 64-letter last label: the account rule takes it"
+    },
+    {
+      "email": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ddddddddddddddddddddddddddddddddddddddddddddddddddddd.example",
+      "account": true,
+      "newEmail": true,
+      "why": "254 characters"
+    },
+    {
+      "email": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.dddddddddddddddddddddddddddddddddddddddddddddddddddddd.example",
+      "account": true,
+      "newEmail": false,
+      "why": "255 characters: the account rule takes it"
+    },
+    {
+      "email": "änne@acme.example",
+      "account": false,
+      "newEmail": false,
+      "why": "a non-ASCII local part"
+    },
+    {
+      "email": "Kim@acme.example",
+      "account": false,
+      "newEmail": false,
+      "why": "a Kelvin sign, which lowercases to k"
+    },
+    {
+      "email": "ana@bücher.example",
+      "account": false,
+      "newEmail": false,
+      "why": "a non-ASCII domain"
+    },
+    {
+      "email": "ana @acme.example",
+      "account": false,
+      "newEmail": false,
+      "why": "a space"
+    },
+    {
+      "email": " ana@acme.example",
+      "account": false,
+      "newEmail": false,
+      "why": "a leading space: nothing is trimmed"
+    },
+    {
+      "email": "ana@acme.example.",
+      "account": false,
+      "newEmail": false,
+      "why": "a trailing dot"
+    },
+    {
+      "email": "ana@acme.example\n",
+      "account": false,
+      "newEmail": false,
+      "why": "a line break at the end: each pattern matches the whole value"
+    },
+    {
+      "email": "ana@acme.example\r\n",
+      "account": false,
+      "newEmail": false,
+      "why": "CR LF at the end"
+    },
+    {
+      "email": "ana@@acme.example",
+      "account": false,
+      "newEmail": false,
+      "why": "two @"
+    },
+    {
+      "email": "",
+      "account": false,
+      "newEmail": false,
+      "why": "empty"
+    }
+  ]
+}
