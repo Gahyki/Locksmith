@@ -1,6 +1,7 @@
 // What counts as mail (CONTRACT.md, Config): a Mailer in code, or the SMTP env with the SMTP adapter present.
 import { integerFromText, isNewEmail, wellFormed } from "./parse.js";
 import { Redacted } from "./redact.js";
+import { SMTP_ENV_NAMES } from "./schema.js";
 import type { MailTransport } from "./types.js";
 
 export interface SmtpRead {
@@ -11,8 +12,8 @@ export interface SmtpRead {
 /** The SMTP env's rules (V10, V14). values holds only the SMTP names that are set. */
 export function readSmtp(values: Readonly<Record<string, string>>): SmtpRead {
   const problems: SmtpRead["problems"][number][] = [];
-  for (const name of ["LOCKSMITH_SMTP_HOST", "LOCKSMITH_SMTP_PORT", "LOCKSMITH_SMTP_USER", "LOCKSMITH_SMTP_PASSWORD", "LOCKSMITH_MAIL_FROM"]) {
-    if (values[name] === undefined) problems.push({ rule: "V10", setting: name, reason: "is required once any SMTP env name is set" });
+  for (const name of SMTP_ENV_NAMES) {
+    if (name !== "LOCKSMITH_SMTP_SECURE" && values[name] === undefined) problems.push({ rule: "V10", setting: name, reason: "is required once any SMTP env name is set" });
   }
   for (const [name, value] of Object.entries(values)) {
     if (!wellFormed(value)) problems.push({ rule: "V10", setting: name, reason: "holds U+FFFD or an unpaired surrogate" });

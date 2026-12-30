@@ -67,6 +67,9 @@ export function originOf(text: string): string | undefined {
 /** The host, with its port when it has one, of an origin originOf made. */
 export const hostOf = (origin: string) => origin.slice(origin.indexOf("//") + 2);
 
+/** A host the URL standard reads as an IP address: [::1], or one whose last label is a number (digits, or 0x and hex digits). */
+export const isIpHost = (host: string) => host === "[::1]" || /(?:^|\.)(?:[0-9]+|0x[0-9a-f]*)$/.test(host);
+
 const HOST = /^(\[::1\]|[a-z0-9-]+(?:\.[a-z0-9-]+)*)(?::([1-9][0-9]{0,4}))?$/;
 
 /** network.allowedHosts' rule: a lowercase host or host:port. */

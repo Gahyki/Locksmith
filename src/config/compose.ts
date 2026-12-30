@@ -113,7 +113,7 @@ export function readConfig(parts: ConfigParts, options: ReadOptions = {}): Confi
 
   if (fileValue === undefined) {
     // V28 is then the only problem: no other rule runs.
-    const problems: ConfigProblem[] = [{ rule: "V28", setting: "settings file", reason: "isn't strict JSON: UTF-8 without a BOM, one object, no key twice" }];
+    const problems: ConfigProblem[] = [{ rule: "V28", setting: "settings file", reason: "isn't strict JSON: UTF-8 without a BOM, one object, no key twice, nothing after it, at most 64 levels deep" }];
     const requested = isPlainObject(code) ? code.onInvalid : undefined;
     throws(problems, requested === undefined || requested === null || requested === "off" ? "off" : "throw");
     return { on: false, problems, warnings: [] };

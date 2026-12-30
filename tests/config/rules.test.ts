@@ -138,7 +138,12 @@ const ROWS: Row[] = [
   ["V18 a cookieDomain that isn't baseURL's", { ...ACME, relax: { cookieDomain: "evil.example" } }, OWNER_ENV, {}, ["V18"]],
   ["V18 a cookieDomain that only ends like baseURL's", { ...ACME, relax: { cookieDomain: "cme.example" } }, OWNER_ENV, {}, ["V18"]],
   ["V18 a cookieDomain with a colon, though it is baseURL's host", { ...ACME, relax: { cookieDomain: "[::1]" } }, { ...OWNER_ENV, LOCKSMITH_BASE_URL: "http://[::1]:3000" }, {}, ["V18"]],
+  ["V18 a cookieDomain that ends an IPv4 host", { ...ACME, relax: { cookieDomain: "0.0.1" } }, { ...OWNER_ENV, LOCKSMITH_BASE_URL: "http://127.0.0.1:3000" }, {}, ["V18"]],
+  ["V18 a cookieDomain that is an IPv4 host's last label", { ...ACME, relax: { cookieDomain: "1" } }, { ...OWNER_ENV, LOCKSMITH_BASE_URL: "http://127.0.0.1:3000" }, {}, ["V18"]],
+  ["V18 a cookieDomain that ends a host whose last label is hex", { ...ACME, relax: { cookieDomain: "0x1" } }, { ...OWNER_ENV, LOCKSMITH_BASE_URL: "https://10.0x1" }, {}, ["V18"]],
+  ["V18 a cookieDomain that is an IPv4 host", { ...ACME, relax: { cookieDomain: "127.0.0.1" } }, { ...OWNER_ENV, LOCKSMITH_BASE_URL: "http://127.0.0.1:3000" }, {}, []],
   ["V18 a cookieDomain that is baseURL's host", { ...ACME, relax: { cookieDomain: "acme.example" } }, OWNER_ENV, {}, []],
+  ["V18 a cookieDomain parent of a host whose last label ends in a digit", { ...ACME, relax: { cookieDomain: "acme.web3" } }, { ...OWNER_ENV, LOCKSMITH_BASE_URL: "https://app.acme.web3" }, {}, []],
   ["V18 a cookieDomain that is a parent of it", { ...ACME, relax: { cookieDomain: "acme.example" } }, { ...OWNER_ENV, LOCKSMITH_BASE_URL: "https://app.acme.example" }, {}, []],
   ["V18 googleSignUpAnyVerifiedEmail that isn't a boolean", { ...ACME, relax: { googleSignUpAnyVerifiedEmail: "true" } }, OWNER_ENV, {}, ["V18"]],
 
@@ -157,6 +162,17 @@ const ROWS: Row[] = [
 
 test("each check inside each V-rule refuses the input just past it and accepts its bound", () => {
   for (const [what, file, env, code, want] of ROWS) assert.deepEqual(rules(read(file, env, code)), want, what);
+});
+
+test("relax.cookieDomain's reasons: a host name, the host itself on an IP address, else the host or a parent", () => {
+  const reason = (cookieDomain: string, base: string) => {
+    const result = read({ ...ACME, relax: { cookieDomain } }, { ...OWNER_ENV, LOCKSMITH_BASE_URL: base });
+    return "thrown" in result || result.on ? undefined : result.problems.map((problem) => problem.reason);
+  };
+  assert.deepEqual(reason("[::1]", "http://[::1]:3000"), ["must be a lowercase host name: no port, no IPv6 address"]);
+  assert.deepEqual(reason("localhost", "http://[::1]:3000"), ["must be baseURL's host itself: an IP address has no parent"]);
+  assert.deepEqual(reason("0.0.1", "http://127.0.0.1:3000"), ["must be baseURL's host itself: an IP address has no parent"]);
+  assert.deepEqual(reason("evil.example", "https://acme.example"), ["must be baseURL's host or a parent of it"]);
 });
 
 test("an odd value in any key of the settings file only ever gives problems: no other throw, and none at all under onInvalid off", () => {

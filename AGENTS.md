@@ -81,7 +81,7 @@ This is security work, and TypeScript flags none of it. Find every place by hand
 | `server/mailer.ts` | SMTP settings and `sendOwnerAlert`. |
 | `server/totpSecret.ts` | Decrypts a stored TOTP secret, to tell a wrong `BETTER_AUTH_SECRET`. |
 | `server/index.ts` | The long-running API (`dev:api`, `start:api`). Loads `.env`. Binds `127.0.0.1` unless `HOST` names another address. |
-| `src/config/` | The library's config reader, not wired into `server/` yet: the settings file as strict JSON, `fromEnv`, the code part, every V-rule of `contract/config/options.json`, the derived values and routes, the fingerprint, and settings that print no secret. |
+| `src/config/` | The library's config reader, not wired into `server/` yet: the settings file as strict JSON, `fromEnv`, the code part, every V-rule `contract/config/options.json` gives the TypeScript reader, the derived values and routes, the fingerprint, and settings that print no secret. |
 | `src/totp/module.ts` | `totp()`, the TOTP module's options. No behaviour yet. |
 | `db/migrations/` | The schema, applied in name order by `npm run db:migrate`. |
 | `scripts/create-owner.ts`, `reset-owner.ts`, `check-owner.ts`, `sign-out-owner.ts`, `invite.ts` | The `owner:*` entry points. |

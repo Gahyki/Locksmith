@@ -15,6 +15,7 @@ import {
   isCookiePrefix,
   isHost,
   isInteger,
+  isIpHost,
   isNewEmail,
   isPage,
   isPlainObject,
@@ -50,10 +51,8 @@ const integer = (min: number, max: number) => (given: Given): Read<number> => {
   return value >= min && value <= max ? ok(value) : no(`must be from ${min} to ${max}`);
 };
 
-const boolean = (given: Given): Read<boolean> => {
-  const value = given.part !== "env" ? given.value : given.value === "true" ? true : given.value === "false" ? false : undefined;
-  return typeof value === "boolean" ? ok(value) : no("must be true or false");
-};
+// No boolean key has an env home.
+const boolean = (given: Given): Read<boolean> => (typeof given.value === "boolean" ? ok(given.value) : no("must be true or false"));
 
 const list = (given: Given): Read<string[]> => {
   const items: unknown = given.part === "env" ? String(given.value).split(",") : given.value;
@@ -252,10 +251,14 @@ export function validate(collected: Collected, env: EnvPart, smtpAdapterPresent:
   );
   const sessionMaxAgeSeconds = value("relax.sessionMaxAgeSeconds", "V18", integer(300, 2_592_000), undefined);
   const disableBudgets = value("relax.disableBudgets", "V18", listOf(BUDGET_NAMES, "may hold only budget names"), undefined);
-  const cookieDomain = value("relax.cookieDomain", "V18", textWhere(isHost, "must be baseURL's host or a parent of it"), undefined);
+  const cookieName = (name: string) => isHost(name) && !name.includes(":");
+  const cookieDomain = value("relax.cookieDomain", "V18", textWhere(cookieName, "must be a lowercase host name: no port, no IPv6 address"), undefined);
   if (cookieDomain !== undefined && baseURL !== undefined) {
+    // RFC 6265 domain-match: only a host name has parents.
     const host = hostOf(baseURL).replace(/:[0-9]+$/, "");
-    if (cookieDomain.includes(":") || (host !== cookieDomain && !host.endsWith(`.${cookieDomain}`))) problem("V18", "relax.cookieDomain", "must be baseURL's host or a parent of it");
+    if (isIpHost(host)) {
+      if (cookieDomain !== host) problem("V18", "relax.cookieDomain", "must be baseURL's host itself: an IP address has no parent");
+    } else if (host !== cookieDomain && !host.endsWith(`.${cookieDomain}`)) problem("V18", "relax.cookieDomain", "must be baseURL's host or a parent of it");
   }
   const googleSignUpAnyVerifiedEmail = value("relax.googleSignUpAnyVerifiedEmail", "V18", boolean, undefined);
 

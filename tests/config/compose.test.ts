@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readConfig } from "../../src/config/compose.js";
-import { fromEnv } from "../../src/config/env.js";
+import { EnvPart, fromEnv } from "../../src/config/env.js";
 import { LocksmithConfigError } from "../../src/config/errors.js";
 import { parseSettingsFile } from "../../src/config/file.js";
 import { smtpAdapterPresent } from "../../src/config/mail.js";
@@ -92,10 +92,33 @@ test("the required keys, and database.url not required next to a consumer pool",
   assert.deepEqual(rules(read(ACME, OWNER_ENV, { relax: { consumerDatabase: {} as never } })), ["V18"]);
 });
 
-test("an empty env value counts as unset", () => {
-  assert.equal(started(read(ACME, { ...OWNER_ENV, LOCKSMITH_ALERT_TO: "", LOCKSMITH_SMTP_HOST: "", LOCKSMITH_OIDC_CLIENTS: "" })).settings.alerts.to, null);
+test("an empty env value counts as unset, and the env part keeps only the names Locksmith reads, however it is built", () => {
   assert.deepEqual(rules(read(ACME, { LOCKSMITH_OWNER_EMAIL: "", BETTER_AUTH_SECRETS: "" })), []);
   assert.deepEqual(rules(read(ACME, { BETTER_AUTH_TRUSTED_ORIGINS: "https://x.example" })), ["V11"]);
+  const empty = ["LOCKSMITH_OIDC_CLIENTS", "LOCKSMITH_ALERT_TO", "LOCKSMITH_SMTP_HOST", "BETTER_AUTH_SECRETS"].map((name): [string, string] => [name, ""]);
+  const built = new EnvPart(new Map([...Object.entries({ ...BASE_ENV, ...OWNER_ENV }), ...empty, ["PATH", "/usr/bin"]]));
+  assert.deepEqual(built.names(), ["LOCKSMITH_BASE_URL", "LOCKSMITH_DATABASE_URL", "LOCKSMITH_OWNER_EMAIL", "LOCKSMITH_SECRET"]);
+  started(readParts({ file: ACME, env: built }));
+});
+
+test("a started config carries the values the fingerprint leaves out: both database URLs, poolMax, onEvent and SMTP secure", () => {
+  const onEvent = () => {};
+  const pooled = "postgres://u:p@db.acme.example/app?sslmode=require";
+  const unpooled = "postgres://u:p@direct.acme.example/app?sslmode=verify-full";
+  const given = started(read({ ...ACME, database: { poolMax: 7 } }, { ...OWNER_ENV, LOCKSMITH_DATABASE_URL: pooled, LOCKSMITH_DATABASE_URL_UNPOOLED: unpooled }, { onEvent })).settings;
+  assert.equal(given.database.url?.reveal(), "postgres://u:p@db.acme.example/app?sslmode=verify-full");
+  assert.equal(given.database.migrationUrl?.reveal(), unpooled);
+  assert.equal(given.database.poolMax, 7);
+  assert.equal(given.onEvent, onEvent);
+  const defaults = started(read(ACME, OWNER_ENV)).settings;
+  assert.equal(defaults.database.url?.reveal(), BASE_ENV.LOCKSMITH_DATABASE_URL);
+  assert.deepEqual([defaults.database.migrationUrl, defaults.database.poolMax, defaults.onEvent], [null, 5, null]);
+  const { LOCKSMITH_SMTP_SECURE: _, ...unsecured } = SMTP_ENV;
+  // SECURE=false is pinned with the whole transport below.
+  for (const [env, secure] of [[{ ...SMTP_ENV, LOCKSMITH_SMTP_SECURE: "true" }, true], [unsecured, null]] as const) {
+    const { transport } = started(read(ACME, { ...OWNER_ENV, ...env })).settings.mail;
+    assert.equal(transport?.kind === "smtp" && transport.secure, secure, String(secure));
+  }
 });
 
 test("V11 also reads the process env Better Auth reads, whatever the parts hold", () => {
@@ -165,7 +188,7 @@ test("V28 is the only rule that runs on a file that isn't strict JSON, so an oid
   ] as const) {
     const off = read('{"siteName":"Acme","oidc":{}', { ...OWNER_ENV, ...env }, code as CodeConfig);
     assert.ok(!("thrown" in off) && !off.on);
-    assert.deepEqual(rules(off), ["V28"]);
+    assert.deepEqual(off.problems, [{ rule: "V28", setting: "settings file", reason: "isn't strict JSON: UTF-8 without a BOM, one object, no key twice, nothing after it, at most 64 levels deep" }]);
     const thrown = read("{", { ...OWNER_ENV, ...env }, { ...code, onInvalid: "throw" } as CodeConfig);
     assert.ok("thrown" in thrown);
     assert.deepEqual(rules(thrown), ["V28"]);

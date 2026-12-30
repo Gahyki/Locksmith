@@ -8,7 +8,7 @@ export class EnvPart {
   readonly #values: ReadonlyMap<string, string>;
 
   constructor(values: ReadonlyMap<string, string>) {
-    this.#values = values;
+    this.#values = new Map([...values].filter(([name, value]) => (name.startsWith("LOCKSMITH_") || OTHER_NAMES.has(name)) && value !== ""));
   }
 
   get(name: string): string | undefined {
@@ -29,9 +29,5 @@ export class EnvPart {
 }
 
 export function fromEnv(env: Readonly<Record<string, string | undefined>>): EnvPart {
-  const values = new Map<string, string>();
-  for (const [name, value] of Object.entries(env)) {
-    if ((name.startsWith("LOCKSMITH_") || OTHER_NAMES.has(name)) && typeof value === "string" && value !== "") values.set(name, value);
-  }
-  return new EnvPart(values);
+  return new EnvPart(new Map(Object.entries(env).filter((entry): entry is [string, string] => typeof entry[1] === "string")));
 }
