@@ -1,0 +1,23 @@
+[versions]
+kotlin = "2.5.0"
+bouncycastle = "1.87"
+java-otp = "1.0.0"
+# Jackson, JUnit and AssertJ at the versions Spring Boot 4.2.1 manages.
+jackson = "3.1.9"
+junit = "6.1.3"
+assertj = "3.27.7"
+
+[libraries]
+# SCrypt, XChaCha20-Poly1305 and Base32, matching Better Auth's stored formats.
+bouncycastle = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
+# HOTP over a raw key, which Better Auth's TOTP secret is.
+java-otp = { module = "com.eatthepath:java-otp", version.ref = "java-otp" }
+# Streaming only, for the strict JSON reader.
+jackson-core = { module = "tools.jackson.core:jackson-core", version.ref = "jackson" }
+junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+assertj-core = { module = "org.assertj:assertj-core", version.ref = "assertj" }
+
+[plugins]
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }

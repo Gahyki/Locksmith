@@ -12,3 +12,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "locksmith"
+
+include("locksmith-core")
