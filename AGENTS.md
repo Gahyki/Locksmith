@@ -105,7 +105,8 @@ TEST_DATABASE_URL=postgres://postgres:localtest@127.0.0.1:5433/postgres npm test
 | Test | Holds together |
 |---|---|
 | `tests/config/unitTests.test.ts` | Test file layout and the `npm test` glob. |
-| `tests/config/dependabot.test.ts` | `.github/dependabot.yml`'s `auth` group, `package.json`'s exact versions, Better Auth's tree in `package-lock.json`, and `@better-auth/utils`'s version. |
+| `tests/config/dependabot.test.ts` | `.github/dependabot.yml`'s `auth` group, `package.json`'s exact versions (`.npmrc` sets `save-exact`), Better Auth's tree in `package-lock.json`, and the versions of `@better-auth/core` and `@better-auth/utils`. |
+| `tests/config/workflows.test.ts` | The guards in `.github/workflows/`: `better-auth-gate` (no job-level `if`, the same Postgres step as `backend-tests`), and auto-merge's base check, tree check and write token; the tree script's `unchanged` word. |
 | `tests/db/authSchema.test.ts`, `migrationsPostgres.test.ts` | `db/migrations/` and the auth options. |
 | `tests/scripts/ownerScripts.test.ts` | `APP_HOST` and `docs/sign-in.md`'s `BETTER_AUTH_URL` line. |
 | Tests that read `docs/sign-in.md` | Its quoted prompts, log lines and SQL (`auth.test.ts`, `ownerScripts*.test.ts`, `registrationPostgres.test.ts`, `migrationsPostgres.test.ts`). |
@@ -120,4 +121,3 @@ TEST_DATABASE_URL=postgres://postgres:localtest@127.0.0.1:5433/postgres npm test
 - **The scripts don't read `.env`.** Only `server/index.ts` loads it into `process.env`. `db:migrate` and `owner:*` use what the shell exports and ask on a terminal for the rest; with piped input they ask nothing.
 - **One owner.** `AUTH_OWNER_EMAIL` must be the owner account's email, or the owner gets "This account is not allowed here.". `owner:create` refuses a second owner.
 - **The site name and the sign-in host live only in `server/site.ts`.** `docs/sign-in.md` names the host too; change both together.
-- **Exact versions only.** `npm install <package>` writes a `^` range; add `--save-exact`, or `tests/config/dependabot.test.ts` fails.

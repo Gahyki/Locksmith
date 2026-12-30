@@ -11,7 +11,12 @@ const script = fileURLToPath(new URL("../../../tools/gate/betterAuthTree.mjs", i
 const lockfile = fileURLToPath(new URL("../../../package-lock.json", import.meta.url));
 const lock = JSON.parse(readFileSync(lockfile, "utf8"));
 
-type Entry = { version: string; dependencies?: Record<string, string>; peerDependencies?: Record<string, string> };
+type Entry = {
+  version: string;
+  dependencies?: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+};
 
 /** Today's lockfile with one package moved to version 99.0.0, as a Dependabot bump would leave it. */
 function bumped(name: string) {
@@ -100,6 +105,48 @@ test("a package that better-auth starts to depend on counts, even when its entry
   assert.deepEqual(treeChanges(base, head), ["node_modules/better-auth"]);
 });
 
+test("an optional dependency is in the tree", () => {
+  const tree = betterAuthTree(
+    lockOf({
+      "node_modules/better-auth": { version: "1.0.0", optionalDependencies: { a: "1" } },
+      "node_modules/a": { version: "1.0.0" },
+    }),
+  );
+  assert.deepEqual(tree, ["node_modules/a", "node_modules/better-auth"]);
+});
+
+test("each dependency resolves to the closest copy on the way up, at every level", () => {
+  const tree = betterAuthTree(
+    lockOf({
+      "node_modules/better-auth": { version: "1.0.0", dependencies: { a: "1" } },
+      "node_modules/a": { version: "1.0.0", dependencies: { b: "1" } },
+      "node_modules/a/node_modules/b": { version: "1.0.0", dependencies: { c: "1", d: "1" } },
+      "node_modules/a/node_modules/c": { version: "1.0.0" },
+      "node_modules/a/node_modules/b/node_modules/d": { version: "1.0.0", dependencies: { e: "1" } },
+      "node_modules/a/node_modules/b/node_modules/e": { version: "1.0.0" },
+      "node_modules/a/node_modules/e": { version: "2.0.0" },
+      "node_modules/c": { version: "2.0.0" },
+      "node_modules/e": { version: "2.0.0" },
+    }),
+  );
+  assert.deepEqual(tree, [
+    "node_modules/a",
+    "node_modules/a/node_modules/b",
+    "node_modules/a/node_modules/b/node_modules/d",
+    "node_modules/a/node_modules/b/node_modules/e",
+    "node_modules/a/node_modules/c",
+    "node_modules/better-auth",
+  ]);
+});
+
+test("a change to resolved or integrity alone counts", () => {
+  for (const field of ["resolved", "integrity"]) {
+    const head = structuredClone(lock);
+    head.packages["node_modules/zod"][field] += "0";
+    assert.deepEqual(treeChanges(lock, head), ["node_modules/zod"], field);
+  }
+});
+
 test("a peer that isn't installed is left out, and a dependency loop ends", () => {
   const tree = betterAuthTree(
     lockOf({
@@ -118,15 +165,15 @@ test("a lockfile without better-auth, or with a link in the tree, is an error", 
   assert.throws(() => betterAuthTree(linked), /node_modules\/a is a link/);
 });
 
-test("the command line lists the tree, prints nothing for no change and one line per changed package", () => {
+test("the command line lists the tree, prints unchanged for no change and one line per changed package", () => {
   const listed = cli("list", lockfile).trim().split("\n");
   assert.ok(listed.includes(`node_modules/zod ${lock.packages["node_modules/zod"].version}`));
   assert.equal(listed.length, betterAuthTree(lock).length);
 
-  assert.equal(cli("changes", lockfile, lockfile), "");
+  assert.equal(cli("changes", lockfile, lockfile), "unchanged\n");
   const zod = lock.packages["node_modules/zod"].version;
   assert.equal(cli("changes", lockfile, saved("zod.json", bumped("zod"))), `node_modules/zod ${zod} -> 99.0.0\n`);
-  assert.equal(cli("changes", lockfile, saved("typescript.json", bumped("typescript"))), "");
+  assert.equal(cli("changes", lockfile, saved("typescript.json", bumped("typescript"))), "unchanged\n");
 });
 
 test("the command line fails on bad usage or an unreadable lockfile", () => {

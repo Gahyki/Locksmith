@@ -78,7 +78,10 @@ if (import.meta.main) {
     for (const path of betterAuthTree(lock)) console.log(`${path} ${lock.packages[path].version}`);
   } else if (command === "changes" && files.length === 2) {
     const [base, head] = files.map(read);
-    for (const path of treeChanges(base, head)) {
+    const changes = treeChanges(base, head);
+    // The workflows take only this word as "no change", so a run that prints nothing holds the PR.
+    if (changes.length === 0) console.log("unchanged");
+    for (const path of changes) {
       console.log(`${path} ${base.packages[path]?.version ?? "none"} -> ${head.packages[path]?.version ?? "none"}`);
     }
   } else {

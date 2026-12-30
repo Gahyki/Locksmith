@@ -60,24 +60,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # HEAD^1 is the base: the PR's base branch for a PR's merge commit, the previous commit on a push.
+          # HEAD^1 is the base: the PR's base branch for a PR's merge commit, the run that guards a merge.
+          # On a push it is only the previous commit.
           fetch-depth: 2
+      # No npm cache: on an unchanged tree this job would save an empty one under the key the other jobs use.
       - uses: actions/setup-node@v7
         with:
           node-version: 26
-          cache: npm
       - name: Find changes to Better Auth's dependency tree
         id: tree
         run: |
           git show HEAD^1:package-lock.json > "$RUNNER_TEMP/base-lock.json"
           changes=$(node tools/gate/betterAuthTree.mjs changes "$RUNNER_TEMP/base-lock.json" package-lock.json)
-          if [ -n "$changes" ]; then
-            printf '%s\n' "$changes"
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No package in Better Auth's dependency tree changed."
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          fi
+          printf '%s\n' "$changes"
+          if [ "$changes" = unchanged ]; then changed=false; else changed=true; fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
       - if: steps.tree.outputs.changed == 'true'
         run: npm ci
       - name: Start Postgres
