@@ -4,23 +4,21 @@ on:
   push:
     branches: [kotlin]
   pull_request:
-  # For main's contract sync job, which dispatches this on its branch.
+  # For main's contract sync job, which dispatches this on the sync PR's branch.
   workflow_dispatch:
 
 # Pull requests from forks run this as well, so it stays on pull_request, with a read-only token and no secrets.
 permissions:
   contents: read
 
-# Supersede in-flight runs when the same branch/PR is pushed again.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # The required check. Dependency verification (sha256 and PGP) runs on every resolve.
   check:
     runs-on: ubuntu-latest
-    # Measured: 13 s for check with an empty Gradle home, the Gradle download included.
+    # Measured locally: 14 s for check from an empty Gradle home, the Gradle download included.
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

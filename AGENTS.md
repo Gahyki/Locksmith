@@ -11,18 +11,17 @@ This is the `kotlin` branch of Locksmith: the Kotlin implementation, a Spring Bo
 
 - Java 25 (Temurin) and the Gradle wrapper.
 - `./gradlew --no-daemon check` runs what CI runs. `./gradlew help` checks the build files alone.
-- Each module is a `locksmith-*` folder with its own `build.gradle.kts`, included from `settings.gradle.kts`.
-- Artifacts come from Maven Central only, declared once in `settings.gradle.kts`.
+- Artifacts come from Maven Central only, declared once in `settings.gradle.kts`. Build files declare no repositories and no `buildscript` block.
 
 ## Dependency verification
 
-`gradle/verification-metadata.xml` has Gradle check every artifact it resolves, plugins included: its PGP signature against the trusted keys (exported to `gradle/verification-keyring.keys`), and its sha256 where one is listed. Keep both checks on.
+`gradle/verification-metadata.xml` has Gradle check every artifact it resolves, plugins included: its PGP signature against the trusted keys (`--export-keys` writes them to `gradle/verification-keyring.keys`), and its sha256 where one is listed. Keep both checks on. `./gradlew repoRules`, part of `check`, fails if the file is missing (Gradle then verifies nothing), if either check is off, if it trusts artifacts, if verification runs in any mode but strict, or if a build file turns it off.
 
 After adding or bumping a dependency or plugin, regenerate it with the tasks CI runs, each pass from an empty Gradle home. A warm one hides artifacts that only a fresh resolve asks for.
 
 ```sh
 GRADLE_USER_HOME=$(mktemp -d) ./gradlew --no-daemon --write-verification-metadata sha256,pgp --export-keys check
-# The first pass leaves out the sha256 of an artifact a trusted key signs; this adds it.
+# The first pass leaves out the sha256 of an artifact a trusted key signs; this adds it, so a signature that fails to download falls back to it.
 GRADLE_USER_HOME=$(mktemp -d) ./gradlew --no-daemon --write-verification-metadata sha256 check
 ```
 
@@ -40,7 +39,7 @@ In this mode Gradle trusts whatever key signed a new artifact. Before committing
 
 `.github/workflows/ci-kotlin.yml` is the `CI (kotlin)` workflow. Its `check` job is the required check on `kotlin`, and it validates `gradle-wrapper.jar` first.
 
-The repo is public, so pull requests from forks run this workflow. Keep it safe for them: the triggers stay `push`, `pull_request` and `workflow_dispatch`; `permissions` stays `contents: read`; jobs use no secrets, which belong only in the release and smoke environments; every action is pinned to a full commit SHA with its version in a comment.
+The repo is public, so pull requests from forks run this workflow. Keep it safe for them: the triggers stay `push`, `pull_request` and `workflow_dispatch`; `permissions` stays `contents: read`, set once at the top; jobs use no secrets, which belong only in the release and smoke environments; checkout keeps `persist-credentials: false`; `run:` steps take `${{ }}` values through `env:`, never inline; every action is pinned to a full commit SHA with its version in a comment. `repoRules` checks each of these.
 
 ## Public repo
 
