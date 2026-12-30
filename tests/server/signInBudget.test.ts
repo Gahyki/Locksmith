@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import type { Auth } from "../../server/betterAuth.js";
-import { REGISTER_BUDGET, SIGN_IN_BUDGET, takeBudget } from "../../server/signInBudget.js";
+import { type Budget, REGISTER_BUDGET, SIGN_IN_BUDGET, takeBudget } from "../../server/signInBudget.js";
 
 type Row = { key: string; count: number; lastRequest: number };
 type Where = { field: string; value: unknown }[];
 const NOW = Date.UTC(2026, 11, 13) + 30_700;
+const MINUTE_END = Date.UTC(2026, 11, 13, 0, 1);
+const HOUR_END = Date.UTC(2026, 11, 13, 1);
+const ROOMY: Budget = { perMinute: 20, perHour: 40, perClientPerHour: 10 };
+const CLIENT = "198.51.100.1";
 const authWith = (adapter: object) => ({ $context: Promise.resolve({ adapter }) }) as unknown as Auth;
 
 /** A rateLimit table where, once per key, another instance creates the row between this request's reads. */
@@ -48,23 +53,29 @@ function racingAuth(race?: "after-update" | "before-create") {
 for (const race of ["after-update", "before-create"] as const) {
   test(`counts against a row another instance created ${race === "after-update" ? "after the update" : "first"}`, async () => {
     const { rows, auth } = racingAuth(race);
-    assert.equal(await takeBudget(auth, "/sign-in/email", { perMinute: 20, perHour: 40 }, NOW), undefined);
+    assert.equal(await takeBudget(auth, "/sign-in/email", ROOMY, CLIENT, NOW), undefined);
     assert.deepEqual(
       rows.map((row) => row.count),
-      [2, 2],
+      [2, 2, 2],
     );
   });
 }
 
-test("a budget of 0 refuses every request", async () => {
+test("a budget or share of 0 refuses every request", async () => {
+  const share = racingAuth();
+  assert.equal(await takeBudget(share.auth, "/sign-in/email", { perMinute: 5, perHour: 5, perClientPerHour: 0 }, CLIENT, NOW), 60 * 60 - 30);
+  assert.deepEqual(share.rows, []);
   const minute = racingAuth();
-  assert.equal(await takeBudget(minute.auth, "/sign-in/email", { perMinute: 0, perHour: 5 }, NOW), 30);
-  assert.deepEqual(minute.rows, []);
+  assert.equal(await takeBudget(minute.auth, "/sign-in/email", { perMinute: 0, perHour: 5, perClientPerHour: 5 }, CLIENT, NOW), 30);
+  assert.deepEqual(
+    minute.rows.map((row) => row.key.split("|")[0]),
+    ["client"],
+  );
   const hour = racingAuth();
-  assert.equal(await takeBudget(hour.auth, "/sign-in/email", { perMinute: 5, perHour: 0 }, NOW), 60 * 60 - 30);
+  assert.equal(await takeBudget(hour.auth, "/sign-in/email", { perMinute: 5, perHour: 0, perClientPerHour: 5 }, CLIENT, NOW), 60 * 60 - 30);
   assert.deepEqual(
     hour.rows.map((row) => row.count),
-    [1],
+    [1, 1],
   );
 });
 
@@ -88,14 +99,14 @@ function missedUpdateAuth(count: number) {
 }
 
 test("a refused request in a full window makes one update and one read", async () => {
-  const { calls, auth } = missedUpdateAuth(20);
-  assert.equal(await takeBudget(auth, "/sign-in/email", { perMinute: 20, perHour: 40 }, NOW), 30);
+  const { calls, auth } = missedUpdateAuth(10);
+  assert.equal(await takeBudget(auth, "/sign-in/email", ROOMY, CLIENT, NOW), 60 * 60 - 30);
   assert.deepEqual(calls, ["incrementOne", "findMany"]);
 });
 
 test("a row that shows room after a missed update is tried once more, then refused", async () => {
   const { calls, auth } = missedUpdateAuth(0);
-  assert.equal(await takeBudget(auth, "/sign-in/email", { perMinute: 20, perHour: 40 }, NOW), 30);
+  assert.equal(await takeBudget(auth, "/sign-in/email", ROOMY, CLIENT, NOW), 60 * 60 - 30);
   assert.deepEqual(calls, ["incrementOne", "findMany", "incrementOne", "findMany"]);
 });
 
@@ -112,30 +123,66 @@ test("a create that fails twice in a row is an error", async () => {
       return data;
     },
   };
-  await assert.rejects(takeBudget(authWith(adapter), "/sign-in/email", { perMinute: 20, perHour: 40 }, NOW), /permission denied/);
+  await assert.rejects(takeBudget(authWith(adapter), "/sign-in/email", ROOMY, CLIENT, NOW), /permission denied/);
   assert.equal(creates, 2);
 });
 
 test("each budget counts in its own rows, so registration and sign-in never spend each other", async () => {
   const { rows, auth } = racingAuth();
-  const minuteEnd = Date.UTC(2026, 11, 13, 0, 1);
-  const hourEnd = Date.UTC(2026, 11, 13, 1);
-  assert.equal(await takeBudget(auth, "/register", { perMinute: 1, perHour: 5 }, NOW), undefined);
-  assert.equal(await takeBudget(auth, "/register", { perMinute: 1, perHour: 5 }, NOW), 30);
-  assert.equal(await takeBudget(auth, "/sign-in/email", { perMinute: 1, perHour: 5 }, NOW), undefined);
-  assert.equal(await takeBudget(auth, "/sign-in/email", { perMinute: 1, perHour: 5 }, NOW), 30);
+  const budget = { perMinute: 1, perHour: 5, perClientPerHour: 5 };
+  assert.equal(await takeBudget(auth, "/register", budget, CLIENT, NOW), undefined);
+  assert.equal(await takeBudget(auth, "/register", budget, CLIENT, NOW), 30);
+  assert.equal(await takeBudget(auth, "/sign-in/email", budget, CLIENT, NOW), undefined);
+  assert.equal(await takeBudget(auth, "/sign-in/email", budget, CLIENT, NOW), 30);
   assert.deepEqual(
     rows.map((row) => [row.key, row.count, row.lastRequest]),
     [
-      [`global|/register|minute|${minuteEnd}`, 1, minuteEnd],
-      [`global|/register|hour|${hourEnd}`, 1, hourEnd],
-      [`global|/sign-in/email|minute|${minuteEnd}`, 1, minuteEnd],
-      [`global|/sign-in/email|hour|${hourEnd}`, 1, hourEnd],
+      [`client|/register|${CLIENT}|${HOUR_END}`, 2, HOUR_END],
+      [`global|/register|minute|${MINUTE_END}`, 1, MINUTE_END],
+      [`global|/register|hour|${HOUR_END}`, 1, HOUR_END],
+      [`client|/sign-in/email|${CLIENT}|${HOUR_END}`, 2, HOUR_END],
+      [`global|/sign-in/email|minute|${MINUTE_END}`, 1, MINUTE_END],
+      [`global|/sign-in/email|hour|${HOUR_END}`, 1, HOUR_END],
     ],
   );
 });
 
-test("registration's budget is 10 a minute and 30 an hour; sign-in's stays 20 and 40", () => {
-  assert.deepEqual(REGISTER_BUDGET, { perMinute: 10, perHour: 30 });
-  assert.deepEqual(SIGN_IN_BUDGET, { perMinute: 20, perHour: 40 });
+test("a client past its share is refused until the clock hour ends, spending none of the global budget, while others go on", async () => {
+  const { rows, auth } = racingAuth();
+  const budget = { perMinute: 100, perHour: 100, perClientPerHour: 2 };
+  const counts = () => Object.fromEntries(rows.map((row) => [row.key.split("|").slice(0, 3).join(" "), row.count]));
+  assert.equal(await takeBudget(auth, "/sign-in/email", budget, CLIENT, NOW), undefined);
+  assert.equal(await takeBudget(auth, "/sign-in/email", budget, CLIENT, NOW), undefined);
+  assert.equal(await takeBudget(auth, "/sign-in/email", budget, CLIENT, NOW), 60 * 60 - 30);
+  assert.equal(await takeBudget(auth, "/sign-in/email", budget, "198.51.100.2", NOW), undefined);
+  assert.deepEqual(counts(), {
+    "client /sign-in/email 198.51.100.1": 2,
+    "client /sign-in/email 198.51.100.2": 1,
+    "global /sign-in/email minute": 3,
+    "global /sign-in/email hour": 3,
+  });
+  // A new minute doesn't give the share back; the next hour does.
+  assert.equal(await takeBudget(auth, "/sign-in/email", budget, CLIENT, MINUTE_END), 60 * 60 - 60);
+  assert.equal(await takeBudget(auth, "/sign-in/email", budget, CLIENT, HOUR_END - 1), 1);
+  assert.equal(await takeBudget(auth, "/sign-in/email", budget, CLIENT, HOUR_END), undefined);
+  assert.ok(rows.some((row) => row.key === `client|/sign-in/email|${CLIENT}|${HOUR_END + 60 * 60_000}` && row.count === 1));
+});
+
+test("the share comes before the global budget: a global refusal has spent the client's share, and nothing after it", async () => {
+  const { rows, auth } = racingAuth();
+  const budget = { perMinute: 1, perHour: 100, perClientPerHour: 5 };
+  const count = (prefix: string) => rows.find((row) => row.key.startsWith(prefix))?.count;
+  assert.equal(await takeBudget(auth, "/sign-in/email", budget, CLIENT, NOW), undefined);
+  assert.equal(await takeBudget(auth, "/sign-in/email", budget, "198.51.100.2", NOW), 30);
+  assert.equal(count("client|/sign-in/email|198.51.100.2|"), 1);
+  assert.equal(count("global|/sign-in/email|hour|"), 1);
+});
+
+test("the app's budgets are the contract's numbers", async () => {
+  const { budgets } = JSON.parse(await readFile(new URL("../../contract/routes.json", import.meta.url), "utf8"));
+  const numbers = ({ perMinute, perHour, perClientPerHour }: Budget) => ({ perMinute, perHour, perClientPerHour });
+  assert.deepEqual(SIGN_IN_BUDGET, numbers(budgets.signIn));
+  assert.deepEqual(REGISTER_BUDGET, numbers(budgets.register));
+  assert.deepEqual(SIGN_IN_BUDGET, { perMinute: 20, perHour: 40, perClientPerHour: 10 });
+  assert.deepEqual(REGISTER_BUDGET, { perMinute: 10, perHour: 30, perClientPerHour: 8 });
 });

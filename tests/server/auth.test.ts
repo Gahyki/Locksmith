@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHmac, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { request as httpRequest } from "node:http";
 import { connect } from "node:net";
 import { PassThrough } from "node:stream";
 import { stripVTControlCharacters } from "node:util";
@@ -13,6 +14,7 @@ import { parseAuthConfig } from "../../server/authConfig.js";
 import { createApp } from "../../server/app.js";
 import { UNREADABLE_MEMBER_TOTP_SECRET, UNREADABLE_TOTP_SECRET } from "../../server/authLog.js";
 import { createAuth } from "../../server/betterAuth.js";
+import { CLIENT_IP_HEADER } from "../../server/clientIp.js";
 import { APP_HOST, SITE_NAME } from "../../server/site.js";
 import { ask, askNewPassword, chooseResetSecret, openScriptAuth, type ScriptPrompts } from "../../scripts/ownerScript.js";
 import {
@@ -146,6 +148,11 @@ describe("owner sign-in", () => {
     const response = await harness.me(passwordOnlyCookie);
     assert.equal(response.status, 403);
     assert.equal((await response.json()).code, "two_factor_required");
+    // Better Auth's own client asks get-session, and hears it is signed out.
+    const session = await fetch(`${harness.api.baseUrl}/api/auth/get-session`, { headers: { cookie: passwordOnlyCookie } });
+    assert.equal(session.status, 200);
+    assert.equal(await session.text(), "null");
+    assert.deepEqual(session.headers.getSetCookie(), []);
   });
 
   test("setting up TOTP signs out the earlier password-only session", async () => {
@@ -533,7 +540,7 @@ describe("the global sign-in budget", () => {
   test("caps sign-in requests per minute, then per hour, across clients", async (t) => {
     const db = emptyMemoryDb();
     t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 13) + 30_700 });
-    const harness = await startAuthApi(memoryAdapter(db), authEnv(), { perMinute: 4, perHour: 6 });
+    const harness = await startAuthApi(memoryAdapter(db), authEnv(), { perMinute: 4, perHour: 6, perClientPerHour: 10 });
     const attempt = (ip: string, cookie?: string) =>
       harness.post("/sign-in/email", { email: OWNER_EMAIL, password: "not the password" }, { ip, cookie });
     const ownRow = (ip: string) =>
@@ -602,6 +609,259 @@ describe("the global sign-in budget", () => {
       assert.equal((await attempt()).headers.get("x-retry-after"), String(60 * 60 - 90));
     } finally {
       await api.close();
+    }
+  });
+});
+
+describe("each client's share of the sign-in budget", () => {
+  const NOW = Date.UTC(2026, 11, 13, 14) + 30_700;
+  const HOUR_END = Date.UTC(2026, 11, 13, 15);
+  const limits = (db: ReturnType<typeof emptyMemoryDb>) => db.rateLimit as unknown as { key: string; count: number }[];
+  const count = (db: ReturnType<typeof emptyMemoryDb>, key: string) => limits(db).find((row) => row.key === key)?.count;
+
+  test("one client past its share gets the budget's 429 until the hour ends, spending nothing after it, while another signs in", async (t) => {
+    const db = emptyMemoryDb();
+    t.mock.timers.enable({ apis: ["Date"], now: NOW });
+    const harness = await startAuthApi(memoryAdapter(db), authEnv(), { perMinute: 100, perHour: 100, perClientPerHour: 2 });
+    const attempt = (ip: string, password = "not the password") => harness.post("/sign-in/email", { email: OWNER_EMAIL, password }, { ip });
+    try {
+      await harness.setUpOwner();
+      assert.equal((await attempt("198.51.100.1")).status, 401);
+      assert.equal((await attempt("198.51.100.1")).status, 401);
+      const refused = await attempt("198.51.100.1");
+      assert.equal(refused.status, 429);
+      assert.equal(refused.headers.get("x-retry-after"), String(Math.ceil((HOUR_END - NOW) / 1000)));
+      assert.deepEqual(await refused.json(), { message: "Too many requests. Please try again later." });
+      // Better Auth's per-IP limit would have let it through, and neither it nor the global budget counted it.
+      assert.equal(count(db, "198.51.100.1|/sign-in/email"), 2);
+      assert.equal(count(db, `global|/sign-in/email|hour|${HOUR_END}`), 2);
+      assert.equal(count(db, `client|/sign-in/email|198.51.100.1|${HOUR_END}`), 2);
+      const other = await attempt("198.51.100.2", OWNER_PASSWORD);
+      assert.equal(other.status, 200);
+      assert.equal((await other.json()).twoFactorRedirect, true);
+      const logged = (db.authEvent as unknown as Record<string, unknown>[]).filter((row) => row.status === 429);
+      assert.deepEqual(
+        logged.map((row) => row.code),
+        ["SIGN_IN_BUDGET"],
+      );
+
+      // A new minute doesn't give it back; the next clock hour does.
+      t.mock.timers.tick(60_000);
+      assert.equal((await attempt("198.51.100.1")).status, 429);
+      t.mock.timers.setTime(HOUR_END - 1);
+      assert.equal((await attempt("198.51.100.1")).headers.get("x-retry-after"), "1");
+      t.mock.timers.setTime(HOUR_END);
+      assert.equal((await attempt("198.51.100.1")).status, 401);
+    } finally {
+      await harness.api.close();
+    }
+  });
+
+  test("the app's own share is 10 an hour per client, in the contract's key", async (t) => {
+    const db = emptyMemoryDb();
+    (db.rateLimit as unknown[]).push({ id: "share", key: `client|/sign-in/email|198.51.100.9|${HOUR_END}`, count: 9, lastRequest: HOUR_END });
+    t.mock.timers.enable({ apis: ["Date"], now: NOW });
+    const api = await startApiServer(createApp({ env: authEnv(), authDatabase: memoryAdapter(db) }));
+    const attempt = (ip: string) =>
+      fetch(`${api.baseUrl}/api/auth/sign-in/email`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: ORIGIN, "x-forwarded-for": ip },
+        body: JSON.stringify({ email: OWNER_EMAIL, password: "not the password" }),
+      });
+    try {
+      assert.equal((await attempt("198.51.100.9")).status, 401);
+      const refused = await attempt("198.51.100.9");
+      assert.equal(refused.status, 429);
+      assert.equal(refused.headers.get("x-retry-after"), String(Math.ceil((HOUR_END - NOW) / 1000)));
+      assert.equal((await attempt("198.51.100.10")).status, 401);
+      assert.equal(count(db, `client|/sign-in/email|198.51.100.10|${HOUR_END}`), 1);
+    } finally {
+      await api.close();
+    }
+  });
+
+  test("behind one proxy the client is the last X-Forwarded-For entry, an IPv6 one by its /64, and the one Better Auth's per-IP limit counts", async (t) => {
+    t.mock.method(console, "warn", () => {});
+    const db = emptyMemoryDb();
+    t.mock.timers.enable({ apis: ["Date"], now: NOW });
+    const harness = await startAuthApi(memoryAdapter(db), authEnv(), { perMinute: 100, perHour: 100, perClientPerHour: 2 });
+    const attempt = (forwardedFor?: string, headers: Record<string, string> = {}) =>
+      fetch(`${harness.api.baseUrl}/api/auth/sign-in/email`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          ...(forwardedFor === undefined ? {} : { "x-forwarded-for": forwardedFor }),
+          ...headers,
+        },
+        body: JSON.stringify({ email: OWNER_EMAIL, password: "not the password" }),
+      });
+    try {
+      for (const [sent, status] of [
+        ["2001:db8:1:2::1", 401],
+        ["2001:DB8:1:2:ffff:ffff:ffff:ffff", 401],
+        ["2001:db8:1:2::abcd", 429],
+        ["2001:db8:1:3::1", 401],
+        ["::ffff:198.51.100.7", 401],
+        ["198.51.100.7", 401],
+        ["198.51.100.7", 429],
+        // The proxy adds the address it saw after whatever the client sent.
+        ["203.0.113.1, 198.51.100.20", 401],
+        ["203.0.113.2,198.51.100.20", 401],
+        ["203.0.113.3, 198.51.100.20", 429],
+        // No address in the last entry: these clients share one count.
+        [undefined, 401],
+        ["198.51.100.21:443", 401],
+        ["198.51.100.22, unknown", 429],
+      ] as const) {
+        assert.equal((await attempt(sent)).status, status, sent);
+      }
+      // A client header the request sends is dropped.
+      for (const [own, status] of [["203.0.113.9", 401], ["203.0.113.10", 401], ["203.0.113.11", 429]] as const) {
+        assert.equal((await attempt("198.51.100.30", { [CLIENT_IP_HEADER]: own })).status, status, own);
+      }
+      assert.equal(count(db, `client|/sign-in/email|2001:0db8:0001:0002:0000:0000:0000:0000|${HOUR_END}`), 2);
+      const shares = limits(db).filter((row) => row.key.startsWith("client|")).map((row) => row.key.split("|")[2]);
+      const perIp = limits(db).filter((row) => row.key.endsWith("|/sign-in/email")).map((row) => row.key.split("|")[0]);
+      assert.deepEqual(
+        new Set(shares),
+        new Set(["2001:0db8:0001:0002:0000:0000:0000:0000", "2001:0db8:0001:0003:0000:0000:0000:0000", "198.51.100.7", "198.51.100.20", "no-trusted-ip", "198.51.100.30"]),
+      );
+      assert.equal(shares.length, 6);
+      assert.deepEqual(new Set(perIp), new Set(shares));
+    } finally {
+      await harness.api.close();
+    }
+  });
+
+  test("with no proxy trusted the client is the connection's address, so X-Forwarded-For can't pick another and clients without it don't share one", async (t) => {
+    const db = emptyMemoryDb();
+    t.mock.timers.enable({ apis: ["Date"], now: NOW });
+    const harness = await startAuthApi(memoryAdapter(db), { ...authEnv(), TRUST_PROXY_HOPS: "0" }, { perMinute: 100, perHour: 100, perClientPerHour: 2 });
+    const { hostname, port } = new URL(harness.api.baseUrl);
+    const attempt = (localAddress: string, headers: Record<string, string> = {}, password = "not the password") =>
+      new Promise<number | undefined>((resolve, reject) => {
+        const body = JSON.stringify({ email: OWNER_EMAIL, password });
+        const sent = httpRequest(
+          {
+            hostname,
+            port,
+            localAddress,
+            path: "/api/auth/sign-in/email",
+            method: "POST",
+            headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body), origin: ORIGIN, ...headers },
+          },
+          (response) => {
+            response.resume();
+            response.on("end", () => resolve(response.statusCode));
+          },
+        );
+        sent.on("error", reject);
+        sent.end(body);
+      });
+    try {
+      await harness.setUpOwner();
+      assert.equal(await attempt("127.0.0.1", { "x-forwarded-for": "203.0.113.1" }), 401);
+      assert.equal(await attempt("127.0.0.1", { "x-forwarded-for": "203.0.113.2", [CLIENT_IP_HEADER]: "203.0.113.2" }), 401);
+      assert.equal(await attempt("127.0.0.1", { "x-forwarded-for": "203.0.113.3" }), 429);
+      assert.equal(await attempt("127.0.0.2", {}, OWNER_PASSWORD), 200);
+      assert.equal(count(db, `client|/sign-in/email|127.0.0.1|${HOUR_END}`), 2);
+      assert.equal(count(db, `client|/sign-in/email|127.0.0.2|${HOUR_END}`), 1);
+      assert.equal(count(db, "127.0.0.1|/sign-in/email"), 2);
+      assert.deepEqual(limits(db).filter((row) => row.key.includes("203.0.113.")), []);
+    } finally {
+      await harness.api.close();
+    }
+  });
+
+  test("a Host or X-Forwarded-Proto that would route Better Auth to another path is 404, so no route skips its budget", async () => {
+    const db = emptyMemoryDb();
+    const harness = await startAuthApi(memoryAdapter(db), authEnv(), { perMinute: 0, perHour: 0, perClientPerHour: 0 });
+    const { hostname, port } = new URL(harness.api.baseUrl);
+    const send = (path: string, headers: Record<string, string>) =>
+      new Promise<{ status?: number; body: string }>((resolve, reject) => {
+        const body = JSON.stringify({ email: OWNER_EMAIL, password: "not the password" });
+        const sent = httpRequest(
+          {
+            hostname,
+            port,
+            path,
+            method: "POST",
+            headers: {
+              host: `${hostname}:${port}`,
+              "content-type": "application/json",
+              "content-length": Buffer.byteLength(body),
+              origin: ORIGIN,
+              "x-forwarded-for": "198.51.100.30",
+              cookie: "better-auth.session_token=x",
+              ...headers,
+            },
+          },
+          (response) => {
+            let text = "";
+            response.on("data", (chunk) => {
+              text += chunk;
+            });
+            response.on("end", () => resolve({ status: response.statusCode, body: text }));
+          },
+        );
+        sent.on("error", reject);
+        sent.end(body);
+      });
+    try {
+      for (const headers of [{ host: "x/api/auth/sign-in/email?" }, { "x-forwarded-proto": "http://x/api/auth/sign-in/email?" }] as Record<string, string>[]) {
+        const answer = await send("/api/auth/sign-out", headers);
+        assert.equal(answer.status, 404, JSON.stringify(headers));
+        assert.deepEqual(JSON.parse(answer.body), { error: "Not found." });
+      }
+      assert.deepEqual(db.rateLimit, []);
+      assert.deepEqual(db.authEvent, []);
+      // Any other host name still reaches Better Auth.
+      assert.equal((await send("/api/auth/sign-out", { host: "other.example" })).status, 200);
+    } finally {
+      await harness.api.close();
+    }
+  });
+
+  test("a URL Better Auth's adapter can't build, from an absolute-form target or a Host with a space, is 404, not 500", async (t) => {
+    const errors = t.mock.method(console, "error", () => {});
+    const harness = await startAuthApi(memoryAdapter(emptyMemoryDb()));
+    const { hostname, port } = new URL(harness.api.baseUrl);
+    const send = (method: string, target: string, host: string, extra = "") =>
+      new Promise<string>((resolve, reject) => {
+        const body = method === "POST" ? JSON.stringify({ email: OWNER_EMAIL, password: "not the password" }) : "";
+        // Written, not ended: Node's server drops an answer still pending when the client half-closes.
+        const socket = connect(Number(port), hostname, () => {
+          socket.write(
+            `${method} ${target} HTTP/1.1\r\nHost: ${host}\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n` +
+              `Origin: ${ORIGIN}\r\nX-Forwarded-For: 198.51.100.40\r\n${extra}Connection: close\r\n\r\n${body}`,
+          );
+        });
+        let text = "";
+        socket.on("data", (chunk) => {
+          text += chunk;
+        });
+        socket.on("end", () => resolve(text));
+        socket.on("error", reject);
+      });
+    try {
+      const { totpURI } = await harness.setUpOwner();
+      const { cookies } = await harness.signIn({ path: "/two-factor/verify-totp", code: totpCode(totpURI) });
+      const cookie = `Cookie: ${cookieHeader(cookies)}\r\n`;
+      for (const [method, target, host, extra] of [
+        ["POST", `${harness.api.baseUrl}/api/auth/sign-in/email`, `${hostname}:${port}`, ""],
+        ["POST", "/api/auth/sign-in/email", "a b", ""],
+        ["GET", `${harness.api.baseUrl}/api/auth/get-session`, `${hostname}:${port}`, cookie],
+        ["GET", "/api/auth/get-session", "a b", cookie],
+      ]) {
+        const answer = await send(method, target, host, extra);
+        assert.match(answer, /^HTTP\/1\.1 404 /, `${method} ${target} ${host}`);
+        assert.ok(answer.endsWith(JSON.stringify({ error: "Not found." })), answer);
+      }
+      assert.equal((await send("GET", "/api/auth/get-session", `${hostname}:${port}`, cookie)).split("\r\n")[0], "HTTP/1.1 200 OK");
+      assert.deepEqual(errors.mock.calls, []);
+    } finally {
+      await harness.api.close();
     }
   });
 });
@@ -1292,7 +1552,7 @@ describe("the sign-in log", () => {
   test("counts the sign-in budget's 429s apart from Better Auth's", async (t) => {
     const budgetDb = emptyMemoryDb();
     t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 13, 14, 10) });
-    const limited = await startAuthApi(memoryAdapter(budgetDb), authEnv(), { perMinute: 5, perHour: 10 });
+    const limited = await startAuthApi(memoryAdapter(budgetDb), authEnv(), { perMinute: 5, perHour: 10, perClientPerHour: 10 });
     try {
       const answers = [];
       for (let index = 0; index < 6; index += 1) {
@@ -1375,7 +1635,7 @@ describe("the sign-in log", () => {
     const slow = await startAuthApi(
       aroundWrites(slowDb, (method, write) => (method === "create" ? delay(100).then(write) : write())),
       authEnv(),
-      { perMinute: 1, perHour: 10 },
+      { perMinute: 1, perHour: 10, perClientPerHour: 10 },
     );
     try {
       await slow.post("/sign-in/email", { email: OWNER_EMAIL, password: "not it" });

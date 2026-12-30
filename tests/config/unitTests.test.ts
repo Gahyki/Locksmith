@@ -16,10 +16,29 @@ test("npm test runs every test file in tests/", () => {
   assert.deepEqual(globSync(words, { cwd: root }).sort(), testFiles.map((file) => join("tests", file)).sort());
 });
 
-test("every test file sits in tests/config/ or in a folder named like its source folder, none at the root", () => {
+const isFolder = (path: string) => statSync(join(root, path), { throwIfNoEntry: false })?.isDirectory() === true;
+const OWN_FOLDERS = new Set(["config", "repo", "helpers", "conformance"]);
+
+/** Where a test folder (its path under tests/) may point. The repo-root option goes when server/, scripts/ and db/ do. */
+const LAYOUT: Record<string, (folder: string) => boolean> = {
+  "a folder of its own": (folder) => OWN_FOLDERS.has(folder),
+  "a src/ folder": (folder) => isFolder(join("src", folder)),
+  "a tools/ folder": (folder) => folder.startsWith("tools/") && isFolder(folder),
+  "a repo-root folder": (folder) => isFolder(folder),
+};
+
+test("every test file sits in a folder named like its source folder, or in one of tests' own, none at the root", () => {
   const stray = testFiles.filter((file) => {
     const folder = dirname(file);
-    return folder !== "config" && (folder === "." || !statSync(join(root, folder), { throwIfNoEntry: false })?.isDirectory());
+    return folder === "." || !Object.values(LAYOUT).some((allows) => allows(folder));
   });
   assert.deepEqual(stray, []);
+});
+
+test("the layout rule takes tests/repo and tests/tools/<tool>, and still refuses a folder that matches nothing", () => {
+  const allowed = (folder: string) => Object.values(LAYOUT).some((allows) => allows(folder));
+  assert.ok(allowed("repo") && allowed("config") && allowed("tools/gate") && allowed("tools/vectors"));
+  assert.ok(LAYOUT["a tools/ folder"]("tools/vectors") && !LAYOUT["a tools/ folder"]("tools/missing"));
+  assert.ok(allowed("server") && allowed("scripts") && allowed("db"));
+  assert.ok(!allowed("nowhere") && !allowed("repo/nested"));
 });

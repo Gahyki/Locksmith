@@ -1,5 +1,5 @@
 import type { IncomingHttpHeaders } from "node:http";
-import type { RequestHandler } from "express";
+import type { Request, RequestHandler, Response } from "express";
 import { fromNodeHeaders } from "better-auth/node";
 import { type Auth, hasAuthCookie, roleOf } from "./betterAuth.js";
 import type { AccountRole } from "./registrationContract.js";
@@ -9,9 +9,9 @@ type Account = { id: string; email: string; role: AccountRole };
 type Refusal = "signed_out" | "not_allowed" | "two_factor_required" | "unavailable" | "not_configured";
 
 /**
- * The account check behind /api/me: a live session for the owner or a member whose sign-in was
- * completed with a TOTP or backup code. Without `auth` (sign-in is not configured) every request is
- * refused.
+ * The account check behind /api/me and get-session: a live session for the owner or a member whose
+ * sign-in was completed with a TOTP or backup code. Without `auth` (sign-in is not configured) every
+ * request is refused.
  */
 async function checkAccount(
   auth: Auth | undefined,
@@ -57,6 +57,24 @@ const REFUSALS: Record<Refusal, { status: number; error: string }> = {
   not_allowed: { status: 403, error: "This account is not allowed here." },
   two_factor_required: { status: 403, error: "Two-factor sign-in is required." },
 };
+
+/**
+ * checkAccount in front of Better Auth's get-session, which answers any live session: a session it
+ * refuses gets Better Auth's signed-out `null`, and one it can't read a 503. True when Better Auth may answer.
+ */
+export async function allowGetSession(auth: Auth, ownerEmail: string | undefined, request: Request, response: Response) {
+  const checked = await checkAccount(auth, ownerEmail, request.headers);
+  if (!("refused" in checked)) {
+    return true;
+  }
+  const { status, error } = REFUSALS[checked.refused];
+  if (status === 503) {
+    response.status(503).json({ code: "UNAVAILABLE", message: error });
+  } else {
+    response.json(null);
+  }
+  return false;
+}
 
 /** checkAccount as JSON middleware: refusals answer `{ error, code }`, and an allowed request gets `response.locals.account`. */
 export function createRequireAccount(getAuth: () => Auth | undefined, ownerEmail: string | undefined): RequestHandler {

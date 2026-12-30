@@ -108,8 +108,11 @@ describe("owner sign-in on Postgres", { skip: !databaseUrl && !process.env.GITHU
 
     const marked = await pool?.query('select "twoFactorVerified" from "session"');
     assert.deepEqual(marked?.rows.map((row) => row.twoFactorVerified), [true, true]);
-    // Better Auth's per-IP rows only, not the sign-in budget's.
-    const limits = await pool?.query('select count(*)::int as rows from "rateLimit" where key not like $1', ["global|%"]);
+    // Better Auth's per-IP rows only, not the sign-in budget's or its client shares.
+    const limits = await pool?.query('select count(*)::int as rows from "rateLimit" where key not like $1 and key not like $2', [
+      "global|%",
+      "client|%",
+    ]);
     assert.ok((limits?.rows[0].rows ?? 0) > 0);
   });
 
@@ -174,10 +177,28 @@ describe("owner sign-in on Postgres", { skip: !databaseUrl && !process.env.GITHU
 
   test("the sign-in budget lets exactly its cap through when requests race", async () => {
     const now = Date.UTC(2030, 0, 1);
+    const budget = { perMinute: 20, perHour: 40, perClientPerHour: 10 };
     const answers = await Promise.all(
-      Array.from({ length: 30 }, () => takeBudget(harness.scriptAuth, "/sign-in/email", { perMinute: 20, perHour: 40 }, now)),
+      Array.from({ length: 30 }, (_, index) => takeBudget(harness.scriptAuth, "/sign-in/email", budget, `198.51.100.${index}`, now)),
     );
     assert.equal(answers.filter((answer) => answer === undefined).length, 20);
+  });
+
+  test("one client's racing requests get exactly its share, and spend no more of the global budget", async () => {
+    const now = Date.UTC(2030, 0, 1, 1);
+    const budget = { perMinute: 20, perHour: 40, perClientPerHour: 10 };
+    const answers = await Promise.all(
+      Array.from({ length: 30 }, () => takeBudget(harness.scriptAuth, "/sign-in/email", budget, "203.0.113.30", now)),
+    );
+    assert.equal(answers.filter((answer) => answer === undefined).length, 10);
+    const rows = await pool?.query(`select "key", "count" from "rateLimit" where "key" like '%|/sign-in/email|%${now + 60 * 60_000}' order by "key"`);
+    assert.deepEqual(
+      rows?.rows.map((row) => [row.key.split("|")[0], row.count]),
+      [
+        ["client", 10],
+        ["global", 10],
+      ],
+    );
   });
 
   test("a reset deletes the owner's rows, keeps the sign-in log, and sets the account up again", async () => {

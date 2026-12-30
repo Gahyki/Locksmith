@@ -448,7 +448,7 @@ describe("the live check", () => {
   });
 
   test("a sign-in budget refusal: says how long to wait", async (t) => {
-    const url = await site(t, {}, { signInBudget: { perMinute: 0, perHour: 0 } });
+    const url = await site(t, {}, { signInBudget: { perMinute: 0, perHour: 0, perClientPerHour: 10 } });
     assert.match((await check(url, client())) ?? "", /^Production is limiting sign-ins right now\. Wait \d+ s, then run npm run owner:check\.$/);
   });
 

@@ -1,0 +1,79 @@
+{
+  "description": "otpauth://totp/<enc(issuer)>:<enc(email)>?secret=<base32 of the secret's UTF-8, no padding>&issuer=<enc(issuer)>&digits=6&period=30, enc = encodeURIComponent, so a space is %20 in both places (Better Auth's own URL writes + in the query). TOTP: HMAC-SHA1 keyed with the UTF-8 of the stored secret, or with the bytes RFC 4648 base32 decodes, without padding and in either case, when it starts with base32:, 6 digits, 30 s steps, step = floor(epoch ms / 30000). The first four codes are RFC 6238's SHA-1 vectors cut to 6 digits.",
+  "uris": [
+    {
+      "issuer": "Acme Corp",
+      "email": "ana@acme.example",
+      "secret": "Tq7mR2xV9pLk4sWz8nB1cY6dF3gH5jK0",
+      "uri": "otpauth://totp/Acme%20Corp:ana%40acme.example?secret=KRYTO3KSGJ4FMOLQJRVTI42XPI4G4QRRMNMTMZCGGNTUQNLKJMYA&issuer=Acme%20Corp&digits=6&period=30"
+    },
+    {
+      "issuer": "R&D Lab",
+      "email": "bo+tests@acme.example",
+      "secret": "a-z0-9A-Z-_alphabet_secret-01234",
+      "uri": "otpauth://totp/R%26D%20Lab:bo%2Btests%40acme.example?secret=MEWXUMBNHFAS2WRNL5QWY4DIMFRGK5C7ONSWG4TFOQWTAMJSGM2A&issuer=R%26D%20Lab&digits=6&period=30"
+    },
+    {
+      "issuer": "Acme",
+      "email": "owner@acme.example",
+      "secret": "0123456789abcdefghijABCDEFGHIJ-_",
+      "uri": "otpauth://totp/Acme:owner%40acme.example?secret=GAYTEMZUGU3DOOBZMFRGGZDFMZTWQ2LKIFBEGRCFIZDUQSKKFVPQ&issuer=Acme&digits=6&period=30"
+    }
+  ],
+  "codes": [
+    {
+      "stored": "12345678901234567890",
+      "time": 59000,
+      "step": 1,
+      "code": "287082"
+    },
+    {
+      "stored": "12345678901234567890",
+      "time": 1111111109000,
+      "step": 37037036,
+      "code": "081804"
+    },
+    {
+      "stored": "12345678901234567890",
+      "time": 1234567890000,
+      "step": 41152263,
+      "code": "005924"
+    },
+    {
+      "stored": "12345678901234567890",
+      "time": 2000000000000,
+      "step": 66666666,
+      "code": "279037"
+    },
+    {
+      "stored": "base32:GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+      "time": 59000,
+      "step": 1,
+      "code": "287082"
+    },
+    {
+      "stored": "base32:gezdgnbvgy3tqojqgezdgnbvgy3tqojq",
+      "time": 59000,
+      "step": 1,
+      "code": "287082"
+    },
+    {
+      "stored": "Tq7mR2xV9pLk4sWz8nB1cY6dF3gH5jK0",
+      "time": 1767225600000,
+      "step": 58907520,
+      "code": "497168"
+    },
+    {
+      "stored": "Tq7mR2xV9pLk4sWz8nB1cY6dF3gH5jK0",
+      "time": 1767225629999,
+      "step": 58907520,
+      "code": "497168"
+    },
+    {
+      "stored": "Tq7mR2xV9pLk4sWz8nB1cY6dF3gH5jK0",
+      "time": 1767225630000,
+      "step": 58907521,
+      "code": "787068"
+    }
+  ]
+}

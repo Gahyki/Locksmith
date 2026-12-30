@@ -223,7 +223,7 @@ describe("the registration budget on Postgres", { skip: skipPostgres }, () => {
     database = await freshDatabase();
     const { pool } = database;
     t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2030, 0, 1, 12, 0, 30) });
-    const harness = await startRegistrationApi(pool, { registerBudget: { perMinute: 3, perHour: 100 } });
+    const harness = await startRegistrationApi(pool, { registerBudget: { perMinute: 3, perHour: 100, perClientPerHour: 8 } });
     try {
       const answers = await Promise.all(
         Array.from({ length: 10 }, (_, index) => harness.check(newInviteToken(), { ip: `203.0.113.${index + 1}` })),

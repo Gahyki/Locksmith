@@ -4,6 +4,7 @@ import { createCookieGetter } from "better-auth/cookies";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { Pool } from "pg";
 import type { AuthConfig } from "./authConfig.js";
+import { CLIENT_IP_HEADER } from "./clientIp.js";
 import { INVITE_IDENTIFIER_PREFIX } from "./inviteStore.js";
 import { registration } from "./registration.js";
 import {
@@ -184,7 +185,7 @@ export function createAuthOptions(
       useSecureCookies: config.baseURL.startsWith("https://"),
       disableOriginCheck: false,
       disableCSRFCheck: false,
-      ipAddress: { ipAddressHeaders: ["x-forwarded-for"] },
+      ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
     },
     hooks: {
       before: createAuthMiddleware(async (context) => {

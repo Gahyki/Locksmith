@@ -24,7 +24,7 @@ import {
   type RegisterFinishResponse,
   type RegisterStartResponse,
 } from "../../server/registrationContract.js";
-import type { GlobalBudget } from "../../server/signInBudget.js";
+import type { Budget } from "../../server/signInBudget.js";
 import { runInviteCommand } from "../../scripts/inviteCommand.js";
 import { beginTotpEnrollment, createOwner, finishTotpEnrollment } from "../../scripts/ownerSetup.js";
 import { startApiServer } from "../helpers/apiServer.js";
@@ -33,7 +33,7 @@ import { authEnv, cookieHeader, cookiesOf, ORIGIN, OWNER_EMAIL, OWNER_PASSWORD, 
 export const MEMBER_EMAIL = "member@example.com";
 export const MEMBER_PASSWORD = "a member's long passphrase";
 // Tests register far more often than invited people would.
-const PLENTY: GlobalBudget = { perMinute: 1_000_000, perHour: 1_000_000 };
+const PLENTY: Budget = { perMinute: 1_000_000, perHour: 1_000_000, perClientPerHour: 1_000_000 };
 
 /** A 6-digit code the key of `uri` refuses now: none of the three steps verify accepts. */
 export function wrongCode(uri: string, at = Date.now()) {
@@ -96,7 +96,7 @@ export async function startRegistrationApi(
     registerBudget = PLENTY,
     signInBudget = PLENTY,
     sendAlert,
-  }: { env?: NodeJS.ProcessEnv; registerBudget?: GlobalBudget; signInBudget?: GlobalBudget; sendAlert?: SendAlert } = {},
+  }: { env?: NodeJS.ProcessEnv; registerBudget?: Budget; signInBudget?: Budget; sendAlert?: SendAlert } = {},
 ) {
   const settings = parseAuthConfig(env);
   assert.ok("config" in settings, "Test auth settings are invalid.");

@@ -1,0 +1,571 @@
+{
+  "description": "The error registry. A JSON error body is its case's body: exactly code and message, plus field and next when the case has them (body). code is one of codes; the answer's status is the case's. A case is one reason for a refusal: CONTRACT.md names them, the sign-in log records them (logCodes), and a case's name never goes on the wire. Both branches send each case's message byte for byte, placeholders filled. R13 never answers JSON past pre-filter step 3: it redirects with a fragment (fragments).",
+  "body": {
+    "keys": [
+      "code",
+      "message",
+      "field",
+      "next"
+    ],
+    "optional": [
+      "field",
+      "next"
+    ]
+  },
+  "fields": {
+    "description": "field names the input an input error is about, a body key of routes.json, so a page can highlight it. Only the cases below that give a field have one.",
+    "list": [
+      "email",
+      "password",
+      "code"
+    ]
+  },
+  "next": {
+    "description": "next comes only with SIGN_IN_INCOMPLETE and says what the sign-in still owes: code (a TOTP code), setup (a TOTP setup) or sign-in (a new sign-in). No refusal sets a pending cookie, so the way on is always a new sign-in, whose answer then leads to the code or setup step.",
+    "list": [
+      "code",
+      "setup",
+      "sign-in"
+    ]
+  },
+  "placeholders": "A message may hold {<key>}, <key> being a path into the effective settings (CONTRACT.md, Fingerprint) whose value is an integer, written in decimal. A { opens a placeholder and nothing else does. A message has no other parameter, so it never holds an email, a token or anything else from the request.",
+  "codes": {
+    "BAD_REQUEST": {
+      "status": 400,
+      "otherStatuses": [
+        413,
+        415
+      ]
+    },
+    "INVALID_CREDENTIALS": {
+      "status": 401
+    },
+    "SIGNED_OUT": {
+      "status": 401
+    },
+    "SIGN_IN_INCOMPLETE": {
+      "status": 403
+    },
+    "FORBIDDEN": {
+      "status": 403
+    },
+    "NOT_FOUND": {
+      "status": 404
+    },
+    "CONFLICT": {
+      "status": 409
+    },
+    "RATE_LIMITED": {
+      "status": 429,
+      "retryAfter": "X-Retry-After: the whole seconds, rounded up, until the limit that refused lets a request through again, so at least 1: the refusing window's end for a budget or a client share, lastRequest plus the window for a per-IP limit, the lock's end for ACCOUNT_TEMPORARILY_LOCKED.",
+      "withoutRetryAfter": [
+        "TOO_MANY_SETUP_CODES"
+      ]
+    },
+    "INTERNAL_ERROR": {
+      "status": 500
+    },
+    "UNAVAILABLE": {
+      "status": 503
+    }
+  },
+  "cases": {
+    "VALIDATION_ERROR": {
+      "code": "BAD_REQUEST",
+      "status": 400,
+      "message": "The request's fields aren't valid."
+    },
+    "INVALID_JSON": {
+      "code": "BAD_REQUEST",
+      "status": 400,
+      "message": "The request body isn't valid JSON."
+    },
+    "BODY_NOT_ALLOWED": {
+      "code": "BAD_REQUEST",
+      "status": 400,
+      "message": "This request can't have a body."
+    },
+    "UNSUPPORTED_MEDIA_TYPE": {
+      "code": "BAD_REQUEST",
+      "status": 415,
+      "message": "Send the request body as JSON."
+    },
+    "BODY_TOO_LARGE": {
+      "code": "BAD_REQUEST",
+      "status": 413,
+      "message": "The request body is too large."
+    },
+    "INVALID_EMAIL": {
+      "code": "BAD_REQUEST",
+      "status": 400,
+      "message": "Enter a valid email address.",
+      "field": "email"
+    },
+    "PASSWORD_TOO_SHORT": {
+      "code": "BAD_REQUEST",
+      "status": 400,
+      "message": "Choose a password of at least {password.minLength} characters.",
+      "field": "password"
+    },
+    "PASSWORD_TOO_LONG": {
+      "code": "BAD_REQUEST",
+      "status": 400,
+      "message": "Passwords can have at most {password.maxLength} characters.",
+      "field": "password"
+    },
+    "CODE_REQUIRED": {
+      "code": "BAD_REQUEST",
+      "status": 400,
+      "message": "Enter the 6-digit code from your authenticator app.",
+      "field": "code"
+    },
+    "CODE_NOT_ALLOWED": {
+      "code": "BAD_REQUEST",
+      "status": 400,
+      "message": "This invite doesn't use an authenticator code.",
+      "field": "code"
+    },
+    "SETUP_NOT_STARTED": {
+      "code": "BAD_REQUEST",
+      "status": 400,
+      "message": "Start the authenticator setup first."
+    },
+    "TOTP_NOT_ENABLED": {
+      "code": "BAD_REQUEST",
+      "status": 400,
+      "message": "This account has no authenticator app."
+    },
+    "BACKUP_CODES_NOT_ENABLED": {
+      "code": "BAD_REQUEST",
+      "status": 400,
+      "message": "This account has no backup codes."
+    },
+    "INVALID_EMAIL_OR_PASSWORD": {
+      "code": "INVALID_CREDENTIALS",
+      "status": 401,
+      "message": "Wrong email or password."
+    },
+    "INVALID_CODE": {
+      "code": "INVALID_CREDENTIALS",
+      "status": 401,
+      "message": "That code didn't work. Try again.",
+      "field": "code"
+    },
+    "INVALID_BACKUP_CODE": {
+      "code": "INVALID_CREDENTIALS",
+      "status": 401,
+      "message": "That backup code didn't work.",
+      "field": "code"
+    },
+    "INVALID_SETUP_CODE": {
+      "code": "INVALID_CREDENTIALS",
+      "status": 401,
+      "message": "That code didn't work. Check your authenticator app and try again.",
+      "field": "code"
+    },
+    "INVALID_INVITE": {
+      "code": "INVALID_CREDENTIALS",
+      "status": 401,
+      "message": "This invite link doesn't work. Ask for a new one."
+    },
+    "SIGNED_OUT": {
+      "code": "SIGNED_OUT",
+      "status": 401,
+      "message": "Sign in to continue."
+    },
+    "NO_PENDING_STEP": {
+      "code": "SIGNED_OUT",
+      "status": 401,
+      "message": "This sign-in has ended. Sign in again."
+    },
+    "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE": {
+      "code": "SIGNED_OUT",
+      "status": 401,
+      "message": "Too many wrong codes. Sign in again."
+    },
+    "TWO_FACTOR_REQUIRED": {
+      "code": "SIGN_IN_INCOMPLETE",
+      "status": 403,
+      "message": "Sign in again and enter your authenticator code.",
+      "next": "code"
+    },
+    "TWO_FACTOR_SETUP_REQUIRED": {
+      "code": "SIGN_IN_INCOMPLETE",
+      "status": 403,
+      "message": "This account needs an authenticator app. Sign in again to set it up.",
+      "next": "setup"
+    },
+    "SIGN_IN_INCOMPLETE": {
+      "code": "SIGN_IN_INCOMPLETE",
+      "status": 403,
+      "message": "Finish signing in first.",
+      "next": "sign-in"
+    },
+    "SESSION_NOT_FRESH": {
+      "code": "SIGN_IN_INCOMPLETE",
+      "status": 403,
+      "message": "Sign in again to link Google.",
+      "next": "sign-in"
+    },
+    "NOT_ALLOWED": {
+      "code": "FORBIDDEN",
+      "status": 403,
+      "message": "This account is not allowed here."
+    },
+    "ROLE_TOO_LOW": {
+      "code": "FORBIDDEN",
+      "status": 403,
+      "message": "This account doesn't have access."
+    },
+    "METHOD_NOT_ALLOWED": {
+      "code": "FORBIDDEN",
+      "status": 403,
+      "message": "This invite can't be used with this sign-in method."
+    },
+    "TOTP_NOT_REQUIRED": {
+      "code": "FORBIDDEN",
+      "status": 403,
+      "message": "This invite doesn't use an authenticator app."
+    },
+    "TOTP_SETUP_UNAVAILABLE": {
+      "code": "FORBIDDEN",
+      "status": 403,
+      "message": "This account needs an authenticator app. Ask the site owner to set one up."
+    },
+    "MISSING_OR_NULL_ORIGIN": {
+      "code": "FORBIDDEN",
+      "status": 403,
+      "message": "This request has no origin."
+    },
+    "INVALID_ORIGIN": {
+      "code": "FORBIDDEN",
+      "status": 403,
+      "message": "This request comes from another site."
+    },
+    "TOTP_ALREADY_ENABLED": {
+      "code": "CONFLICT",
+      "status": 409,
+      "message": "This account already has an authenticator app. Sign in again."
+    },
+    "BACKUP_CODE_CONFLICT": {
+      "code": "CONFLICT",
+      "status": 409,
+      "message": "That didn't go through. Try again."
+    },
+    "INVITE_BUSY": {
+      "code": "CONFLICT",
+      "status": 409,
+      "message": "This invite is in use right now. Try again."
+    },
+    "GOOGLE_ALREADY_LINKED": {
+      "code": "CONFLICT",
+      "status": 409,
+      "message": "Google is already linked to this account."
+    },
+    "TOO_MANY_REQUESTS": {
+      "code": "RATE_LIMITED",
+      "status": 429,
+      "message": "Too many attempts. Try again later."
+    },
+    "ACCOUNT_TEMPORARILY_LOCKED": {
+      "code": "RATE_LIMITED",
+      "status": 429,
+      "message": "Too many wrong codes. This account is locked for up to 15 minutes."
+    },
+    "TOO_MANY_SETUP_CODES": {
+      "code": "RATE_LIMITED",
+      "status": 429,
+      "message": "Too many wrong codes. Ask for a new invite."
+    },
+    "NOT_FOUND": {
+      "code": "NOT_FOUND",
+      "status": 404,
+      "message": "Not found."
+    },
+    "UNAVAILABLE": {
+      "code": "UNAVAILABLE",
+      "status": 503,
+      "message": "Sign-in is unavailable right now. Try again soon."
+    },
+    "NOT_CONFIGURED": {
+      "code": "UNAVAILABLE",
+      "status": 503,
+      "message": "Sign-in is off on this site."
+    },
+    "INTERNAL_ERROR": {
+      "code": "INTERNAL_ERROR",
+      "status": 500,
+      "message": "Something went wrong. Try again."
+    }
+  },
+  "sameAnswer": {
+    "description": "Conditions an answer must not tell apart until the caller proves it, since that would show whether an account, an invite, a session, a Google link or a route exists. A caller proves an account with a right password (R4) or a Google email that passes the claim checks (R13), and an open invite with its token. Each group is one case, so one code, status, message and fragment, and its case names no field that singles out one of its inputs. R2's null and R11's always-200 hold the same rule without an error body. afterProof lists the answers that show whether an account exists once the caller has proved it (CONTRACT.md, Errors).",
+    "groups": [
+      {
+        "case": "INVALID_EMAIL_OR_PASSWORD",
+        "where": "R4",
+        "conditions": [
+          "no account has the email",
+          "a wrong password",
+          "an account with no password, a Google-only one included"
+        ]
+      },
+      {
+        "case": "INVALID_INVITE",
+        "where": "R7, R8, R9, R12",
+        "conditions": [
+          "an unknown, expired, used or cancelled invite",
+          "an account already exists for its email",
+          "its role is no longer listed",
+          "its kind fails kindAllowed",
+          "a lost unique-email race at R9"
+        ]
+      },
+      {
+        "case": "INVALID_CODE",
+        "where": "R5, R16",
+        "conditions": [
+          "a wrong code",
+          "a replayed code"
+        ]
+      },
+      {
+        "case": "NO_PENDING_STEP",
+        "where": "R5, R6, R15, R16",
+        "conditions": [
+          "no valid pending cookie",
+          "a row that is missing, expired, of the wrong kind or unreadable",
+          "a removed user",
+          "a lost consume"
+        ]
+      },
+      {
+        "case": "SIGNED_OUT",
+        "where": "the account check, R14",
+        "conditions": [
+          "no valid session_token",
+          "a session row that is missing or expired"
+        ]
+      },
+      {
+        "case": "SIGN_IN_INCOMPLETE",
+        "where": "R14",
+        "conditions": [
+          "an account roleOf refuses",
+          "a session that owes a code",
+          "an account that owes a TOTP setup"
+        ]
+      },
+      {
+        "case": "NOT_FOUND",
+        "where": "pre-filter steps 1 and 2",
+        "conditions": [
+          "a Host not in allowedHosts",
+          "a method or path off the table",
+          "a route whose feature is off"
+        ]
+      },
+      {
+        "case": "invite_invalid",
+        "where": "R13",
+        "conditions": [
+          "an unknown, expired, used or cancelled invite",
+          "an invite race's loser"
+        ]
+      },
+      {
+        "case": "state_mismatch",
+        "where": "R13",
+        "conditions": [
+          "no valid state cookie, or one that doesn't equal the query's state",
+          "a lost callback claim",
+          "a failed state check in Better Auth"
+        ]
+      },
+      {
+        "case": "link_session_ended",
+        "where": "R13",
+        "conditions": [
+          "the link's session ended",
+          "it belongs to another user",
+          "it expired",
+          "it is older than 600 s"
+        ]
+      },
+      {
+        "case": "already_linked",
+        "where": "R13",
+        "conditions": [
+          "the Google account is another user's",
+          "the account already has a Google account"
+        ]
+      }
+    ],
+    "afterProof": [
+      {
+        "where": "R4",
+        "after": "a right password",
+        "cases": [
+          "NOT_ALLOWED",
+          "TOTP_SETUP_UNAVAILABLE"
+        ]
+      },
+      {
+        "where": "R13's sign-in and sign-up branches",
+        "after": "the claim checks",
+        "cases": [
+          "account_not_linked",
+          "not_allowed",
+          "totp_setup_unavailable",
+          "invite_required",
+          "signup_disabled"
+        ]
+      }
+    ]
+  },
+  "fragments": {
+    "description": "R13's redirect fragments, each the text after the #. Outcomes: next=code, next=setup, linked=google, or none (done). An error fragment is error=<code>&message=<enc(message)>, code one of errors, message its case's, enc = encodeURIComponent; fragment is that text in full, without the #. A fragment message has no placeholder, so a fragment never holds an email or a token.",
+    "next": [
+      "code",
+      "setup"
+    ],
+    "linked": [
+      "google"
+    ],
+    "errors": [
+      "access_denied",
+      "not_allowed",
+      "link_failed",
+      "rate_limited",
+      "server_error",
+      "sign_in_failed"
+    ],
+    "cases": {
+      "access_denied": {
+        "error": "access_denied",
+        "message": "Google sign-in was cancelled.",
+        "fragment": "error=access_denied&message=Google%20sign-in%20was%20cancelled."
+      },
+      "signup_disabled": {
+        "error": "not_allowed",
+        "message": "Sign-up with this Google account isn't open.",
+        "fragment": "error=not_allowed&message=Sign-up%20with%20this%20Google%20account%20isn't%20open."
+      },
+      "invite_required": {
+        "error": "not_allowed",
+        "message": "You need an invite to sign up.",
+        "fragment": "error=not_allowed&message=You%20need%20an%20invite%20to%20sign%20up."
+      },
+      "invite_invalid": {
+        "error": "not_allowed",
+        "message": "This invite link doesn't work. Ask for a new one.",
+        "fragment": "error=not_allowed&message=This%20invite%20link%20doesn't%20work.%20Ask%20for%20a%20new%20one."
+      },
+      "invite_email_mismatch": {
+        "error": "not_allowed",
+        "message": "This invite is for another email. Use the Google account it was sent to.",
+        "fragment": "error=not_allowed&message=This%20invite%20is%20for%20another%20email.%20Use%20the%20Google%20account%20it%20was%20sent%20to."
+      },
+      "email_not_verified": {
+        "error": "not_allowed",
+        "message": "Your Google email isn't verified.",
+        "fragment": "error=not_allowed&message=Your%20Google%20email%20isn't%20verified."
+      },
+      "unsupported_email": {
+        "error": "not_allowed",
+        "message": "This Google email can't be used here.",
+        "fragment": "error=not_allowed&message=This%20Google%20email%20can't%20be%20used%20here."
+      },
+      "wrong_domain": {
+        "error": "not_allowed",
+        "message": "Use your organization's Google account.",
+        "fragment": "error=not_allowed&message=Use%20your%20organization's%20Google%20account."
+      },
+      "account_not_linked": {
+        "error": "not_allowed",
+        "message": "Your account isn't linked to Google yet. Sign in another way, then link it.",
+        "fragment": "error=not_allowed&message=Your%20account%20isn't%20linked%20to%20Google%20yet.%20Sign%20in%20another%20way%2C%20then%20link%20it."
+      },
+      "not_allowed": {
+        "error": "not_allowed",
+        "message": "This account is not allowed here.",
+        "fragment": "error=not_allowed&message=This%20account%20is%20not%20allowed%20here."
+      },
+      "totp_setup_unavailable": {
+        "error": "not_allowed",
+        "message": "This account needs an authenticator app. Ask the site owner to set one up.",
+        "fragment": "error=not_allowed&message=This%20account%20needs%20an%20authenticator%20app.%20Ask%20the%20site%20owner%20to%20set%20one%20up."
+      },
+      "already_linked": {
+        "error": "link_failed",
+        "message": "This Google account is already linked.",
+        "fragment": "error=link_failed&message=This%20Google%20account%20is%20already%20linked."
+      },
+      "email_does_not_match": {
+        "error": "link_failed",
+        "message": "Use the Google account with your account's email.",
+        "fragment": "error=link_failed&message=Use%20the%20Google%20account%20with%20your%20account's%20email."
+      },
+      "link_session_ended": {
+        "error": "link_failed",
+        "message": "Your session ended. Sign in and link Google again.",
+        "fragment": "error=link_failed&message=Your%20session%20ended.%20Sign%20in%20and%20link%20Google%20again."
+      },
+      "rate_limited": {
+        "error": "rate_limited",
+        "message": "Too many attempts. Try again later.",
+        "fragment": "error=rate_limited&message=Too%20many%20attempts.%20Try%20again%20later."
+      },
+      "server_error": {
+        "error": "server_error",
+        "message": "Something went wrong. Try again.",
+        "fragment": "error=server_error&message=Something%20went%20wrong.%20Try%20again."
+      },
+      "invalid_request": {
+        "error": "sign_in_failed",
+        "message": "Google sign-in didn't work. Try again.",
+        "fragment": "error=sign_in_failed&message=Google%20sign-in%20didn't%20work.%20Try%20again."
+      },
+      "state_mismatch": {
+        "error": "sign_in_failed",
+        "message": "Google sign-in expired or began in another browser. Try again.",
+        "fragment": "error=sign_in_failed&message=Google%20sign-in%20expired%20or%20began%20in%20another%20browser.%20Try%20again."
+      },
+      "oauth_failed": {
+        "error": "sign_in_failed",
+        "message": "Google sign-in failed. Try again.",
+        "fragment": "error=sign_in_failed&message=Google%20sign-in%20failed.%20Try%20again."
+      }
+    }
+  },
+  "betterAuthErrors": {
+    "description": "On TypeScript: what the next-step layer makes of the ?error= code Better Auth 1.7.30 redirects R13 with, as a fragment case (fragments.cases), which gives the fragment code and message. When the request's own query carried error (Google's), the request Better Auth sees carries neither error nor code, so Better Auth runs only its state check: a code from that check is mapped as below, and its no_code means the check passed and R13 step 5's rule for Google's error decides. Otherwise a code that is a fragment case is that case: Locksmith's own hooks raise only those, and Better Auth raises state_mismatch, email_does_not_match and account_not_linked itself. A code in map becomes its value (unable_to_link_account by the flow), and any other code becomes oauth_failed.",
+    "map": {
+      "state_security_mismatch": "state_mismatch",
+      "state_not_found": "state_mismatch",
+      "state_invalid": "state_mismatch",
+      "invalid_code": "oauth_failed",
+      "unable_to_get_user_info": "oauth_failed",
+      "email_not_found": "unsupported_email",
+      "account_already_linked_to_different_user": "already_linked",
+      "unable_to_create_user": "server_error",
+      "unable_to_create_session": "server_error",
+      "internal_server_error": "server_error",
+      "unable_to_link_account": {
+        "link": "link_session_ended",
+        "sign-in": "server_error"
+      }
+    },
+    "otherwise": "oauth_failed"
+  },
+  "logCodes": {
+    "description": "What authEvent.code holds: a refused answer's case (cases, or fragments.cases on R13), so the sign-in log keeps the reason the generic code leaves to the message; null on a 200; and on R13 one of list for an outcome that isn't an error. None of these is ever an answer's code.",
+    "list": [
+      "SIGNED_IN",
+      "SIGNED_UP",
+      "TOTP_CODE",
+      "TOTP_SETUP",
+      "LINKED"
+    ]
+  }
+}
