@@ -1,10 +1,6 @@
 package com.gahyki.locksmith.config
 
-internal enum class Part(val where: String) {
-    FILE("the settings file"),
-    ENV("the env"),
-    CODE("code"),
-}
+internal enum class Part { FILE, ENV, CODE }
 
 /** One key of `config/options.json`: its homes, env names and secret class. A test holds this table to the file. */
 internal class Key(

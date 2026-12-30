@@ -17,8 +17,9 @@ import java.nio.file.Path
 
 /**
  * The settings file `locksmith.json`, read from its text: strict JSON, that is UTF-8 with no BOM, one object, no key twice
- * in any object, and nothing after it but JSON whitespace. Text that isn't is V28, and then the only problem reported.
- * Printing it shows the top-level keys, never a value.
+ * in any object, and nothing after it but JSON whitespace. Text that isn't, or nests objects and arrays more than 64 deep
+ * (the top object included, as the TypeScript reader counts), is V28, and then the only problem reported. Printing it
+ * shows the top-level keys, never a value.
  */
 class SettingsFile private constructor(internal val value: JsonObject?) {
     override fun toString(): String = if (value == null) "SettingsFile(not strict JSON)" else "SettingsFile(${value.fields.keys.joinToString(", ")})"
@@ -27,11 +28,14 @@ class SettingsFile private constructor(internal val value: JsonObject?) {
         /** No settings file: the same as one holding `{}`. */
         val EMPTY: SettingsFile = SettingsFile(JsonObject(LinkedHashMap()))
 
-        // Only the nesting depth is capped (Jackson's default), so a long or large value meets its key's rule instead.
+        internal const val MAX_DEPTH = 64
+
+        // Only the nesting depth is capped, so a long or large value meets its key's rule instead.
         private val factory: JsonFactory = JsonFactory.builder()
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .streamReadConstraints(
                 StreamReadConstraints.builder()
+                    .maxNestingDepth(MAX_DEPTH)
                     .maxStringLength(Int.MAX_VALUE)
                     .maxNameLength(Int.MAX_VALUE)
                     .maxNumberLength(Int.MAX_VALUE)

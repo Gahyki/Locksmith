@@ -6,8 +6,6 @@ import com.gahyki.locksmith.config.InviteKind.SELF
 import com.gahyki.locksmith.config.SignInMethod.GOOGLE
 import com.gahyki.locksmith.config.SignInMethod.PASSWORD
 import com.gahyki.locksmith.json.JsonWriter
-import com.gahyki.locksmith.mail.Mail
-import com.gahyki.locksmith.mail.Mailer
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
@@ -45,6 +43,10 @@ class PolicyTest {
         assertThat(googleOwner.googleRoles).containsExactly("owner")
         assertThat(both.kindAllowed(OWNER)).isFalse()
         assertThat(both.kindAllowed(SELF)).isTrue()
+        assertThat(passwordOnly.kindAllowed(SELF)).isFalse()
+        assertThat(passwordOnly.kindAllowed(OPERATOR)).isTrue()
+        val googleNoOwner = policy(mapOf("signIn" to listOf("google")), owner = false)
+        assertThat(googleNoOwner.kindAllowed(OWNER)).isFalse()
     }
 
     @Test
@@ -54,6 +56,16 @@ class PolicyTest {
         assertThat(ownerOnly.totpRequired("member")).isFalse()
         assertThat(ownerOnly.inviteTotp).isFalse()
         assertThat(ownerOnly.setupOn).isFalse()
+        assertThat(ownerOnly.offerSetup(GOOGLE)).isFalse()
+        // inviteTotp reads the roles an invite or open sign-up can give: here only signUpRole, not admin.
+        val openSignUp = policy(mapOf("roles" to listOf("member", "admin", "owner"), "signUp" to listOf("password")), totp = Totp(requiredFor = setOf("admin")))
+        assertThat(openSignUp.invitable).contains("admin")
+        assertThat(openSignUp.inviteTotp).isFalse()
+        // Setup after Google needs a role Google admits that needs TOTP: Google admits member here, and only owner needs it.
+        val googleMembers = policy(passwordAndGoogle, totp = Totp(requiredFor = setOf("owner")))
+        assertThat(googleMembers.googleRoles).containsExactly("member")
+        assertThat(googleMembers.setupOn).isFalse()
+        assertThat(googleMembers.offerSetup(GOOGLE)).isFalse()
         val everyone = policy(emptyMap(), totp = Totp())
         assertThat(everyone.totpRequired("member")).isTrue()
         assertThat(everyone.inviteTotp).isTrue()
@@ -97,9 +109,5 @@ class PolicyTest {
         val off = policy(emptyMap())
         assertThat(off.hasFactor(twoFactorEnabled = true, rowExists = true)).isFalse()
         assertThat(off.factorUsable(twoFactorEnabled = true, rowExists = true, rowVerified = true)).isFalse()
-    }
-
-    private object NoMail : Mailer {
-        override fun send(mail: Mail) = Unit
     }
 }

@@ -13,7 +13,7 @@ import javax.crypto.spec.SecretKeySpec
  * Better Auth's TOTP: HMAC-SHA1 keyed with the secret's UTF-8 bytes (not a base32 decode), six
  * digits, 30 s steps, and a window of one step either side.
  */
-object Totp {
+object TotpCodes {
     const val PERIOD_MS = 30_000L
     const val DIGITS = 6
     private const val BASE32_PREFIX = "base32:"

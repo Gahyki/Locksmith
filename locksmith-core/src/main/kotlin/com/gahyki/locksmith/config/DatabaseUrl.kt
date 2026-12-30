@@ -1,10 +1,10 @@
 package com.gahyki.locksmith.config
 
+import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.net.URISyntaxException
-import java.net.URLDecoder
 
-/** A database URL read by its rule (V10). The password sits in a [Redacted], so printing it shows none. */
+/** A database URL read by its rule (V10). The whole key is secret-class, so printing it shows only `loopback` and `sslmode`. */
 data class DatabaseUrl(
     val host: String,
     val port: Int,
@@ -17,6 +17,8 @@ data class DatabaseUrl(
     val sslmode: String?,
     val channelBinding: String?,
 ) {
+    override fun toString(): String = "DatabaseUrl(loopback=$loopback, sslmode=$sslmode)"
+
     companion object {
         private val HOST_NAME = Regex("[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*")
         private val IPV6_LITERAL = Regex("\\[[0-9A-Fa-f:.]+]")
@@ -75,13 +77,21 @@ data class DatabaseUrl(
             return user.ifEmpty { null } to password
         }
 
-        private fun decode(text: String): String? = try {
-            URLDecoder.decode(text.replace("+", "%2B"), Charsets.UTF_8)
-        } catch (_: IllegalArgumentException) {
-            null
+        /** URI has checked each percent escape. Bytes that aren't UTF-8 read as U+FFFD, which the value rule refuses; `+` stays `+`. */
+        private fun decode(text: String): String? {
+            val bytes = ByteArrayOutputStream()
+            var i = 0
+            while (i < text.length) {
+                if (text[i] == '%') {
+                    bytes.write(text.substring(i + 1, i + 3).toInt(16))
+                    i += 3
+                } else {
+                    val end = text.indexOf('%', i).let { if (it < 0) text.length else it }
+                    bytes.writeBytes(text.substring(i, end).toByteArray(Charsets.UTF_8))
+                    i = end
+                }
+            }
+            return bytes.toString(Charsets.UTF_8).takeIf(ConfigText::wellFormed)
         }
     }
 }
-
-/** Why a value fails its key's rule, in fixed words. */
-internal class Refused(val reason: String) : RuntimeException(reason, null, false, false)

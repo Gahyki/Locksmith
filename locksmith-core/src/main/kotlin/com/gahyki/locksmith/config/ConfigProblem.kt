@@ -23,3 +23,6 @@ enum class OnInvalid(val value: String) {
     /** Reading the config throws [LocksmithConfigError]. The CLI, tests and conformance use this. */
     THROW("throw"),
 }
+
+/** Why a value fails its key's rule, in fixed words. */
+internal class Refused(val reason: String) : RuntimeException(reason, null, false, false)

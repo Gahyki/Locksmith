@@ -27,7 +27,9 @@ class LocksmithConfig private constructor(
         val oidcClients: String? = null,
         val onInvalid: OnInvalid = OnInvalid.OFF,
         val springPropertyNames: List<String> = emptyList(),
-    )
+    ) {
+        override fun toString(): String = "Code([redacted])"
+    }
 
     private fun with(change: Code.() -> Code) = LocksmithConfig(file, env, code.change())
 

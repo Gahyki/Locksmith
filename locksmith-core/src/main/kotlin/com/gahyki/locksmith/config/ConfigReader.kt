@@ -42,7 +42,7 @@ internal class ConfigReader(
 
     fun read(): ConfigReading {
         val fileValue = file.value
-            ?: return ConfigReading.Off(listOf(ConfigProblem("V28", "settings file", "isn't strict JSON: UTF-8 without a BOM, one object, no key twice")), emptyList())
+            ?: return ConfigReading.Off(listOf(ConfigProblem("V28", "settings file", "isn't strict JSON: UTF-8 without a BOM, one object, no key twice, nested at most ${SettingsFile.MAX_DEPTH} deep")), emptyList())
         collectFile(fileValue, "")
         collectEnv()
         collectCode()
@@ -53,10 +53,10 @@ internal class ConfigReader(
     }
 
     private fun collectFile(objectValue: JsonObject, prefix: String) {
+        val underRelax = prefix.startsWith("relax.")
         for ((name, value) in objectValue.fields) {
             val path = prefix + name
             if (prefix.isEmpty()) fileKeys.add(path)
-            val underRelax = path.startsWith("relax.")
             // A dotted name is one key, so "google.clientId" at the top is unknown rather than google's clientId.
             val key = if ('.' in name) null else ConfigKeys.LEAVES[path]
             when {
@@ -68,7 +68,7 @@ internal class ConfigReader(
                 }
                 '.' !in name && path in ConfigKeys.CONTAINERS ->
                     if (value is JsonObject) collectFile(value, "$path.") else problem(if (path == "relax") "V18" else "V19", path, "must be an object")
-                else -> problem(if (underRelax) "V18" else "V19", path, "isn't a config key")
+                else -> problem(if (underRelax) "V18" else "V19", prefix + ConfigText.shown(name), "isn't a config key")
             }
         }
     }
@@ -202,6 +202,7 @@ internal class ConfigReader(
         val smtp = smtpGiven?.let { readSmtp(it.value as Map<String, String>) }
         val adapter = smtpGiven != null && smtpAdapter()
         val mailGiven = mailerGiven != null || adapter
+        val needsMail = if (smtpGiven != null && !adapter) "needs mail: the SMTP env is set, but the SMTP adapter, locksmith-mail-smtp, isn't on the classpath" else "needs mail"
         val transport: LocksmithSettings.MailTransport? = when {
             mailerGiven != null -> LocksmithSettings.MailTransport.Code(Redacted(mailerGiven.value as Mailer))
             adapter -> smtp
@@ -209,20 +210,23 @@ internal class ConfigReader(
         }
         val notifyAccount = value("mail.notifyAccount", "V19", ::boolean, true)
         val alertsTo = value("alerts.to", "V9", email, null)
-        if (has("alerts.to") && !mailGiven) problem("V6", "alerts.to", "needs mail")
+        if (has("alerts.to") && !mailGiven) problem("V6", "alerts.to", needsMail)
         if (signUpHas(SignUpMethod.PASSWORD)) {
             if (signIn != null && !signInHas(SignInMethod.PASSWORD)) problem("V2", "signUp", "password sign-up needs password sign-in")
-            if (!mailGiven) problem("V2", "signUp", "password sign-up needs mail")
+            if (!mailGiven) problem("V2", "signUp", "password sign-up $needsMail")
         }
         given["copy"]?.first()?.let { copy ->
             val fields = copy.value as? JsonObject
-            if (fields == null) problem("V19", "copy", "must be an object") else for (name in fields.fields.keys) problem("V19", "copy.$name", "isn't a copy key")
+            if (fields == null) problem("V19", "copy", "must be an object") else for (name in fields.fields.keys) problem("V19", "copy.${ConfigText.shown(name)}", "isn't a copy key")
         }
 
         // Network.
         val trustProxyHops = value<Int?>("network.trustProxyHops", "V14", { if (it.value == "auto" || it.value == JsonString("auto")) null else integer(0, 10)(it) }, null)
         val allowedHosts = value<List<String>?>("network.allowedHosts", "V10", { item ->
-            list(item).also { hosts -> if (!hosts.all(ConfigText::isHost)) throw Refused("must be lowercase host or host:port names") }
+            list(item).also { hosts ->
+                if (hosts.isEmpty()) throw Refused("must name a host")
+                if (!hosts.all(ConfigText::isHost)) throw Refused("must be lowercase host or host:port names")
+            }
         }, null, { a, b -> a?.toSet() == b?.toSet() })
 
         // Paths and cookies.
@@ -276,19 +280,17 @@ internal class ConfigReader(
             if (requiredFor.isEmpty()) problem("V25", "twoFactor.totp.requiredFor", "must name at least one role")
             if (requiredFor.any { it !in roleNames }) problem("V25", "twoFactor.totp.requiredFor", "must name only listed roles")
         }
-        val issuerValid = module?.issuer == null || ConfigText.isSiteName(module.issuer)
-        if (!issuerValid) problem("V12", "twoFactor.totp.issuer", "must be 1-64 printable ASCII characters, without ':'")
+        if (module?.issuer != null && !ConfigText.isSiteName(module.issuer)) problem("V12", "twoFactor.totp.issuer", "must be 1-64 printable ASCII characters, without ':'")
         val issuer = module?.issuer ?: siteName?.value
 
-        // OIDC (Kotlin): the file block and the Oidc() option together, and its secrets only with both (V24).
+        // OIDC (Kotlin): the file block and the Oidc() option together, and any LOCKSMITH_OIDC_* name or OIDC secret only with both (V24).
         val block = "oidc" in fileKeys
         val option = code.oidc != null
         if (block && !option) problem("V24", "oidc", "the oidc block needs the Oidc() option in code")
         if (option && !block) problem("V24", "oidc", "the Oidc() option needs the oidc block in the settings file")
         if (!(block && option)) {
-            for (item in listOf("oidc.signingKey", "oidc.clients").flatMap { given[it].orEmpty() }) {
-                problem("V24", item.setting, "needs the oidc block and the Oidc() option")
-            }
+            val fromCode = listOf("oidc.signingKey", "oidc.clients").flatMap { key -> given[key].orEmpty().filter { it.part == Part.CODE }.map { it.setting } }
+            for (setting in env.oidcNames + fromCode) problem("V24", setting, "needs the oidc block and the Oidc() option")
         }
         // The server parses the two secrets (V27); here they are only carried.
         val signingKey = value<String?>("oidc.signingKey", "V27", { it.value as String }, null)
@@ -308,10 +310,14 @@ internal class ConfigReader(
         // Rules across keys, on the derived values.
         if (signUp?.value?.isEmpty() == true && !ownerGiven) problem("V7", "signUp", "no way to make an account: no sign-up and no owner")
         if (signUpHas(SignUpMethod.GOOGLE) && signIn != null && !signInHas(SignInMethod.GOOGLE)) problem("V3", "signUp", "Google sign-up needs Google sign-in")
-        val ownerKnown = !ownerGiven || ownerEmail?.value != null
-        if (signIn != null && signUp != null && roleNames != null && signUpRole != null && ownerRole != null && ownerKnown && link != null && issuerValid) {
-            val policy = Policy(signIn.value, signUp.value, signUpRole.value, roleNames, ownerEmail?.value, ownerRole.value, link.value, module)
-            if (module?.setup == TotpSetup.AT_SIGN_IN && !policy.totpUsed) problem("V16", "twoFactor.totp.setup", "at-sign-in needs a role that needs TOTP")
+        // Each derived rule runs once the values it reads are known, so another key's problem doesn't hide it.
+        if (module?.setup == TotpSetup.AT_SIGN_IN && roleNames != null && roleNames.none { module.requiredFor == null || it in module.requiredFor }) {
+            problem("V16", "twoFactor.totp.setup", "at-sign-in needs a role that needs TOTP")
+        }
+        if (signIn != null && signUp != null && roleNames != null && signUpRole != null && ownerRole != null && link != null) {
+            // V20 reads only whether an owner is given, not its email.
+            val owner = if (ownerGiven) ownerEmail?.value.orEmpty() else null
+            val policy = Policy(signIn.value, signUp.value, signUpRole.value, roleNames, owner, ownerRole.value, link.value, module)
             if (signInHas(SignInMethod.GOOGLE) && policy.googleRoles.isEmpty() && !policy.linkOn) {
                 problem("V20", "signIn", "Google sign-in has no role to admit and linking is off")
             }
@@ -398,14 +404,8 @@ internal class ConfigReader(
         value
     }
 
-    private fun boolean(item: Given): Boolean = when (item.part) {
-        Part.FILE -> (item.value as? JsonBool)?.value
-        else -> when (item.value) {
-            "true" -> true
-            "false" -> false
-            else -> null
-        }
-    } ?: throw Refused("must be true or false")
+    /** Every boolean key's only home is the file; LOCKSMITH_SMTP_SECURE is read with the SMTP env. */
+    private fun boolean(item: Given): Boolean = (item.value as? JsonBool)?.value ?: throw Refused("must be true or false")
 
     private fun list(item: Given): List<String> {
         val items = when (item.part) {
@@ -444,7 +444,7 @@ internal class ConfigReader(
                     return@mapIndexed RoleInput("")
                 }
             }
-            for (field in fields.keys - ROLE_FIELDS) refuse("V19", "$at.$field", "isn't a config key")
+            for (field in fields.keys - ROLE_FIELDS) refuse("V19", "$at.${ConfigText.shown(field)}", "isn't a config key")
             val name = (fields["name"] as? JsonString)?.value
             if (name == null || !ConfigText.isRoleName(name)) refuse("V8", "$at.name", "must match ^[a-z][a-z0-9_-]{0,31}$")
             val label = fields["label"]

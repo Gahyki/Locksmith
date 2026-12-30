@@ -1,5 +1,10 @@
 package com.gahyki.locksmith
 
+import com.gahyki.locksmith.ContractFiles.bool
+import com.gahyki.locksmith.ContractFiles.get
+import com.gahyki.locksmith.ContractFiles.list
+import com.gahyki.locksmith.ContractFiles.long
+import com.gahyki.locksmith.ContractFiles.string
 import com.gahyki.locksmith.config.ConfigReading
 import com.gahyki.locksmith.config.ConfigText
 import com.gahyki.locksmith.config.LocksmithConfig
@@ -11,14 +16,8 @@ import com.gahyki.locksmith.crypto.NodeText
 import com.gahyki.locksmith.crypto.OnceRandom
 import com.gahyki.locksmith.crypto.PasswordHash
 import com.gahyki.locksmith.crypto.SecretBox
-import com.gahyki.locksmith.crypto.Totp
+import com.gahyki.locksmith.crypto.TotpCodes
 import com.gahyki.locksmith.crypto.Unreadable
-import com.gahyki.locksmith.json.JsonArray
-import com.gahyki.locksmith.json.JsonBool
-import com.gahyki.locksmith.json.JsonNumber
-import com.gahyki.locksmith.json.JsonObject
-import com.gahyki.locksmith.json.JsonString
-import com.gahyki.locksmith.json.JsonValue
 import com.gahyki.locksmith.json.JsonWriter
 import com.gahyki.locksmith.json.StrictJson
 import com.gahyki.locksmith.text.JsUri
@@ -100,15 +99,15 @@ class ContractVectorsTest {
     private fun otpauth(text: String) {
         val vectors = StrictJson.parse(text)
         for (case in vectors["uris"].list) {
-            assertThat(Totp.uri(case["secret"].string, case["email"].string, case["issuer"].string)).isEqualTo(case["uri"].string)
+            assertThat(TotpCodes.uri(case["secret"].string, case["email"].string, case["issuer"].string)).isEqualTo(case["uri"].string)
         }
         for (case in vectors["codes"].list) {
-            val key = Totp.key(case["stored"].string)
+            val key = TotpCodes.key(case["stored"].string)
             val time = case["time"].long
             val step = case["step"].long
-            assertThat(Totp.step(time)).`as`("step at %d", time).isEqualTo(step)
-            assertThat(Totp.code(key, step)).`as`("code of %s at step %d", case["stored"].string, step).isEqualTo(case["code"].string)
-            assertThat(Totp.verify(key, case["code"].string, time)).isEqualTo(step)
+            assertThat(TotpCodes.step(time)).`as`("step at %d", time).isEqualTo(step)
+            assertThat(TotpCodes.code(key, step)).`as`("code of %s at step %d", case["stored"].string, step).isEqualTo(case["code"].string)
+            assertThat(TotpCodes.verify(key, case["code"].string, time)).isEqualTo(step)
         }
     }
 
@@ -194,14 +193,4 @@ class ContractVectorsTest {
 
     private fun text(name: String): String =
         (javaClass.getResourceAsStream("/vectors/$name") ?: error("$name isn't in contract/vectors/")).use { it.readBytes().toString(Charsets.UTF_8) }
-
-    private operator fun JsonValue.get(key: String): JsonValue = (this as JsonObject).fields[key] ?: error("no $key")
-
-    private val JsonValue.list get() = (this as JsonArray).items
-
-    private val JsonValue.string get() = (this as JsonString).value
-
-    private val JsonValue.long get() = (this as JsonNumber).text.toLong()
-
-    private val JsonValue.bool get() = (this as JsonBool).value
 }

@@ -1,15 +1,15 @@
 package com.gahyki.locksmith.config
 
-import com.gahyki.locksmith.config.ConfigCasesTest.Companion.testDataSource
-import com.gahyki.locksmith.config.ContractFiles.get
-import com.gahyki.locksmith.config.ContractFiles.list
-import com.gahyki.locksmith.config.ContractFiles.plain
-import com.gahyki.locksmith.config.ContractFiles.string
+import com.gahyki.locksmith.ContractFiles
+import com.gahyki.locksmith.ContractFiles.get
+import com.gahyki.locksmith.ContractFiles.list
+import com.gahyki.locksmith.ContractFiles.plain
+import com.gahyki.locksmith.ContractFiles.string
+import com.gahyki.locksmith.json.JsonBool
 import com.gahyki.locksmith.json.JsonObject
 import com.gahyki.locksmith.json.JsonString
 import com.gahyki.locksmith.json.JsonWriter
 import com.gahyki.locksmith.mail.Mail
-import com.gahyki.locksmith.mail.Mailer
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -117,8 +117,11 @@ class ConfigComposeTest {
         val signUp = file("signUp" to listOf("password"))
         assertThat(LocksmithConfig.smtpAdapterPresent()).isFalse()
         assertThat((compose(signUp, env + smtpEnv).read() as ConfigReading.Off).problems.map { it.rule to it.text })
-            .containsExactly("V2" to "signUp: password sign-up needs mail")
-        assertThat(on(compose(signUp, env).mailer(TestMailer)).settings.mail.transport).isInstanceOf(LocksmithSettings.MailTransport.Code::class.java)
+            .containsExactly("V2" to "signUp: password sign-up needs mail: the SMTP env is set, but the SMTP adapter, locksmith-mail-smtp, isn't on the classpath")
+        assertThat((compose(signUp, env).read() as ConfigReading.Off).problems.map { it.text }).containsExactly("signUp: password sign-up needs mail")
+        assertThat((compose(file("alerts" to mapOf("to" to "alerts@acme.example")), env + smtpEnv).read() as ConfigReading.Off).problems.map { it.rule to it.text })
+            .containsExactly("V6" to "alerts.to: needs mail: the SMTP env is set, but the SMTP adapter, locksmith-mail-smtp, isn't on the classpath")
+        assertThat(on(compose(signUp, env).mailer(NoMail)).settings.mail.transport).isInstanceOf(LocksmithSettings.MailTransport.Code::class.java)
         val smtp = (compose(signUp, env + smtpEnv).read { true } as ConfigReading.On).settings.mail.transport
         assertThat(smtp).isEqualTo(
             LocksmithSettings.MailTransport.Smtp("127.0.0.1", 2525, "locksmith", Redacted("compose-test-smtp-password"), "sign-in@acme.example", null),
@@ -161,6 +164,10 @@ class ConfigComposeTest {
         }
         val bytes = listOf(byteArrayOf(0xef.toByte(), 0xbb.toByte(), 0xbf.toByte()) + "{}".toByteArray(), "{\"siteName\":\"".toByteArray() + byteArrayOf(0xc3.toByte()) + "\"}".toByteArray())
         for (text in bytes) assertThat(problems(LocksmithConfig.compose(SettingsFile.parse(text), LocksmithEnv.read(env)))).containsExactly("V28" to "settings file")
+        fun nested(depth: Int) = SettingsFile.parse("{\"siteName\":\"Acme\",\"x\":${"[".repeat(depth - 1)}${"]".repeat(depth - 1)}}".toByteArray())
+        assertThat(problems(LocksmithConfig.compose(nested(SettingsFile.MAX_DEPTH), LocksmithEnv.read(env)))).containsExactly("V19" to "x")
+        assertThat(problems(LocksmithConfig.compose(nested(SettingsFile.MAX_DEPTH + 1), LocksmithEnv.read(env)))).containsExactly("V28" to "settings file")
+        assertThat(problems(LocksmithConfig.compose(nested(100_000), LocksmithEnv.read(env)))).containsExactly("V28" to "settings file")
         // JSON whitespace around the object is fine.
         on(LocksmithConfig.compose(SettingsFile.parse(" \t\r\n{\"siteName\":\"Acme\"}\n".toByteArray()), LocksmithEnv.read(env)))
     }
@@ -186,6 +193,9 @@ class ConfigComposeTest {
     @Test
     fun `unknown keys at any level, a dotted name included`() {
         assertThat(problems(compose(file("google.clientId" to "x")))).containsExactly("V19" to "google.clientId")
+        assertThat(problems(compose(file("relax.trustDevice" to true, "relax.cookieDomain" to "acme.example"))))
+            .containsExactly("V19" to "relax.trustDevice", "V19" to "relax.cookieDomain")
+        assertThat(problems(compose(file("relax" to mapOf("cookieDomain.x" to "acme.example"))))).containsExactly("V18" to "relax.cookieDomain.x")
         assertThat(problems(compose(file("pages" to mapOf("home" to "/"))))).containsExactly("V19" to "pages.home")
         assertThat(problems(compose(file("limits" to mapOf("other" to mapOf("perHour" to 1)))))).containsExactly("V19" to "limits.other")
         assertThat(problems(compose(file("limits" to mapOf("signIn" to mapOf("perDay" to 1)))))).containsExactly("V19" to "limits.signIn.perDay")
@@ -197,6 +207,17 @@ class ConfigComposeTest {
         )
         assertThat(problems(compose(file("relax" to true)))).containsExactly("V18" to "relax")
         assertThat(problems(compose(file("network" to "x")))).containsExactly("V19" to "network")
+    }
+
+    @Test
+    fun `a problem shows a key name with its line breaks and other controls escaped`() {
+        val forged = "x\nLocksmith is off: secret: forged"
+        val config = compose(file(forged to 1, "roles" to listOf(mapOf("name" to "member", "a\u2028b" to 1), "owner"), "copy" to mapOf("c\\d\u0000" to "x")))
+        val problems = (config.read() as ConfigReading.Off).problems
+        assertThat(problems.map { it.rule to it.setting }).containsExactly(
+            "V19" to "x\\u000aLocksmith is off: secret: forged", "V19" to "roles[0].a\\u2028b", "V19" to "copy.c\\\\d\\u0000",
+        )
+        for (problem in problems) assertThat(problem.text).matches("[ -~]*")
     }
 
     @Test
@@ -227,6 +248,12 @@ class ConfigComposeTest {
         assertThat(problems(compose().oidcSigningKey("key"))).containsExactly("V24" to "oidc.signingKey")
         assertThat(problems(compose(env = env + ("LOCKSMITH_OIDC_SIGNING_KEY" to "key") + ("LOCKSMITH_OIDC_CLIENTS" to "[]"))))
             .containsExactly("V24" to "LOCKSMITH_OIDC_SIGNING_KEY", "V24" to "LOCKSMITH_OIDC_CLIENTS")
+        assertThat(problems(compose(env = env + ("LOCKSMITH_OIDC_ISSUER" to "x") + ("LOCKSMITH_OIDC_" to "x") + ("LOCKSMITH_OIDC_CLIENTS" to "[]"))))
+            .containsExactly("V24" to "LOCKSMITH_OIDC_CLIENTS", "V24" to "LOCKSMITH_OIDC_", "V24" to "LOCKSMITH_OIDC_ISSUER")
+        assertThat(problems(compose(env = env + ("LOCKSMITH_OIDC_SIGNING_KEY" to "key")).oidcSigningKey("key"))).containsExactly(
+            "V24" to "LOCKSMITH_OIDC_SIGNING_KEY", "V24" to "oidc.signingKey",
+        )
+        on(compose(block, env + ("LOCKSMITH_OIDC_ISSUER" to "x")).oidc(Oidc()))
         // The two secrets don't reach the fingerprint.
         val other = on(compose(block).oidc(Oidc()).oidcSigningKey("another key").oidcClients("[{}]"))
         assertThat(other.fingerprint).isEqualTo(reading.fingerprint)
@@ -239,13 +266,20 @@ class ConfigComposeTest {
 
     @Test
     fun `printing a config, its parts, its settings or its problems shows no secret`() {
-        val secrets = listOf(secret, databasePassword, "compose-test-smtp-password", "compose-test-google-secret", "compose-test-oidc-key", "compose-test-oidc-clients")
+        val secrets = listOf(
+            secret, databasePassword, "compose-test-smtp-password", "compose-test-google-secret", "compose-test-oidc-key", "compose-test-oidc-clients",
+            "compose-test-db-user", "compose-test-db-host", "compose-test-db-name", "compose-test-db-code-password", "mail-recipient@acme.example", "compose-test-mail-text",
+        )
         val file = file("signIn" to listOf("password", "google"), "google" to mapOf("clientId" to "client", "link" to true), "oidc" to emptyMap<String, Any>())
-        val config = compose(file, env + smtpEnv + ("LOCKSMITH_GOOGLE_CLIENT_SECRET" to "compose-test-google-secret"))
+        val databaseUrl = "postgres://compose-test-db-user:$databasePassword@compose-test-db-host.example:6543/compose-test-db-name?sslmode=require"
+        val config = compose(file, env + smtpEnv + ("LOCKSMITH_GOOGLE_CLIENT_SECRET" to "compose-test-google-secret") + ("LOCKSMITH_DATABASE_URL" to databaseUrl))
             .oidc(Oidc()).oidcSigningKey("compose-test-oidc-key").oidcClients("compose-test-oidc-clients").consumerDatabase(testDataSource())
+            .databaseMigrationUrl("postgres://compose-test-db-user:compose-test-db-code-password@127.0.0.1/compose-test-db-name")
         val reading = config.read { true } as ConfigReading.On
-        val printed = listOf(config, file, LocksmithEnv.read(env + smtpEnv), reading, reading.settings, reading.settings.database.url, reading.settings.mail.transport)
-            .joinToString("\n") { it.toString() }
+        val mail = Mail("mail-recipient@acme.example", "Sign in", "compose-test-mail-text")
+        val printed = listOf(
+            config, config.code, file, LocksmithEnv.read(env + smtpEnv), reading, reading.settings, reading.settings.database.url, reading.settings.mail.transport, mail,
+        ).joinToString("\n") { it.toString() }
         for (value in secrets) assertThat(printed).doesNotContain(value)
         assertThat(printed).contains("[redacted]")
         // A value that fails its rule is never in the problem either.
@@ -263,10 +297,13 @@ class ConfigComposeTest {
         assertThat(remote.url).isEqualTo(DatabaseUrl("db.example", 6543, "app", "u", Redacted("p@ss"), loopback = false, sslmode = "verify-full", channelBinding = "require"))
         assertThat(remote.migrationUrl).isEqualTo(remote.url)
         assertThat(url("postgres://localhost/app").url?.sslmode).isNull()
+        assertThat(url("postgres://u:a+b%C3%A9@127.0.0.1/caf%C3%A9").url).isEqualTo(DatabaseUrl("127.0.0.1", 5432, "caf\u00e9", "u", Redacted("a+b\u00e9"), true, null, null))
         assertThat(on(compose().databaseMigrationUrl("postgres://[::1]:5433/app")).settings.database.migrationUrl?.port).isEqualTo(5433)
         val refused = listOf(
             "postgres://db.example/app", "postgres://db.example/app?sslmode=prefer", "mysql://127.0.0.1/app", "postgres:///app?host=127.0.0.1",
             "postgres://127.0.0.1/app?options=-c", "postgres://127.0.0.1/app?sslmode=disable&sslmode=disable", "postgres://127.0.0.1:70000/app", "not a url",
+            "postgres://127.0.0.1/app#x", "postgres://u:%FF@127.0.0.1/app", "postgres://%C3@127.0.0.1/app", "postgres://127.0.0.1/%ED%A0%80",
+            "postgres://u:%EF%BF%BD@127.0.0.1/app", "postgres://127.0.0.1/app?sslmode=%FF",
         )
         for (text in refused) assertThat(problems(compose(env = env + ("LOCKSMITH_DATABASE_URL" to text)))).`as`(text).containsExactly("V10" to "LOCKSMITH_DATABASE_URL")
     }
@@ -279,16 +316,24 @@ class ConfigComposeTest {
         }
         val reading = on(
             compose(
-                file("relax" to mapOf("extraTrustedOrigins" to listOf("https://B.acme.example/"), "cookieDomain" to "acme.example", "disableBudgets" to listOf("social", "code"))),
+                file(
+                    "relax" to mapOf(
+                        "extraTrustedOrigins" to listOf("https://B.acme.example/"), "cookieDomain" to "acme.example", "disableBudgets" to listOf("social", "code"),
+                        "googleSignUpAnyVerifiedEmail" to true,
+                    ),
+                ),
                 env + ("LOCKSMITH_BASE_URL" to "https://app.acme.example:8443") + ("VERCEL" to "1"),
             ),
         )
         assertThat(reading.settings.network).isEqualTo(LocksmithSettings.Network(listOf("app.acme.example:8443"), null, 1))
         assertThat(reading.settings.relax.extraTrustedOrigins).containsExactly("https://b.acme.example")
-        assertThat(reading.relaxations).containsExactly("cookieDomain", "disableBudgets", "extraTrustedOrigins")
-        assertThat(Fingerprint.effective(reading.settings)["relax"])
-            .isEqualTo(mapOf("cookieDomain" to "acme.example", "disableBudgets" to listOf("code", "social"), "extraTrustedOrigins" to listOf("https://b.acme.example")))
-        assertThat(problems(compose(file("relax" to mapOf("cookieDomain" to "other.example"))))).containsExactly("V18" to "relax.cookieDomain")
+        assertThat(reading.relaxations).containsExactly("cookieDomain", "disableBudgets", "extraTrustedOrigins", "googleSignUpAnyVerifiedEmail")
+        assertThat(Fingerprint.effective(reading.settings)["relax"]).isEqualTo(
+            mapOf(
+                "cookieDomain" to "acme.example", "disableBudgets" to listOf("code", "social"), "extraTrustedOrigins" to listOf("https://b.acme.example"),
+                "googleSignUpAnyVerifiedEmail" to true,
+            ),
+        )
         assertThat(problems(compose(file("relax" to mapOf("extraTrustedOrigins" to listOf("http://localhost")))))).containsExactly("V18" to "relax.extraTrustedOrigins")
         assertThat(problems(compose(file("relax" to mapOf("extraTrustedOrigins" to listOf("https://a.example", "https://A.example")))))).containsExactly("V18" to "relax.extraTrustedOrigins")
         assertThat(on(compose().consumerDatabase(testDataSource())).relaxations).containsExactly("consumerDatabase")
@@ -317,8 +362,8 @@ class ConfigComposeTest {
             val env = option["env"]?.let { if (it is JsonString) listOf(it.string) else it.list.map { name -> name.string } }.orEmpty()
             assertThat(key.env).`as`(key.name).isEqualTo(env)
             val secretClass = option["secret"]
-            assertThat(key.secret).`as`(key.name).isEqualTo(secretClass == com.gahyki.locksmith.json.JsonBool(true))
-            assertThat(key.secretEnv).`as`(key.name).isEqualTo(secretClass?.takeIf { it !is com.gahyki.locksmith.json.JsonBool }?.list?.map { it.string }.orEmpty())
+            assertThat(key.secret).`as`(key.name).isEqualTo(secretClass == JsonBool(true))
+            assertThat(key.secretEnv).`as`(key.name).isEqualTo(secretClass?.takeIf { it !is JsonBool }?.list?.map { it.string }.orEmpty())
         }
         assertThat(LocksmithEnv.NAMES).containsAll(keys.values.flatMap { it.env })
         assertThat(options["readers"]!!["kotlin"]!!.list.map { it.string }).containsAll(listOf("V24", "V26", "V27", "V28")).doesNotContain("V17")
@@ -335,9 +380,5 @@ class ConfigComposeTest {
         val limits = on(compose(file("limits" to mapOf("social" to mapOf("perHour" to 7))))).settings.limits
         assertThat(limits.getValue(Budget.SOCIAL)).isEqualTo(Limit(20, 7, 25))
         assertThat(problems(compose(file("limits" to mapOf("code" to mapOf("perMinute" to 0)))))).containsExactly("V14" to "limits.code.perMinute")
-    }
-
-    private object TestMailer : Mailer {
-        override fun send(mail: Mail) = Unit
     }
 }

@@ -37,6 +37,17 @@ internal object ConfigText {
 
     fun printableAscii(text: String): Boolean = text.all { it in ' '..'~' }
 
+    /** A settings file key name as a problem shows it: `\` and every character outside printable ASCII escaped, so a problem stays one line. */
+    fun shown(name: String): String = buildString(name.length) {
+        for (c in name) {
+            when {
+                c == '\\' -> append("\\\\")
+                c in ' '..'~' -> append(c)
+                else -> append("\\u").append(c.code.toString(16).padStart(4, '0'))
+            }
+        }
+    }
+
     /** `A`-`Z` to `a`-`z`, nothing else. */
     fun asciiLower(text: String): String = buildString(text.length) { for (c in text) append(if (c in 'A'..'Z') c + 32 else c) }
 
