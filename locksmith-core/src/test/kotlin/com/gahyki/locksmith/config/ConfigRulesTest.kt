@@ -4,7 +4,7 @@ import com.gahyki.locksmith.json.JsonWriter
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
-/** One refused input for each check of each V-rule, next to the edge it accepts, with the text each problem gives. */
+/** Refused inputs for the V-rules' checks, each next to the edge it accepts, with the text each problem gives. */
 class ConfigRulesTest {
     private val secret = "rules-test-secret-0123456789-abcdefghijkl"
     private val env = mapOf(
@@ -107,6 +107,12 @@ class ConfigRulesTest {
         assertThat(on(compose(file("signUpRole" to "member"))).settings.signUpRole).isEqualTo("member")
         assertThat(problems(compose(file("roles" to listOf("owner"))))).containsExactly("V8" to "roles: invites need a role that isn't the owner role")
         on(compose(file("roles" to listOf("owner"), "signUp" to emptyList<String>())))
+        // With the owner role alone, V20 sees the owner admitted, so only V8 refuses open Google sign-up.
+        val noRole = "V8" to "signUpRole: no role can take open sign-up"
+        assertThat(problems(compose(file("roles" to listOf("owner"), "signUp" to listOf("password"))).mailer(NoMail))).containsExactly(noRole)
+        assertThat(problems(compose(file("signIn" to listOf("google"), "signUp" to listOf("google"), "roles" to listOf("owner")), env + google))).containsExactly(noRole)
+        assertThat(on(compose(file("signIn" to listOf("google"), "signUp" to listOf("google"), "roles" to listOf("member", "owner")), env + google)).settings.signUpRole)
+            .isEqualTo("member")
         assertThat(problems(compose(file("roles" to listOf("member", "member")), noOwner))).containsExactly("V8" to "roles: holds a name twice")
         assertThat(problems(compose(file("roles" to listOf("Member")), noOwner))).containsExactly("V8" to "roles[0].name: must match ^[a-z][a-z0-9_-]{0,31}$")
         assertThat(problems(compose(file("roles" to listOf("m".repeat(33))), noOwner))).containsExactly("V8" to "roles[0].name: must match ^[a-z][a-z0-9_-]{0,31}$")
@@ -234,10 +240,24 @@ class ConfigRulesTest {
     }
 
     @Test
+    fun `V15 the hosted domain is a lowercase domain`() {
+        fun hostedDomain(domain: String) = compose(file(bothSignIns, "google.hostedDomain" to domain), env + google)
+        for (domain in listOf("", "acme", "-acme.example", "acme.example ", "Acme.example")) {
+            assertThat(problems(hostedDomain(domain))).`as`("'%s'", domain).containsExactly("V15" to "google.hostedDomain: must be a lowercase domain")
+        }
+        for (domain in listOf("acme.example", "a-b.acme.example")) assertThat(on(hostedDomain(domain)).settings.google?.hostedDomain).isEqualTo(domain)
+    }
+
+    @Test
     fun `V16 and V20 still run next to another key's problem`() {
         val ghost = Totp(requiredFor = setOf("ghost"), setup = TotpSetup.AT_SIGN_IN)
-        assertThat(rules(compose(env = env + ("LOCKSMITH_OWNER_EMAIL" to "owner")).twoFactor(ghost))).containsExactly("V9", "V25", "V16")
         assertThat(rules(compose().twoFactor(Totp(requiredFor = setOf("ghost"), setup = TotpSetup.AT_SIGN_IN, issuer = "a:b")))).containsExactly("V25", "V12", "V16")
+        // V16 reads only the roles and the module, so another key that fails doesn't hide it.
+        val failing = listOf(
+            compose(file("signIn" to emptyList<String>())) to "V1", compose(file("signUp" to listOf("x"))) to "V1", compose(file("signUpRole" to 5)) to "V8",
+            compose(file(bothSignIns, "google.link" to "yes"), env + google) to "V5", compose(env = env + ("LOCKSMITH_OWNER_EMAIL" to "owner")) to "V9",
+        )
+        for ((config, rule) in failing) assertThat(rules(config.twoFactor(ghost))).`as`(rule).containsExactly(rule, "V25", "V16")
         val noRoleForGoogle = compose(file(bothSignIns, "signUp" to emptyList<String>()), env + google)
         assertThat(problems(noRoleForGoogle)).containsExactly("V20" to "signIn: Google sign-in has no role to admit and linking is off")
         assertThat(rules(noRoleForGoogle.twoFactor(Totp(issuer = "a:b")))).containsExactly("V12", "V20")
@@ -257,6 +277,7 @@ class ConfigRulesTest {
             .containsExactly("V23" to "database.migrationUrl: $twoParts")
         // Each part's rule reads the URL, so another spelling of the same URL is the same value.
         on(compose(env = env + ("LOCKSMITH_DATABASE_URL" to "postgres://u@db.example/db?sslmode=require")).databaseUrl("postgresql://u@DB.example:5432/db?sslmode=verify-full"))
+        on(compose(env = env + ("LOCKSMITH_DATABASE_URL" to "postgres://@127.0.0.1/db")).databaseUrl("postgres://127.0.0.1/db"))
         assertThat(problems(compose().baseURL("https://other.example"))).containsExactly("V23" to "baseURL: $twoParts")
         val googleSite = file(bothSignIns, "google.clientId" to "client")
         on(compose(googleSite, env + google))

@@ -80,7 +80,7 @@ class LocksmithConfig private constructor(
     override fun toString(): String = "LocksmithConfig(file=$file, env=$env)"
 
     companion object {
-        /** The SMTP adapter's class, from `locksmith-mail-smtp`. */
+        /** The SMTP adapter's class, from `locksmith-mail-smtp`. A constant, so native-image resolves the check below at build time, with no hint. */
         internal const val SMTP_ADAPTER = "com.gahyki.locksmith.mail.smtp.SmtpMailer"
 
         fun compose(file: SettingsFile = SettingsFile.EMPTY, env: LocksmithEnv = LocksmithEnv.EMPTY): LocksmithConfig = LocksmithConfig(file, env, Code())

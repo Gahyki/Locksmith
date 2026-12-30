@@ -196,6 +196,8 @@ class ConfigComposeTest {
     @Test
     fun `unknown keys at any level, a dotted name included`() {
         assertThat(problems(compose(file("google.clientId" to "x")))).containsExactly("V19" to "google.clientId")
+        assertThat(problems(compose(file("limits.signIn" to mapOf("perMinute" to 1))))).containsExactly("V19" to "limits.signIn")
+        assertThat(problems(compose(file("roles[]" to mapOf("name" to "member"))))).containsExactly("V19" to "roles[]")
         assertThat(problems(compose(file("relax.trustDevice" to true, "relax.cookieDomain" to "acme.example"))))
             .containsExactly("V19" to "relax.trustDevice", "V19" to "relax.cookieDomain")
         assertThat(problems(compose(file("relax" to mapOf("cookieDomain.x" to "acme.example"))))).containsExactly("V18" to "relax.cookieDomain.x")
@@ -213,7 +215,7 @@ class ConfigComposeTest {
     }
 
     @Test
-    fun `a problem shows a file key, a Spring property or an env name with its line breaks and other controls escaped`() {
+    fun `a problem or a printed config shows a file key, a Spring property or an env name with its line breaks and other controls escaped`() {
         val forged = "x\nLocksmith is off: secret: forged"
         val file = file(forged to 1, "e\u007f" to 1, "roles" to listOf(mapOf("name" to "member", "a\u2028b" to 1), "owner"), "copy" to mapOf("c\\d\u0000" to "x"))
         val config = compose(file, env + ("LOCKSMITH_OIDC_A\nB" to "x")).springPropertyNames(listOf("locksmith.a\r\nb"))
@@ -223,6 +225,12 @@ class ConfigComposeTest {
             "V19" to "roles[0].a\\u2028b", "V19" to "copy.c\\\\d\\u0000", "V24" to "LOCKSMITH_OIDC_A\\u000aB",
         )
         for (problem in problems) assertThat(problem.text).matches("[ -~]*")
+        assertThat(file.toString()).isEqualTo("SettingsFile(siteName, x\\u000aLocksmith is off: secret: forged, e\\u007f, roles, copy)")
+        assertThat(LocksmithEnv.read(env + ("LOCKSMITH_OIDC_A\nB" to "x")).toString()).contains(", LOCKSMITH_OIDC_A\\u000aB, ")
+        // The env keeps only the names Locksmith reads, and none that is empty.
+        assertThat(LocksmithEnv.read(mapOf("PATH" to "x", "LOCKSMITHX" to "x", "LOCKSMITH_SECRET" to secret, "LOCKSMITH_OIDC_X" to "")).toString())
+            .isEqualTo("LocksmithEnv(LOCKSMITH_SECRET)")
+        assertThat(config.toString()).matches("[ -~]*")
     }
 
     @Test
@@ -251,6 +259,9 @@ class ConfigComposeTest {
         assertThat(problems(compose(block))).containsExactly("V24" to "oidc")
         assertThat(problems(compose().oidc(Oidc()))).containsExactly("V24" to "oidc")
         assertThat(problems(compose().oidcSigningKey("key"))).containsExactly("V24" to "oidc.signingKey")
+        // With only one of the two, each OIDC env name and code secret is listed too.
+        assertThat(problems(compose(block, env + ("LOCKSMITH_OIDC_ISSUER" to "x")))).containsExactly("V24" to "oidc", "V24" to "LOCKSMITH_OIDC_ISSUER")
+        assertThat(problems(compose().oidc(Oidc()).oidcSigningKey("key"))).containsExactly("V24" to "oidc", "V24" to "oidc.signingKey")
         assertThat(problems(compose(env = env + ("LOCKSMITH_OIDC_SIGNING_KEY" to "key") + ("LOCKSMITH_OIDC_CLIENTS" to "[]"))))
             .containsExactly("V24" to "LOCKSMITH_OIDC_SIGNING_KEY", "V24" to "LOCKSMITH_OIDC_CLIENTS")
         assertThat(problems(compose(env = env + ("LOCKSMITH_OIDC_ISSUER" to "x") + ("LOCKSMITH_OIDC_" to "x") + ("LOCKSMITH_OIDC_CLIENTS" to "[]"))))
@@ -304,6 +315,9 @@ class ConfigComposeTest {
         assertThat(url("postgres://localhost/app").url?.sslmode).isNull()
         assertThat(url("postgres://u:a+b%C3%A9@127.0.0.1/caf%C3%A9").url).isEqualTo(DatabaseUrl("127.0.0.1", 5432, "caf\u00e9", "u", Redacted("a+b\u00e9"), true, null, null))
         assertThat(on(compose().databaseMigrationUrl("postgres://[::1]:5433/app")).settings.database.migrationUrl?.port).isEqualTo(5433)
+        // An empty user is no user, as a WHATWG URL drops it.
+        assertThat(url("postgres://@127.0.0.1/db").url).isEqualTo(DatabaseUrl("127.0.0.1", 5432, "db", null, null, true, null, null))
+        assertThat(url("postgres://:pw@127.0.0.1/db").url).isEqualTo(DatabaseUrl("127.0.0.1", 5432, "db", null, Redacted("pw"), true, null, null))
         val refused = listOf(
             "postgres://db.example/app", "postgres://db.example/app?sslmode=prefer", "mysql://127.0.0.1/app", "postgres:///app?host=127.0.0.1",
             "postgres://127.0.0.1/app?options=-c", "postgres://127.0.0.1/app?sslmode=disable&sslmode=disable", "postgres://127.0.0.1:70000/app", "not a url",
