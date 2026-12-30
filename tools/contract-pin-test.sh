@@ -72,6 +72,19 @@ expect edited 1 "contract/ has changes that aren't committed."
 git -C "$work/edited" commit -qam "edit the contract"
 expect edited 1 "contract/ differs from main's at $good."
 
+# A migration edited with its sum to match passes the sums check, so only the diff refuses it.
+kotlin migration "$good"
+echo 'create table b ();' > "$work/migration/contract/migrations/0001_a.sql"
+(cd "$work/migration/contract/migrations" && sha256sum 0001_a.sql > SHA256SUMS)
+git -C "$work/migration" commit -qam "edit a migration and its sum"
+expect migration 1 "contract/ differs from main's at $good."
+
+kotlin added "$good"
+echo '# Contract' > "$work/added/contract/CONTRACT.md"
+git -C "$work/added" add contract
+git -C "$work/added" commit -qm "add a contract file"
+expect added 1 "contract/ differs from main's at $good."
+
 # An edit, then UPSTREAM pointed at the edit's commit. GitHub serves a PR's commits, so origin does too.
 kotlin own "$good"
 echo '{"x":1}' > "$work/own/contract/vectors/a.json"
