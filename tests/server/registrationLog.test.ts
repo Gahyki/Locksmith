@@ -312,7 +312,8 @@ describe("working out a code check's user", () => {
     const settings = parseAuthConfig(authEnv());
     assert.ok("config" in settings);
     const auth = createAuth(settings.config, database);
-    await createOwner(createAuth(settings.config, database, "script"), OWNER_EMAIL, OWNER_PASSWORD);
+    const script = createAuth(settings.config, database, "script");
+    await createOwner(script, OWNER_EMAIL, OWNER_PASSWORD);
     let ip = 0;
     // The two-factor plugin allows 3 code checks per client in 10 s, so each request is a new client, set as the API sets it.
     const send = (path: string, body: unknown, cookie?: string) => {
@@ -328,9 +329,10 @@ describe("working out a code check's user", () => {
         body: JSON.stringify(body),
       });
     };
-    // Without TOTP set up, the password alone gives a session; the code check then runs on that session.
-    const signIn = await auth.handler(send("/sign-in/email", { email: OWNER_EMAIL, password: OWNER_PASSWORD }));
-    const session = cookieHeader(cookiesOf(signIn));
+    // Without TOTP set up, the owner scripts' sign-in gives a session; the code check then runs on that session.
+    const scriptSession = async () =>
+      cookieHeader(cookiesOf((await script.api.signInEmail({ body: { email: OWNER_EMAIL, password: OWNER_PASSWORD }, returnHeaders: true })).headers));
+    const session = await scriptSession();
     const request = send(TOTP, { code: "123456" }, session);
     await auth.handler(request);
     assert.equal(codeStepUserOf(request)?.email, OWNER_EMAIL);
@@ -338,11 +340,11 @@ describe("working out a code check's user", () => {
     assert.equal(codeStepUserOf(send(TOTP, { code: "123456" }, session)), undefined);
 
     // A member row with the owner's email can't be made through registration; if one were, its codes still mail.
-    const { internalAdapter, password } = await createAuth(settings.config, database, "script").$context;
+    const { internalAdapter, password } = await script.$context;
     await internalAdapter.deleteUser(String((db.user as unknown as Row[])[0]?.id));
     const odd = await internalAdapter.createUser({ email: OWNER_EMAIL, name: "Odd", emailVerified: false, role: "member" }, { method: "email-password" });
     await internalAdapter.linkAccount({ userId: odd.id, providerId: "credential", accountId: odd.id, password: await password.hash(OWNER_PASSWORD) });
-    const oddSession = cookieHeader(cookiesOf(await auth.handler(send("/sign-in/email", { email: OWNER_EMAIL, password: OWNER_PASSWORD }))));
+    const oddSession = await scriptSession();
     const oddCheck = send(TOTP, { code: "123456" }, oddSession);
     await auth.handler(oddCheck);
     assert.equal(codeStepUserOf(oddCheck)?.id, odd.id);
@@ -358,7 +360,7 @@ describe("working out a code check's user", () => {
     }
   });
 
-  test("the owner's account that an older owner script left a member: its codes get no account in the log, and still mail", async () => {
+  test("the owner's account that an older owner script left a member: a right password or code is refused, a wrong code has no account in the log and still mails", async () => {
     const db = emptyMemoryDb();
     const sent: string[] = [];
     const harness = await startRegistrationApi(memoryAdapter(db), {
@@ -369,21 +371,28 @@ describe("working out a code check's user", () => {
     });
     try {
       const { totpURI } = await harness.setUpOwner();
+      // Code steps started while the account was still the owner.
+      const pending = async () =>
+        cookieHeader(cookiesOf(await harness.post("/sign-in/email", { email: OWNER_EMAIL, password: OWNER_PASSWORD })));
+      const [one, two] = [await pending(), await pending()];
       const owner = (db.user as unknown as Row[]).find((row) => row.email === OWNER_EMAIL);
       assert.ok(owner);
       owner.role = "member";
-      assert.equal((await harness.signIn(OWNER_EMAIL, OWNER_PASSWORD, { path: TOTP, code: wrongCode(totpURI) })).second.status, 401);
-      assert.equal((await harness.signIn(OWNER_EMAIL, OWNER_PASSWORD, { path: TOTP, code: totpCode(totpURI) })).second.status, 200);
+      assert.equal((await harness.post(TOTP, { code: wrongCode(totpURI) }, { cookie: one })).status, 401);
+      assert.equal((await harness.post(TOTP, { code: totpCode(totpURI) }, { cookie: two })).status, 403);
+      assert.equal((await harness.post("/sign-in/email", { email: OWNER_EMAIL, password: OWNER_PASSWORD })).status, 403);
+      assert.deepEqual(db.session, []);
       assert.deepEqual(
         (db.authEvent as unknown as Row[]).map((row) => [row.path, row.status, row.code ?? null, row.account ?? null]),
         [
           ["/sign-in/email", 200, null, "owner"],
-          [TOTP, 401, "INVALID_CODE", null],
           ["/sign-in/email", 200, null, "owner"],
-          [TOTP, 200, null, null],
+          [TOTP, 401, "INVALID_CODE", null],
+          [TOTP, 403, "NOT_ALLOWED", null],
+          ["/sign-in/email", 403, "NOT_ALLOWED", "owner"],
         ],
       );
-      assert.deepEqual(sent, ["Wrong sign-in code", "Owner sign-in"]);
+      assert.deepEqual(sent, ["Wrong sign-in code"]);
     } finally {
       await harness.api.close();
     }

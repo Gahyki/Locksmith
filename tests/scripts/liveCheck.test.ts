@@ -248,28 +248,24 @@ describe("the live check", () => {
     assert.deepEqual(sent, [signedIn[0], "POST /api/auth/two-factor/verify-totp 401"]);
   });
 
-  test("production with another AUTH_OWNER_EMAIL: names this account's email, and still signs out", async (t) => {
-    t.mock.method(console, "warn", () => {});
+  test("production with another AUTH_OWNER_EMAIL: names this account's email, after the password alone and with no session left", async (t) => {
     const alerts: string[] = [];
     const url = await site(t, { AUTH_OWNER_EMAIL: "someone@example.com" }, { sendAlert: async (subject) => void alerts.push(subject) });
     const { sent, fetch } = client();
     assert.equal(
       await check(url, { fetch }),
-      "Production signed in, but /api/me refused the account: Vercel's AUTH_OWNER_EMAIL isn't owner@example.com," +
+      "Production took the password, but refused the account: Vercel's AUTH_OWNER_EMAIL isn't owner@example.com," +
         " this account's email. Set Vercel's to owner@example.com, redeploy, then run npm run owner:check.",
     );
-    assert.deepEqual(sent, [...signedIn.slice(0, 2), "GET /api/me 403", ...signedIn.slice(3)]);
+    assert.deepEqual(sent, ["POST /api/auth/sign-in/email 403"]);
     assert.equal(db.session.length, 0);
-    // As the docs' Sign-in log says: the password step reads as a member's, and the code step has no account, so it still mails.
-    const rows = db.authEvent as unknown as { path: string; account: string | null }[];
+    // As the docs' Sign-in log says: not production's owner email, so no account, and a right password sends no email.
+    const rows = db.authEvent as unknown as { path: string; status: number; code: string | null; account: string | null }[];
     assert.deepEqual(
-      rows.map((row) => [row.path, row.account ?? null]),
-      [
-        ["/sign-in/email", "member"],
-        ["/two-factor/verify-totp", null],
-      ],
+      rows.map((row) => [row.path, row.status, row.code, row.account ?? null]),
+      [["/sign-in/email", 403, "NOT_ALLOWED", null]],
     );
-    assert.deepEqual(alerts, ["Owner sign-in"]);
+    assert.deepEqual(alerts, []);
   });
 
   test("production with another BETTER_AUTH_URL: says it must be this terminal's", async (t) => {
@@ -564,12 +560,16 @@ describe("the live check", () => {
       [true],
     );
     assert.equal(db.session.length, 2);
-    // A dropped connection there keeps the problem found before it.
-    const otherOwner = await site(t, { AUTH_OWNER_EMAIL: "someone@example.com" });
-    t.mock.method(console, "warn", () => {});
+    // A dropped connection there keeps the problem found before it, such as an older production's /api/me refusal.
     for (const [path, nth] of [["/api/auth/sign-out", 1], ["/api/me", 2]] as const) {
+      const refusedMe = atNth("/api/me", 1, () => Response.json({ error: "This account is not allowed here.", code: "not_allowed" }, { status: 403 }));
+      const dropped = atNth(path, nth, connectionReset);
+      const answer = (requested: string) => {
+        const refused = refusedMe(requested);
+        return dropped(requested) ?? refused;
+      };
       assert.equal(
-        await check(otherOwner, client({ answer: atNth(path, nth, connectionReset) })),
+        await check(url, client({ answer })),
         "Production signed in, but /api/me refused the account: Vercel's AUTH_OWNER_EMAIL isn't owner@example.com," +
           " this account's email. Set Vercel's to owner@example.com, redeploy, then run npm run owner:check." +
           `\n${problem}`,
@@ -597,18 +597,40 @@ describe("the live check", () => {
     assert.equal(db.session.length, 1);
   });
 
-  test("production that signs in with the password alone: says its database differs, and signs out", async (t) => {
+  test("production whose database has no TOTP for the account: says its database differs, with no session to sign out", async (t) => {
     const noTotp = emptyMemoryDb();
     await createOwner(createAuth(terminal.config, memoryAdapter(noTotp), "script"), OWNER_EMAIL, OWNER_PASSWORD);
     const other = await startLiveSite(memoryAdapter(noTotp), { BETTER_AUTH_SECRET: terminal.config.secret });
     t.after(() => other.close());
-    const alone = `Production signed in with the password alone, so this account has no TOTP in its database. ${sameDatabase}`;
     const { sent, fetch } = client();
+    assert.equal(
+      await check(other.baseUrl, { fetch }),
+      `Production took the password, but its database has no TOTP set up for this account. ${sameDatabase}`,
+    );
+    assert.deepEqual(sent, ["POST /api/auth/sign-in/email 403"]);
+    assert.equal(noTotp.session.length, 0);
+  });
+
+  test("an older production that signs in with the password alone: says its database differs, and signs out", async (t) => {
+    const noTotp = emptyMemoryDb();
+    // The owner scripts' own sign-in answers as such a production did: a session, and its token in the body.
+    const older = createAuth(terminal.config, memoryAdapter(noTotp), "script");
+    await createOwner(older, OWNER_EMAIL, OWNER_PASSWORD);
+    const olderSignIn = () => older.api.signInEmail({ body: { email: OWNER_EMAIL, password: OWNER_PASSWORD }, asResponse: true });
+    const other = await startLiveSite(memoryAdapter(noTotp), { BETTER_AUTH_SECRET: terminal.config.secret });
+    t.after(() => other.close());
+    const alone = `Production signed in with the password alone, so this account has no TOTP in its database. ${sameDatabase}`;
+    const signInPath = "/api/auth/sign-in/email";
+    let answer = await olderSignIn();
+    const { sent, fetch } = client({ answer: atNth(signInPath, 1, () => answer) });
     assert.equal(await check(other.baseUrl, { fetch }), alone);
     assert.deepEqual(sent, [signedIn[0], ...signedIn.slice(3)]);
     assert.equal(noTotp.session.length, 0);
     // owner:sign-out can't reach that session, as it uses this terminal's database.
-    const refused = client({ answer: (path) => (path.endsWith("/sign-out") ? new Response(null, { status: 503 }) : undefined) });
+    answer = await olderSignIn();
+    const refused = client({
+      answer: (path) => (path === signInPath ? answer : path.endsWith("/sign-out") ? new Response(null, { status: 503 }) : undefined),
+    });
     assert.equal(
       await check(other.baseUrl, refused),
       `${alone}\nThe check couldn't sign its own session out. It is in production's database, where /api/me refuses it` +

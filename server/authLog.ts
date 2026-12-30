@@ -3,7 +3,15 @@ import { BASE_ERROR_CODES } from "@better-auth/core/error";
 import { normalizeIP } from "@better-auth/core/utils/ip";
 import { TWO_FACTOR_ERROR_CODES } from "better-auth/plugins/two-factor";
 import type { Request, Response } from "express";
-import { type Auth, type AuthAdapter, type CodeStepUser, codeStepUserOf, roleOf, SECOND_FACTOR_PATHS } from "./betterAuth.js";
+import {
+  type Auth,
+  type AuthAdapter,
+  type CodeStepUser,
+  codeStepUserOf,
+  roleOf,
+  SECOND_FACTOR_PATHS,
+  signInRefusalOf,
+} from "./betterAuth.js";
 import { type AccountRole, REGISTER_FINISH_PATH, REGISTER_PATHS, type RegisterErrorCode } from "./registrationContract.js";
 import { HOUR, takeSlot } from "./signInBudget.js";
 import { decryptTotpSecret } from "./totpSecret.js";
@@ -51,8 +59,8 @@ type Answer = { code: string | null; email: string | null };
 type LoggedAuth = { handler: Auth["handler"]; logCode?: string };
 
 /**
- * Own row for each sign-in answer but a 429, each correct code or code that used up a try, and each
- * registration answer past a valid invite; the rest are counted.
+ * Own row for each sign-in answer but a 429, each correct code (refused or not) or code that used up a
+ * try, and each registration answer past a valid invite; the rest are counted.
  */
 function ownRow(event: AuthEvent) {
   if (event.path === "/sign-in/email") {
@@ -61,7 +69,7 @@ function ownRow(event: AuthEvent) {
   if (REGISTER_PATHS.has(event.path)) {
     return event.status === 200 || REGISTER_OWN_ROW.has(event.code ?? "");
   }
-  return event.status === 200 || USES_A_TRY.has(event.code ?? "");
+  return event.status === 200 || event.code === "NOT_ALLOWED" || USES_A_TRY.has(event.code ?? "");
 }
 
 const addOne = (adapter: AuthAdapter, bucket: string) =>
@@ -257,7 +265,9 @@ export function createSignInLog(sendAlert: SendAlert | undefined, ownerEmail: st
         // The answer stays Better Auth's; a failed look-up only loses the line.
         await explainCodeCheckFault(auth, user).catch(() => {});
       }
-      await log(answer.status, answerOf(await answer.clone().text(), path, answer.status), webRequest);
+      const read = answerOf(await answer.clone().text(), path, answer.status);
+      // A right password or code that was refused logs its case, not the answer's FORBIDDEN.
+      await log(answer.status, { ...read, code: signInRefusalOf(webRequest) ?? read.code }, webRequest);
       return answer;
     };
     return logged;
