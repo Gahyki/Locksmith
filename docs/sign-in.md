@@ -107,11 +107,11 @@ On the sign-in host:
 
 `get-session` answers the session only after both sign-in steps too. Before them, or for an account that isn't allowed, it answers `null`, as signed out; if the database can't be read, 503.
 
-A correct password leads to the code step only for an account that has TOTP and is allowed here. Otherwise `sign-in/email` answers 403 with the code `FORBIDDEN` and one of two messages: "This account needs an authenticator app. Ask the site owner to set one up." for an account without TOTP, and "This account is not allowed here." for one the account check refuses (an owner whose email isn't `AUTH_OWNER_EMAIL`, a member with that email, or any other role). A correct code for an account that is no longer allowed gets the second one too. Each of these deletes the session the step made and only expires the session cookies, so nothing signs in.
+A correct password leads to the code step only for an account that has TOTP and is allowed here. Otherwise `sign-in/email` answers 403 with the code `FORBIDDEN` and one of two messages: "This account needs an authenticator app. Ask the site owner to set one up." for an account without TOTP, and "This account is not allowed here." for one the account check refuses (an owner whose email isn't `AUTH_OWNER_EMAIL`, a member with that email, or any other role). A correct code after the password, for an account that is no longer allowed, gets the second one too. Each of these deletes the session the step made and sets no cookie, only expires them (the session cookies, and after a code the two-factor cookie too), so nothing signs in. A correct code sent with a live session makes no new session and answers 200, even for an account that is no longer allowed; `/api/me` and `get-session` still refuse that session.
 
 No answer body carries the session token or a cookie's value. Better Auth's answers keep the rest of their shape: a code check answers `{ user }`, and `get-session` the session without its token.
 
-Any other path or method under `/api/auth` gets 404. A body must be sent as `application/json` (else 415), parse as JSON (else 400) and be at most 10 kB (else 413). The registration steps take the invite in the JSON body. They never set a cookie or make a session. Better Auth's own sign-up, 2FA setup and removal, and account changes are script-only. "Trust this device" is refused. Without the session cookie, `get-session`, `sign-out` and `/api/me` don't reach the database. The code checks don't either unless they carry the two-factor cookie.
+Any other path or method under `/api/auth` gets 404. A body must be sent as `application/json` (else 415), parse as JSON (else 400) and be at most 10 kB (else 413). The registration steps take the invite in the JSON body. They never set a cookie or make a session. Better Auth's own sign-up, 2FA setup and removal, and account changes are script-only. "Trust this device" and a code check's `disableSession` are refused. Without the session cookie, `get-session`, `sign-out` and `/api/me` don't reach the database. The code checks don't either unless they carry the two-factor cookie.
 
 ## Limits to know
 
@@ -142,11 +142,11 @@ Read it with `select "createdAt", "ipAddress", "userAgent", "path", "status", "c
 
 With all six mailer settings, the owner gets these at `ALERT_TO`. Each subject ends with ` — ` and `SITE_NAME`. Each body ends with the IP and the user agent on their own lines. The client sends its own user agent, so it can say anything.
 
-- "Owner sign-in": each correct code whose account is the owner or unknown. Members' sign-ins send none.
+- "Owner sign-in": each accepted code (a 200) whose account is the owner or unknown. Members' sign-ins send none.
 - "Wrong sign-in code": the first wrong or locked-out code in each clock hour (UTC) whose account is the owner or unknown. Later ones that hour are only in the log. A member's wrong code doesn't use up the hour's email.
 - "New member registered": each finished registration, with the invited email.
 
-A correct password on its own sends no email. The answer waits up to 3 seconds for the email. If it takes longer, the logs say "Sign-in alert still sending after 3 s." and the email may be lost. A failed email doesn't fail the sign-in; the logs say "Sign-in alert failed.", and for a "Wrong sign-in code" email the hour's next wrong code tries again. If one of your own sign-ins sends no "Owner sign-in" email, alerts are broken: check the mailer settings.
+A correct password on its own sends no email, and neither does a correct password or code that is refused (`TOTP_SETUP_UNAVAILABLE` or `NOT_ALLOWED` in the log). So while Vercel's `AUTH_OWNER_EMAIL` is wrong, only the log shows the owner's password in use. The answer waits up to 3 seconds for the email. If it takes longer, the logs say "Sign-in alert still sending after 3 s." and the email may be lost. A failed email doesn't fail the sign-in; the logs say "Sign-in alert failed.", and for a "Wrong sign-in code" email the hour's next wrong code tries again. If one of your own sign-ins sends no "Owner sign-in" email, alerts are broken: check the mailer settings.
 
 A "Wrong sign-in code" email you didn't cause means someone has the password or a live session: follow **Recovery**.
 
@@ -156,7 +156,7 @@ Use this for the owner's lost or stolen device, a lost authenticator, used-up ba
 
 If you only think the secret might be wrong, run `npm run owner:check` first. It says whether the secret you give it can read the TOTP secret, then signs in to production, which fails at the code step if Vercel's can't. If only Vercel's is wrong, put the right one in Vercel and redeploy; no reset is needed. That locks out members who registered with Vercel's value.
 
-Signs of a leaked password: wrong codes you didn't send. Codes are checked only after a correct password. Look at `select "failedVerificationCount", "lockedUntil" from "twoFactor" where "userId" in (select "id" from "user" where "role" = 'owner');` before your next sign-in (a correct code resets the count), and at the [sign-in log](#sign-in-log): wrong or locked-out codes, or a `sign-in/email` 200 for the owner (or a 403 `TOTP_SETUP_UNAVAILABLE` while it has no TOTP), that you didn't send. Each run of `owner:create`, `owner:reset` and `owner:check` adds one sign-in from this computer with the user agent `<SITE_NAME> owner live check`. Any client can send that user agent, so go by the time and IP too.
+Signs of a leaked password: wrong codes you didn't send. Codes are checked only after a correct password. Look at `select "failedVerificationCount", "lockedUntil" from "twoFactor" where "userId" in (select "id" from "user" where "role" = 'owner');` before your next sign-in (a correct code resets the count), and at the [sign-in log](#sign-in-log): wrong or locked-out codes, or a `sign-in/email` 200 for the owner (or a 403 `TOTP_SETUP_UNAVAILABLE` while it has no TOTP, or a 403 `NOT_ALLOWED` while `AUTH_OWNER_EMAIL` is wrong), that you didn't send. Each run of `owner:create`, `owner:reset` and `owner:check` adds one sign-in from this computer with the user agent `<SITE_NAME> owner live check`. Any client can send that user agent, so go by the time and IP too.
 
 The scripts ask for the settings as in **Set up**.
 

@@ -74,10 +74,15 @@ describe("a right password or code for an account that can't use it", () => {
   });
   after(() => harness.api.close());
 
-  for (const rememberMe of [undefined, false]) {
-    test(`no TOTP: 403 TOTP_SETUP_UNAVAILABLE, the new session's row deleted and its cookies expired (rememberMe: ${rememberMe ?? "unset"})`, async () => {
-      const email = `no-totp-${rememberMe ?? "unset"}@example.com`;
+  for (const [rememberMe, twoFactorEnabled] of [
+    [undefined, false],
+    [false, false],
+    [undefined, null],
+  ] as const) {
+    test(`no TOTP: 403 TOTP_SETUP_UNAVAILABLE, the new session's row deleted and its cookies expired (rememberMe: ${rememberMe ?? "unset"}, twoFactorEnabled: ${twoFactorEnabled})`, async () => {
+      const email = `no-totp-${rememberMe ?? "unset"}-${twoFactorEnabled}@example.com`;
       await passwordOnlyUser(harness, email, "member");
+      userOf(email).twoFactorEnabled = twoFactorEnabled;
       const sessions = db.session.length;
       sent.length = 0;
       const answer = await harness.post("/sign-in/email", { email, password: MEMBER_PASSWORD, rememberMe });
@@ -123,13 +128,15 @@ describe("a right password or code for an account that can't use it", () => {
   });
 
   for (const path of [TOTP, BACKUP]) {
-    test(`a right code for an account no longer allowed (${path}): 403 NOT_ALLOWED, its new session deleted, its own log row`, async () => {
+    test(`a right code for an account no longer allowed (${path}): 400 with disableSession, then 403 NOT_ALLOWED, its new session deleted, its own log row`, async () => {
       const member = await harness.register(`changed${path.replaceAll("/", "-")}@example.com`);
       const pending = cookieHeader(cookiesOf(await harness.post("/sign-in/email", { email: member.email, password: member.password })));
       userOf(member.email).role = "admin";
       const sessions = db.session.length;
       sent.length = 0;
       const code = path === TOTP ? totpCode(member.totpURI) : (member.backupCodes[0] ?? "");
+      const unsessioned = await harness.post(path, { code, disableSession: true }, { cookie: pending });
+      assert.deepEqual([unsessioned.status, unsessioned.headers.getSetCookie()], [400, []]);
       const answer = await harness.post(path, { code }, { cookie: pending });
       assert.equal(answer.status, 403);
       assert.deepEqual(await answer.json(), refusal(SIGN_IN_REFUSALS.NOT_ALLOWED));
@@ -270,6 +277,7 @@ describe("no answer of a routed path carries a token", () => {
     await send("GET", "/get-session", "live session", { cookie: live.cookie });
     await post(TOTP, "live session", { code: totpCode(totpURI) }, live.cookie);
     await post(BACKUP, "live session", { code: backupCodes[1] ?? "" }, live.cookie);
+    await post(BACKUP, "live session, disableSession", { code: backupCodes[2] ?? "", disableSession: true }, live.cookie);
     await post("/sign-in/email", "live session", { email: OWNER_EMAIL, password: OWNER_PASSWORD }, live.cookie);
     await post(REGISTER_CHECK_PATH, "live session", { token }, live.cookie);
     await send("POST", "/sign-out", "another site", { cookie: live.cookie, body: {}, origin: "https://www.example.com" });

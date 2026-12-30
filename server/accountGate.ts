@@ -2,7 +2,7 @@ import type { IncomingHttpHeaders } from "node:http";
 import type { Request, RequestHandler, Response } from "express";
 import { fromNodeHeaders } from "better-auth/node";
 import { type Auth, hasAuthCookie, roleOf } from "./betterAuth.js";
-import type { AccountRole } from "./registrationContract.js";
+import { type AccountRole, SIGN_IN_REFUSALS } from "./registrationContract.js";
 
 type Account = { id: string; email: string; role: AccountRole };
 
@@ -54,7 +54,7 @@ const REFUSALS: Record<Refusal, { status: number; error: string }> = {
   not_configured: { status: 503, error: "Sign-in is not configured." },
   unavailable: { status: 503, error: "Sign-in is temporarily unavailable." },
   signed_out: { status: 401, error: "Sign in to continue." },
-  not_allowed: { status: 403, error: "This account is not allowed here." },
+  not_allowed: { status: 403, error: SIGN_IN_REFUSALS.NOT_ALLOWED },
   two_factor_required: { status: 403, error: "Two-factor sign-in is required." },
 };
 

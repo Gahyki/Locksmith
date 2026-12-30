@@ -202,6 +202,10 @@ export function createAuthOptions(
         if (SECOND_FACTOR_PATHS.has(context.path) && context.body?.trustDevice) {
           throw new APIError("BAD_REQUEST", { message: "Trusted devices are disabled." });
         }
+        // With it, a right backup code answers before any session is made, so the after hook never sees it.
+        if (SECOND_FACTOR_PATHS.has(context.path) && context.body?.disableSession) {
+          throw new APIError("BAD_REQUEST", { message: "disableSession is not allowed." });
+        }
         if (mode === "http" && SECOND_FACTOR_PATHS.has(context.path) && context.request) {
           codeStepUsers.set(context.request, await codeStepUser(context));
         }

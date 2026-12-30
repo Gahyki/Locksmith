@@ -52,9 +52,7 @@ async function tokenFree(answer: Response) {
   } catch {
     // Not JSON, so it holds no token key.
   }
-  const headers = new Headers(answer.headers);
-  headers.delete("content-length");
-  return new Response(body, { status: answer.status, statusText: answer.statusText, headers });
+  return new Response(body, { status: answer.status, statusText: answer.statusText, headers: answer.headers });
 }
 
 function parseInteger(
