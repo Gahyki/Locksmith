@@ -5,6 +5,7 @@ import { twoFactor } from "better-auth/plugins/two-factor";
 import { Pool } from "pg";
 import type { AuthConfig } from "./authConfig.js";
 import { CLIENT_IP_HEADER } from "./clientIp.js";
+import { cookieValues } from "./cookieHeader.js";
 import { INVITE_IDENTIFIER_PREFIX } from "./inviteStore.js";
 import { KNOWN_BROWSER_COOKIE, KNOWN_BROWSER_MAX_AGE_DAYS, knownBrowserValue } from "./knownBrowser.js";
 import { registration } from "./registration.js";
@@ -42,10 +43,9 @@ export const SECOND_FACTOR_PATHS: ReadonlySet<string> = new Set([
 
 export type AuthCookie = "session_token" | "two_factor";
 
-/** Whether the Cookie header names the cookie Better Auth reads, split the way better-call splits it. */
+/** Whether the Cookie header names the cookie Better Auth reads. */
 export function hasAuthCookie(options: BetterAuthOptions, cookieHeader: string | undefined, cookie: AuthCookie) {
-  const name = createCookieGetter(options)(cookie).name;
-  return cookieHeader?.split(";").some((part) => part.includes("=") && part.split("=", 1)[0].trim() === name) ?? false;
+  return cookieValues(cookieHeader, createCookieGetter(options)(cookie).name).length > 0;
 }
 
 /** The sign-in log's table. It has no link to the user, so a reset keeps it. */

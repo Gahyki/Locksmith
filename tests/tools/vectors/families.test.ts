@@ -93,6 +93,10 @@ test("cookie signature: a Better Auth endpoint reads every accepted value and re
   for (const { cookie, reason } of refused) assert.ok(!(await readSigned(cookie, secret)), reason);
 });
 
+/** An account's tag, under the tag's own key. */
+const knownBrowserTagOf = (secret: string, email: string) =>
+  createHmac("sha256", createHmac("sha256", secret).update("known-browser").digest()).update(email).digest("base64url");
+
 type KnownBrowserCase = { name: string; cookieHeader: string; now: number; email: string; signIn: string | null; social: string | null };
 
 /** The keys a request with this Cookie header and body email counts against, by the known-browser rule written again. */
@@ -109,7 +113,7 @@ async function knownBrowserKeys(cookieHeader: string, name: string, secret: stri
   if (!parts || now >= Number(parts[2])) return none;
   const tag = parts[1];
   const hourEnd = (Math.floor(now / 3_600_000) + 1) * 3_600_000;
-  const own = createHmac("sha256", secret).update(`known-browser:${email.replace(/[A-Z]/g, (letter) => letter.toLowerCase())}`).digest("base64url");
+  const own = knownBrowserTagOf(secret, email.replace(/[A-Z]/g, (letter) => letter.toLowerCase()));
   return { signIn: own === tag ? `known|/sign-in/email|${tag}|${hourEnd}` : null, social: `known|/social|${tag}|${hourEnd}` };
 }
 
@@ -118,9 +122,10 @@ test("known browser: each minted value is the tag and expiry, signed; the rule w
   assert.equal(name, "__Secure-acme.known_browser");
   for (const { email, mintedAt, maxAgeDays, maxAge, tag, expiresAt, value, cookie } of minted) {
     assert.equal(email, email.toLowerCase());
-    assert.equal(tag, createHmac("sha256", secret).update(`known-browser:${email}`).digest("base64url"));
-    // The tag is keyed apart from a plain HMAC of the email, so no other use of the secret makes it.
-    assert.notEqual(tag, createHmac("sha256", secret).update(email).digest("base64url"));
+    assert.equal(tag, knownBrowserTagOf(secret, email));
+    // Its holder reads the tag, so it must be no cookie's signature: not of the email, nor of the label and the email.
+    const asSignature = Buffer.from(tag, "base64url").toString("base64");
+    for (const signed of [email, `known-browser:${email}`]) assert.equal(await readSigned(encodeURIComponent(`${signed}.${asSignature}`), secret), false, signed);
     assert.equal(expiresAt, mintedAt + maxAgeDays * 86_400_000);
     assert.equal(maxAge, maxAgeDays * 86_400);
     assert.equal(value, `${tag}.${expiresAt}`);

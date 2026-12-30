@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { cookieValues } from "./cookieHeader.js";
 
 /** A browser that signed in before spends its account's own reserve (contract/CONTRACT.md, Known browsers), at the contract's defaults. */
 export const KNOWN_BROWSER_COOKIE = "known_browser";
@@ -10,36 +11,21 @@ const SIGNATURE = /^[A-Za-z0-9+/]{43}=$/;
 
 const asciiLower = (email: string) => email.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
 
-/** The account's tag: which account a cookie is for; without the secret no one can work out an email's tag. */
+/** Which account a cookie is for, under a key of its own so no tag is a cookie signature; without the secret no one can work out an email's tag. */
 export const accountTag = (secret: string, email: string) =>
-  createHmac("sha256", secret).update(`known-browser:${asciiLower(email)}`).digest("base64url");
+  createHmac("sha256", createHmac("sha256", secret).update("known-browser").digest()).update(asciiLower(email)).digest("base64url");
 
 /** The cookie's value, before it is signed: the account's tag and when the cookie expires. */
 export const knownBrowserValue = (secret: string, email: string, now: number) =>
   `${accountTag(secret, email)}.${now + KNOWN_BROWSER_MAX_AGE_DAYS * DAY}`;
 
-/** The cookie's value when the Cookie header names it exactly once, read as better-call reads a value. */
-function sentOnce(cookieHeader: string | undefined, name: string) {
-  const sent = (cookieHeader ?? "").split(";").flatMap((part) => {
-    const at = part.indexOf("=");
-    return at > 0 && part.slice(0, at).trim() === name ? [part.slice(at + 1).trim()] : [];
-  });
-  if (sent.length !== 1) {
-    return undefined;
-  }
-  const raw = sent[0].startsWith('"') ? sent[0].slice(1, -1) : sent[0];
-  try {
-    return decodeURIComponent(raw);
-  } catch {
-    return raw;
-  }
-}
-
 /** The tag of a valid known_browser cookie: sent once, signed with the secret, well formed and unexpired. Read with no database. */
 export function knownBrowserTag(cookieHeader: string | undefined, name: string, secret: string, now: number) {
-  const cookie = sentOnce(cookieHeader, name);
-  const dot = cookie?.lastIndexOf(".") ?? -1;
-  if (cookie === undefined || dot < 1 || !SIGNATURE.test(cookie.slice(dot + 1))) {
+  const sent = cookieValues(cookieHeader, name);
+  // A name sent twice is no cookie.
+  const cookie = sent.length === 1 ? sent[0] : "";
+  const dot = cookie.lastIndexOf(".");
+  if (dot < 1 || !SIGNATURE.test(cookie.slice(dot + 1))) {
     return undefined;
   }
   const value = cookie.slice(0, dot);

@@ -140,8 +140,9 @@ export async function knownBrowserVectors() {
   const mintedAt = Date.UTC(2026, 11, 30, 9, 15, 42, 123);
   const expiresAt = mintedAt + maxAgeDays * day;
   const minted = [];
+  const tagKey = createHmac("sha256", SECRET).update("known-browser").digest();
   for (const email of ["owner@acme.example", "member+1@acme.example"]) {
-    const tag = base64url(createHmac("sha256", SECRET).update(`known-browser:${email}`).digest());
+    const tag = base64url(createHmac("sha256", tagKey).update(email).digest());
     const value = `${tag}.${expiresAt}`;
     minted.push({ email, mintedAt, maxAgeDays, maxAge: maxAgeDays * 86_400, tag, expiresAt, value, cookie: await signed(value, SECRET) });
   }
@@ -153,16 +154,20 @@ export async function knownBrowserVectors() {
   const sent = (cookie) => `${name}=${cookie}`;
   const valid = { signIn: key("/sign-in/email", owner.tag, now), social: key("/social", owner.tag, now) };
   const none = { signIn: null, social: null };
-  const signature = decodeURIComponent(owner.cookie).slice(owner.value.length + 1);
+  /** @param {{ value: string, cookie: string }} item */
+  const signatureOf = (item) => decodeURIComponent(item.cookie).slice(item.value.length + 1);
+  const signature = signatureOf(owner);
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   const last = alphabet.indexOf(signature[42]);
   const respelled = encodeURIComponent(`${owner.value}.${signature.slice(0, 42)}${alphabet[(last & ~3) | ((last + 1) & 3)]}=`);
-  const urlSafe = signature.replaceAll("+", "-").replaceAll("/", "_");
-  if (urlSafe === signature) throw new Error("The owner's signature has no + or /, so it has no base64url spelling to refuse.");
+  const urlSafe = signatureOf(member).replaceAll("+", "-").replaceAll("/", "_");
+  if (urlSafe === signatureOf(member)) throw new Error("The member's signature has no + or /, so it has no base64url spelling to refuse.");
   const cases = [
     { name: "valid, for the account of the body's email", cookieHeader: sent(owner.cookie), now, email: owner.email, ...valid },
     { name: "valid, the body's email in another ASCII case: the tag is of the lowercased email", cookieHeader: sent(owner.cookie), now, email: "Owner@ACME.example", ...valid },
     { name: "valid, next to other cookies", cookieHeader: `theme=dark; ${sent(owner.cookie)}; other=1`, now, email: owner.email, ...valid },
+    { name: "valid, in double quotes", cookieHeader: `${name}="${owner.cookie}"`, now, email: owner.email, ...valid },
+    { name: "valid, with spaces around its name and its value", cookieHeader: `theme=dark;  ${name} =  ${owner.cookie}  ; other=1`, now, email: owner.email, ...valid },
     {
       name: "valid, one millisecond before its expiry",
       cookieHeader: sent(owner.cookie),
@@ -176,8 +181,9 @@ export async function knownBrowserVectors() {
     { name: "expired: now is its expiry", cookieHeader: sent(owner.cookie), now: expiresAt, email: owner.email, ...none },
     { name: "wrong signature: signed with another secret, as after a secret change", cookieHeader: sent(await signed(owner.value, otherSecret)), now, email: owner.email, ...none },
     { name: "wrong signature: another account's value under this one's signature", cookieHeader: sent(encodeURIComponent(`${member.value}.${signature}`)), now, email: member.email, ...none },
-    { name: "wrong signature: in base64url, which standard base64 refuses", cookieHeader: sent(encodeURIComponent(`${owner.value}.${urlSafe}`)), now, email: owner.email, ...none },
+    { name: "wrong signature: in base64url, which standard base64 refuses", cookieHeader: sent(encodeURIComponent(`${member.value}.${urlSafe}`)), now, email: member.email, ...none },
     { name: "unsigned", cookieHeader: sent(encodeURIComponent(owner.value)), now, email: owner.email, ...none },
+    { name: "malformed: not percent-encoding", cookieHeader: sent("%E0%A4%A"), now, email: owner.email, ...none },
     { name: "sent twice", cookieHeader: `${sent(owner.cookie)}; ${sent(owner.cookie)}`, now, email: owner.email, ...none },
     { name: "under the http name on an https site", cookieHeader: `acme.known_browser=${owner.cookie}`, now, email: owner.email, ...none },
   ];
@@ -197,7 +203,7 @@ export async function knownBrowserVectors() {
   }
   return {
     description:
-      "The known_browser cookie (CONTRACT.md, Known browsers). tag = base64url-nopad(HMAC-SHA256(UTF-8 secret, UTF-8 of \"known-browser:\" + email)), email being the account's email ASCII-lowercased; value = tag + \".\" + expiresAt, expiresAt being the mint time plus maxAgeDays × 86400000, in epoch milliseconds; cookie is the value signed as cookie-signature.json describes, set with Max-Age = maxAgeDays × 86400. minted is what a writer sets for each account. A reader takes the cookie only when the Cookie header names it exactly once, its signature verifies, its value matches valuePattern and now < expiresAt. Then signIn is the key R4 counts the try against when the body's email, ASCII-lowercased, has the cookie's tag, else null (class A: the client share and the budget); social is the key R12, R13 and R14 count against, whichever account the tag is. A key is known|<budget key>|<tag>|<hourEndMs>, hourEndMs being the end of now's clock hour. name is the cookie's name on an https site whose cookiePrefix is acme.",
+      "The known_browser cookie (CONTRACT.md, Known browsers). tag = base64url-nopad(HMAC-SHA256(K, UTF-8 email)) with K = HMAC-SHA256(UTF-8 secret, UTF-8 \"known-browser\"), the tag's own key, email being the account's email ASCII-lowercased; value = tag + \".\" + expiresAt, expiresAt being the mint time plus maxAgeDays × 86400000, in epoch milliseconds; cookie is the value signed as cookie-signature.json describes, set with Max-Age = maxAgeDays × 86400. minted is what a writer sets for each account. A reader takes the cookie only when the Cookie header names it exactly once, its value read as better-call reads one (trimmed, unquoted, percent-decoded when that decodes, else kept as sent, never an error), its signature verifies, its value matches valuePattern and now < expiresAt. Then signIn is the key R4 counts the try against when the body's email, ASCII-lowercased, has the cookie's tag, else null (class A: the client share and the budget); social is the key R12, R13 and R14 count against, whichever account the tag is. A key is known|<budget key>|<tag>|<hourEndMs>, hourEndMs being the end of now's clock hour. name is the cookie's name on an https site whose cookiePrefix is acme.",
     secret: SECRET,
     otherSecret,
     name,

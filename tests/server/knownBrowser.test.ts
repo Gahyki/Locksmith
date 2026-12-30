@@ -206,6 +206,7 @@ describe("a cookie that isn't a valid known browser of the body's account", () =
     ["forged: the value changed after signing", (good: string) => good.replace(/\.([0-9]{13})\./, (_, digits) => `.${Number(digits) + 1}.`)],
     ["malformed: no signature", (good: string) => good.slice(0, good.lastIndexOf("."))],
     ["malformed: not a known-browser value", () => `${NAME}=x.${encodeURIComponent(Buffer.alloc(32).toString("base64"))}`],
+    ["malformed: not percent-encoding", () => `${NAME}=%E0%A4%A`],
     ["sent twice", (good: string) => `${good}; ${good}`],
     ["under another name", (good: string) => good.replace(NAME, "better-auth.known-browser")],
   ] as const) {

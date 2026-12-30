@@ -75,6 +75,7 @@ This is security work, and TypeScript flags none of it. Find every place by hand
 | `server/inviteStore.ts` | Invites in Better Auth's `verification` table: make, read, list, cancel. |
 | `server/signInBudget.ts` | The global per-minute and per-hour budgets, each client's hourly share of them, and the known-browser reserve. |
 | `server/knownBrowser.ts` | The `known_browser` cookie: the account's tag, its value, and reading it with no database. |
+| `server/cookieHeader.ts` | `cookieValues`: the values a Cookie header sends under a name, read as better-call reads them. No imports. |
 | `server/clientIp.ts` | The client's address: which one `TRUST_PROXY_HOPS` picks, its canonical form and its /64. |
 | `server/authLog.ts` | The sign-in log and the owner's alerts. |
 | `server/mailer.ts` | SMTP settings and `sendOwnerAlert`. |

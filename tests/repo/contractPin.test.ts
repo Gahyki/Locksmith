@@ -624,7 +624,8 @@ test("signIn and social have a known-browser reserve, each with its option; the 
   assert.match(text, /^- `disableBudgets`: budgets switched off by name, each with its known-browser reserve \(Known browsers\); per-IP limits stay;$/m);
   const vectors = vector("known-browser.json");
   assert.ok(known.includes(`a value that matches \`${vectors.valuePattern}\`, and now < \`<expiresAt>\``), "the value pattern");
-  assert.ok(known.includes('`<tag>` = `base64url-nopad(HMAC-SHA256(secret, "known-browser:" + email))`'), "the tag");
+  assert.ok(known.includes('`<tag>` = `base64url-nopad(HMAC-SHA256(K, email))`'), "the tag");
+  assert.ok(known.includes('own key `K` = `HMAC-SHA256(secret, "known-browser")`'), "the tag's key");
   for (const item of vectors.cases as { name: string; signIn: string | null; social: string | null }[]) {
     if (item.signIn !== null) assert.ok(item.signIn.startsWith(`known|${budgets.signIn.key}|`), item.name);
     if (item.social !== null) assert.ok(item.social.startsWith(`known|${budgets.social.key}|`), item.name);
