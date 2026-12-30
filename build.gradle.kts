@@ -47,6 +47,8 @@ val repoRules = tasks.register("repoRules") {
             .listFiles { file -> file.isFile && file.extension.lowercase() in setOf("yml", "yaml") }.orEmpty().sortedBy { it.name }
         fun yaml(raw: String) = raw.lines().filterNot { it.isBlank() || it.trimStart().startsWith("#") }.joinToString("\n", postfix = "\n")
         val pin = Regex("\\s*(?:- )?uses: [\\w.-]+/[\\w.-]+(?:/[\\w.-]+)*@[0-9a-f]{40} # v\\d+\\.\\d+\\.\\d+")
+        // Actions known to restore no cache; any other may, some by default.
+        val actions = setOf("actions/checkout", "actions/setup-java", "actions/upload-artifact", "gradle/actions/wrapper-validation")
         // The rules after the layout rule read this layout only, so any other layout fails.
         val value = """(?: (?:[^\s"'&*!|>{\[#%@`].*|\[[\w., -]*]|"[^"\\]*"|'[^']*'|[|>][-+]?)(?: #.*)?)?"""
         val shape = Regex("""(?:  ){0,4}(?:#.*|[\w-]+:$value)| {6}- [\w-]+:$value| {10,}\S.*""")
@@ -68,13 +70,12 @@ val repoRules = tasks.register("repoRules") {
             }
             for (line in raw.lines().filter { Regex("^\\s*(?:- )?uses:").containsMatchIn(it) }) {
                 rule(pin.matches(line), "$name: `${line.trim()}` is not pinned to a full commit SHA with its version in a comment")
+                val action = line.substringAfter("uses:").trim().substringBefore("@").substringBefore(" ")
+                rule(action.lowercase() in actions, "$name uses `$action`, which is not on repoRules' list of actions that restore no cache")
             }
             val text = yaml(raw)
             rule(!Regex("\\b(?:pull_request_target|workflow_run)\\b").containsMatchIn(text), "$name runs on pull_request_target or workflow_run")
-            rule(
-                !Regex("^\\s*(?:(?:- )?uses: (?:actions/cache|gradle/actions/setup-gradle)\\b|cache:)", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE)).containsMatchIn(text),
-                "$name restores a cache (actions/cache, gradle/actions/setup-gradle or a cache: input)",
-            )
+            rule(!Regex("^\\s*cache:", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE)).containsMatchIn(text), "$name sets a cache: input, which restores a cache")
             for (step in text.split(steps).drop(1)) {
                 if (Regex("^(?: {8})?uses: actions/checkout@", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE)).containsMatchIn(step)) {
                     rule(
@@ -103,7 +104,7 @@ val repoRules = tasks.register("repoRules") {
             fun block(key: String) = Regex("^$key:\n((?: .*\n)*)", RegexOption.MULTILINE).find(ci)?.groupValues?.get(1)
             rule(
                 block("on") == "  push:\n    branches: [kotlin]\n  pull_request:\n  workflow_dispatch:\n",
-                "ci-kotlin.yml runs on a trigger other than push to kotlin, pull_request and workflow_dispatch",
+                "ci-kotlin.yml's triggers are not exactly push to kotlin, pull_request and workflow_dispatch",
             )
             rule(
                 block("permissions") == "  contents: read\n" && Regex("^\\s*permissions:", RegexOption.MULTILINE).findAll(ci).count() == 1,
