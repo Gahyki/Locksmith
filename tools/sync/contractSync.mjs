@@ -1,6 +1,6 @@
 // Keeps the kotlin branch's contract/ in step with main's, for the contract sync and drift workflows.
 // Plain Node and git, no dependencies and no token: run it in a checkout of main whose origin may have a kotlin branch.
-// It prints its verdict, and writes nothing to origin.
+// It prints its verdict, and writes nothing to origin: the contract sync's push job does that.
 import { execFileSync, spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { caseIds, newCaseIds, withPending } from "./cases.mjs";
@@ -41,7 +41,9 @@ function fetchKotlin() {
   });
   if (listed.status === 2) return undefined;
   if (listed.status !== 0) throw new Error(`git ls-remote origin failed (${listed.error?.message ?? `exit ${listed.status}`})`);
-  git(["fetch", "--quiet", "--no-tags", "--depth=1", "origin", "refs/heads/kotlin"]);
+  // A shallow clone, like CI's, takes kotlin's tip alone; a full clone stays full.
+  const depth = line(["rev-parse", "--is-shallow-repository"]) === "true" ? ["--depth=1"] : [];
+  git(["fetch", "--quiet", "--no-tags", ...depth, "origin", "refs/heads/kotlin"]);
   return line(["rev-parse", "--verify", "FETCH_HEAD^{commit}"]);
 }
 
@@ -137,15 +139,34 @@ function description(main, { version, added }) {
     `- ${cases}`,
     "",
     "The Contract sync workflow on main opened this PR. Each sync replaces this branch, so push nothing to it. Nothing merges it automatically.",
-    "If `kotlin` has moved since and this PR conflicts, run that workflow again: it rebuilds the branch on kotlin's tip.",
+    "If `kotlin` has moved since and this PR conflicts, run that workflow again: it rebuilds the branch on kotlin's tip, or closes this PR if kotlin's `contract/` already matches main's.",
     "",
     "GitHub holds this PR's `CI (kotlin)` runs, since the workflow's own token opened or updated it. Read the diff, then select **Approve workflows to run** on this page, so its required checks report.",
     "",
   ].join("\n");
 }
 
-/** @param {string} bodyFile */
-function sync(bodyFile) {
+/**
+ * The sync commit's objects that neither kotlin's tip nor main's tree holds, as a pack. The push job has those two.
+ * @param {string} commit
+ * @param {string} kotlin
+ * @param {string} main
+ */
+function newObjects(commit, kotlin, main) {
+  return execFileSync("git", ["pack-objects", "--revs", "--stdout", "-q"], {
+    input: `${commit}\n^${kotlin}\n^${main}^{tree}\n`,
+    env: quiet,
+    stdio: ["pipe", "pipe", "inherit"],
+    maxBuffer: 64 * 1024 * 1024,
+  });
+}
+
+/**
+ * On a sync, writes the push job's inputs to `outputs` as name=value lines: the commit, the main and kotlin
+ * commits it was built from, its new objects and the PR text, both in base64.
+ * @param {string} outputs
+ */
+function sync(outputs) {
   const main = line(["rev-parse", "--verify", "HEAD^{commit}"]);
   if (typeOf(`${main}:contract`) !== "tree") throw new Error("this commit has no contract/ folder");
   if (typeOf(`${main}:contract/UPSTREAM`) !== undefined) throw new Error("contract/UPSTREAM is only kotlin's: main's contract/ must not have it");
@@ -153,7 +174,14 @@ function sync(bodyFile) {
   if (kotlin === undefined) return "no-kotlin";
   if (differences(main, kotlin).length === 0) return "in-step";
   const made = syncCommit(main, kotlin);
-  writeFileSync(bodyFile, description(main, made));
+  const fields = {
+    commit: made.commit,
+    main,
+    kotlin,
+    objects: newObjects(made.commit, kotlin, main).toString("base64"),
+    body: Buffer.from(description(main, made)).toString("base64"),
+  };
+  writeFileSync(outputs, Object.entries(fields).map(([name, value]) => `${name}=${value}\n`).join(""));
   return `sync ${made.commit}`;
 }
 
@@ -171,7 +199,7 @@ if (import.meta.main) {
   } else if (command === "drift" && args.length === 0) {
     console.log(drift());
   } else {
-    console.error("Usage: node tools/sync/contractSync.mjs sync <PR description file>");
+    console.error("Usage: node tools/sync/contractSync.mjs sync <outputs file>");
     console.error("       node tools/sync/contractSync.mjs drift");
     process.exit(2);
   }

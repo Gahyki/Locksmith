@@ -6,8 +6,8 @@ const ID = /^[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/;
 
 /**
  * Sorted ids of the cases among a contract tree's files, given as paths relative to contract/.
- * A case file whose id isn't plain letters, digits, ".", "_" and "-" between "/" is an error,
- * since pending.txt holds one id per line.
+ * A case file whose id isn't names joined by "/", each a letter or digit and then letters, digits, ".", "_" or "-",
+ * is an error, since pending.txt holds one id per line.
  * @param {Iterable<string>} paths
  */
 export function caseIds(paths) {
@@ -15,7 +15,7 @@ export function caseIds(paths) {
   for (const path of paths) {
     if (!path.startsWith(CASES) || !path.endsWith(".json")) continue;
     const id = path.slice(CASES.length, -".json".length);
-    if (!ID.test(id)) throw new Error(`contract/${path}: a case id is letters, digits, ".", "_" and "-", in names joined by "/"`);
+    if (!ID.test(id)) throw new Error(`contract/${path}: a case id is names joined by "/", each a letter or digit and then letters, digits, ".", "_" or "-"`);
     ids.push(id);
   }
   return ids.sort();
