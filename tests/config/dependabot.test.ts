@@ -37,10 +37,11 @@ test("every auth package is kept out of the auto-merged group", () => {
   assert.deepEqual(groupList("minor-and-patch", "exclude-patterns"), groupList("auth", "patterns"));
 });
 
-test("the auth group holds every package.json dependency in Better Auth's tree (zod included), every Better Auth package and lean-qr", () => {
+test("the auth group holds every package.json dependency in Better Auth's tree (zod included), every Better Auth package, pg and lean-qr", () => {
   const tree = betterAuthTree(lock);
   const auth = Object.keys(versions).filter(
-    (name) => tree.includes(`node_modules/${name}`) || /better-auth/.test(name) || name === "lean-qr",
+    (name) =>
+      tree.includes(`node_modules/${name}`) || /better-auth/.test(name) || name === "pg" || name === "lean-qr",
   );
   assert.ok(auth.includes("zod"), "zod is in Better Auth's tree");
   for (const name of auth) {

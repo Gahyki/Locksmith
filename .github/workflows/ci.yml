@@ -54,6 +54,7 @@ jobs:
 
   # Required check: a change to any package in Better Auth's dependency tree (tools/gate/betterAuthTree.mjs)
   # runs the upgrade tests before merge. No job-level `if`: a skipped job would count as passed.
+  # The test steps skip only on changed=false, so a tree step that gives no answer runs them.
   better-auth-gate:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -75,10 +76,10 @@ jobs:
           printf '%s\n' "$changes"
           if [ "$changes" = unchanged ]; then changed=false; else changed=true; fi
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
-      - if: steps.tree.outputs.changed == 'true'
+      - if: steps.tree.outputs.changed != 'false'
         run: npm ci
       - name: Start Postgres
-        if: steps.tree.outputs.changed == 'true'
+        if: steps.tree.outputs.changed != 'false'
         timeout-minutes: 3
         run: |
           POSTGRES_PASSWORD=$(openssl rand -hex 16)
@@ -87,5 +88,5 @@ jobs:
           docker run --rm -d --name postgres -e POSTGRES_PASSWORD -p 127.0.0.1:5432:5432 postgres:17-alpine
           until docker exec postgres pg_isready -h 127.0.0.1 -U postgres -q; do sleep 1; done
           echo "TEST_DATABASE_URL=postgres://postgres:$POSTGRES_PASSWORD@127.0.0.1:5432/postgres" >> "$GITHUB_ENV"
-      - if: steps.tree.outputs.changed == 'true'
+      - if: steps.tree.outputs.changed != 'false'
         run: npm test

@@ -48,18 +48,20 @@ test("auto-merge merges only when main's copy of the tree script finds Better Au
 
 test("only the auto-merge job that runs no action holds a write token", () => {
   assert.match(automerge, /^permissions: \{\}$/m);
-  assert.doesNotMatch(job(automerge, "tree"), /: write$/m);
+  assert.deepEqual(job(automerge, "tree").match(/^ {4}permissions:.*\n(?: {6}.*\n)*/gm), [
+    "    permissions:\n      contents: read\n",
+  ]);
   const merge = job(automerge, "merge");
   assert.match(merge, /^ {6}contents: write$/m);
   assert.doesNotMatch(merge, /uses:/);
 });
 
-test("better-auth-gate always runs, and runs npm test when Better Auth's tree changed", () => {
+test("better-auth-gate always runs, and runs npm test unless the tree step found Better Auth's tree unchanged", () => {
   const gate = job(ci, "better-auth-gate");
   assert.doesNotMatch(gate, /^ {4}if:/m, "a skipped job counts as passed");
   assertVerdict(step(gate, 'node tools/gate/betterAuthTree.mjs changes "$RUNNER_TEMP/base-lock.json" package-lock.json'));
   for (const run of ["run: npm ci", "name: Start Postgres", "run: npm test"]) {
-    assert.match(step(gate, run), /^(?: {8})?if: steps\.tree\.outputs\.changed == 'true'$/m, run);
+    assert.match(step(gate, run), /^(?: {8})?if: steps\.tree\.outputs\.changed != 'false'$/m, run);
   }
 });
 
