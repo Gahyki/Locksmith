@@ -20,12 +20,14 @@ export const OWNER_EMAIL = "owner@example.com";
 export const OWNER_PASSWORD = "correct horse battery staple";
 export const NEW_PASSWORD = "a different long passphrase";
 
+/** One proxy in front, as on Vercel, so each test request's X-Forwarded-For is its client. */
 export function authEnv(): NodeJS.ProcessEnv {
   return {
     BETTER_AUTH_URL: ORIGIN,
     BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
     DATABASE_URL: "postgres://unused@127.0.0.1:5432/unused",
     AUTH_OWNER_EMAIL: OWNER_EMAIL,
+    TRUST_PROXY_HOPS: "1",
   };
 }
 

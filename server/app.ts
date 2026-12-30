@@ -15,6 +15,7 @@ import {
 } from "./betterAuth.js";
 import { createSignInLog, type SendAlert } from "./authLog.js";
 import { allowGetSession, createRequireAccount } from "./accountGate.js";
+import { CLIENT_IP_HEADER, clientSubnet } from "./clientIp.js";
 import { getSmtpConfig, sendOwnerAlert } from "./mailer.js";
 import { type MeResponse, REGISTER_PATHS } from "./registrationContract.js";
 import { type Budget, clientOf, REGISTER_BUDGET, SIGN_IN_BUDGET, takeBudget } from "./signInBudget.js";
@@ -92,6 +93,15 @@ export function createApp(options: AppOptions = {}) {
 
   app.disable("x-powered-by");
   app.set("trust proxy", trustedProxyHops);
+  // Better Auth's per-IP limits, its sessions and each client's share read the client from this header alone.
+  app.use((request, _response, next) => {
+    delete request.headers[CLIENT_IP_HEADER];
+    const client = clientSubnet(trustedProxyHops, request.socket.remoteAddress, request.headersDistinct["x-forwarded-for"]);
+    if (client !== null) {
+      request.headers[CLIENT_IP_HEADER] = client;
+    }
+    next();
+  });
   app.use(helmet());
   app.use("/api", (_request, response, next) => {
     response.setHeader("Cache-Control", "no-store");
@@ -151,11 +161,22 @@ export function createApp(options: AppOptions = {}) {
       }
     }
     // better-call builds Better Auth's URL from Host and X-Forwarded-Proto, so check it names the path filtered above.
-    const handler = (webRequest: Request) =>
-      new URL(webRequest.url).pathname === request.path
+    let built = false;
+    const handler = (webRequest: Request) => {
+      built = true;
+      return new URL(webRequest.url).pathname === request.path
         ? loggedAuth.handler(webRequest)
         : Promise.resolve(Response.json({ error: "Not found." }, { status: 404 }));
-    await toNodeHandler(handler)(request, response);
+    };
+    try {
+      await toNodeHandler(handler)(request, response);
+    } catch (error) {
+      // A URL it can't build, such as from an absolute-form target or a Host with a space.
+      if (built) {
+        throw error;
+      }
+      response.status(404).json({ error: "Not found." });
+    }
   });
 
   app.get("/api/me", createRequireAccount(getAuth, authConfig?.ownerEmail), (_request, response) => {

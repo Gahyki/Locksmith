@@ -3,6 +3,7 @@ import { after, before, describe, test } from "node:test";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { parseAuthConfig } from "../../server/authConfig.js";
 import { codeStepUserOf, createAuth, roleOf } from "../../server/betterAuth.js";
+import { CLIENT_IP_HEADER } from "../../server/clientIp.js";
 import { createOwner } from "../../scripts/ownerSetup.js";
 import { newInviteToken } from "../../server/inviteStore.js";
 import { REGISTER_CHECK_PATH, REGISTER_FINISH_PATH, REGISTER_START_PATH } from "../../server/registrationContract.js";
@@ -313,7 +314,7 @@ describe("working out a code check's user", () => {
     const auth = createAuth(settings.config, database);
     await createOwner(createAuth(settings.config, database, "script"), OWNER_EMAIL, OWNER_PASSWORD);
     let ip = 0;
-    // The two-factor plugin allows 3 code checks per client in 10 s, so each request is a new client.
+    // The two-factor plugin allows 3 code checks per client in 10 s, so each request is a new client, set as the API sets it.
     const send = (path: string, body: unknown, cookie?: string) => {
       ip += 1;
       return new Request(`${ORIGIN}/api/auth${path}`, {
@@ -321,7 +322,7 @@ describe("working out a code check's user", () => {
         headers: {
           "content-type": "application/json",
           origin: ORIGIN,
-          "x-forwarded-for": `192.0.2.${ip}`,
+          [CLIENT_IP_HEADER]: `192.0.2.${ip}`,
           ...(cookie ? { cookie } : {}),
         },
         body: JSON.stringify(body),

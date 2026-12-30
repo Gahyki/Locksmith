@@ -47,7 +47,7 @@ export async function takeSlot(adapter: AuthAdapter, key: string, max: number, e
   }
 }
 
-/** The client Better Auth's per-IP limits count: the one X-Forwarded-For address, an IPv6 one as its /64. */
+/** The client Better Auth's per-IP limits count, read the way they read it. */
 export const clientOf = (auth: Auth, headers: IncomingHttpHeaders) =>
   getIP(fromNodeHeaders(headers), auth.options) ?? "no-trusted-ip";
 
