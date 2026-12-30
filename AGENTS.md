@@ -33,7 +33,7 @@ Words used below:
 
 ## 3. Security rules
 
-Each rule lives in `server/`. Keep each one as it is.
+Rules 1 to 10 live in `server/`, rule 11 in `scripts/` and rule 12 in `.gitignore`. Keep each one as it is.
 
 1. **The browser's auth routes are a fixed list** (`HTTP_AUTH_ROUTES` in `server/betterAuth.ts`): sign-in, sign-out, get-session, the two code checks, the three registration steps. Sign-up, 2FA setup and removal, and account changes stay script-only.
 2. **The API filters first** (`server/app.ts`): 503 when sign-in isn't configured, 404 for any route or method off the list, 415 for a body whose Content-Type isn't JSON, 400 for malformed JSON, 413 for a JSON body over 10 kB. Better Auth's limiter stores a row for every path it sees, and a cross-site HTML form can't send a JSON body.
@@ -50,9 +50,9 @@ Each rule lives in `server/`. Keep each one as it is.
 
 ## 4. Add a role
 
-This is security work. TypeScript flags only `ROLE_LABELS`; find every other place by hand:
+This is security work, and TypeScript flags none of it. Find every place by hand:
 
-1. `server/registrationContract.ts`: `AccountRole` and `ROLE_LABELS`.
+1. `server/registrationContract.ts`: `AccountRole`.
 2. `server/betterAuth.ts`: the `role` field's type list, and `roleOf`, which refuses any role it doesn't name (so a new role is locked out until you add it there).
 3. A new migration in `db/migrations/` that drops and re-adds `user_role_check` with the new role (section 7 on migrations).
 4. How an account gets it: registration always writes `member` (`server/registration.ts`). Either extend the invite (`server/inviteStore.ts`, `scripts/inviteCommand.ts`, `server/registration.ts`) or promote a member with SQL.
@@ -76,7 +76,7 @@ This is security work. TypeScript flags only `ROLE_LABELS`; find every other pla
 | `server/authLog.ts` | The sign-in log and the owner's alerts. |
 | `server/mailer.ts` | SMTP settings and `sendOwnerAlert`. |
 | `server/totpSecret.ts` | Decrypts a stored TOTP secret, to tell a wrong `BETTER_AUTH_SECRET`. |
-| `server/index.ts` | The long-running API (`dev:api`, `start:api`). Loads `.env`. Binds `127.0.0.1` unless `HOST` is set. |
+| `server/index.ts` | The long-running API (`dev:api`, `start:api`). Loads `.env`. Binds `127.0.0.1` unless `HOST` names another address. |
 | `db/migrations/` | The schema, applied in name order by `npm run db:migrate`. |
 | `scripts/create-owner.ts`, `reset-owner.ts`, `check-owner.ts`, `sign-out-owner.ts`, `invite.ts` | The `owner:*` entry points. |
 | `scripts/ownerSetup.ts`, `ownerScript.ts`, `inviteCommand.ts`, `liveCheck.ts`, `terminalQr.ts` | What the owner scripts do: setup, prompts, invites, the live check, the terminal QR code. |
@@ -118,5 +118,4 @@ TEST_DATABASE_URL=postgres://postgres:localtest@127.0.0.1:5433/postgres npm test
 - **Without a valid set of the four settings**, `/api/auth/*` and `/api/me` answer 503. Any path outside `/api/auth/*`, `/api/me` and `/api/health` is a 404.
 - **The scripts don't read `.env`.** Only `server/index.ts` loads it into `process.env`. `db:migrate` and `owner:*` use what the shell exports and ask on a terminal for the rest; with piped input they ask nothing.
 - **One owner.** `AUTH_OWNER_EMAIL` must be the owner account's email, or the owner gets "This account is not allowed here.". `owner:create` refuses a second owner.
-- **Vercel applies a changed setting only to new deployments.** Redeploy after each change.
 - **The site name and the sign-in host live only in `server/site.ts`.** `docs/sign-in.md` names the host too; change both together.

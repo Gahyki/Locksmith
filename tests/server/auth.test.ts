@@ -251,6 +251,17 @@ describe("owner sign-in", () => {
     assert.equal(form.status, 415);
   });
 
+  test("a sign-in password over 128 characters is Better Auth's 400 PASSWORD_TOO_LONG", async () => {
+    for (const [length, status, code] of [
+      [128, 401, "INVALID_EMAIL_OR_PASSWORD"],
+      [129, 400, "PASSWORD_TOO_LONG"],
+    ] as const) {
+      const response = await harness.post("/sign-in/email", { email: OWNER_EMAIL, password: "x".repeat(length) });
+      assert.equal(response.status, status, `${length} characters`);
+      assert.equal((await response.json()).code, code, `${length} characters`);
+    }
+  });
+
   test("a cross-site POST with the session cookie is refused", async () => {
     const { cookies } = await harness.signIn({ path: "/two-factor/verify-totp", code: totpCode(totpURI) });
     const cookie = cookieHeader(cookies);

@@ -6,14 +6,6 @@ export const SIGN_IN_PATH = "/sign-in";
 
 export type AccountRole = "owner" | "member";
 
-/** How pages name each role. */
-export const ROLE_LABELS: Readonly<Record<AccountRole, string>> = { owner: "Owner", member: "Member" };
-
-/** Whether `value` is a role an account can hold. */
-export function isAccountRole(value: unknown): value is AccountRole {
-  return typeof value === "string" && Object.keys(ROLE_LABELS).includes(value);
-}
-
 /** GET /api/me's 200 body. */
 export type MeResponse = { email: string; role: AccountRole };
 
@@ -60,7 +52,7 @@ export function inviteLink(baseURL: string, token: string) {
   return `${new URL(baseURL).origin}${SIGN_IN_PATH}#${INVITE_FRAGMENT}=${token}`;
 }
 
-/** The token in a location.hash such as "#invite=…", or null. */
+/** How a site's sign-in page reads the token from a location.hash such as "#invite=…": the token, or null. */
 export function readInviteFragment(hash: string) {
   const token = new URLSearchParams(hash.replace(/^#/, "")).get(INVITE_FRAGMENT);
   return token !== null && INVITE_TOKEN.test(token) ? token : null;

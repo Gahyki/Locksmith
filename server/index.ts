@@ -8,9 +8,9 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 }
 
 const server = createServer(createApp());
-// Private by default: local dev stays on loopback. Deployment platforms
-// that need a wider bind set HOST explicitly.
-const host = process.env.HOST ?? "127.0.0.1";
+// Private by default: unset or empty, HOST is loopback. A deployment that
+// needs a wider bind sets HOST to that address.
+const host = process.env.HOST || "127.0.0.1";
 server.listen(port, host, () => {
   console.log(`API listening on ${host}:${port}`);
 });

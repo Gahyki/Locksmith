@@ -4,16 +4,16 @@ import { fromNodeHeaders } from "better-auth/node";
 import { type Auth, hasAuthCookie, roleOf } from "./betterAuth.js";
 import type { AccountRole } from "./registrationContract.js";
 
-export type Account = { id: string; email: string; role: AccountRole };
+type Account = { id: string; email: string; role: AccountRole };
 
-export type Refusal = "signed_out" | "not_allowed" | "two_factor_required" | "unavailable" | "not_configured";
+type Refusal = "signed_out" | "not_allowed" | "two_factor_required" | "unavailable" | "not_configured";
 
 /**
  * The account check behind /api/me: a live session for the owner or a member whose sign-in was
  * completed with a TOTP or backup code. Without `auth` (sign-in is not configured) every request is
  * refused.
  */
-export async function checkAccount(
+async function checkAccount(
   auth: Auth | undefined,
   ownerEmail: string | undefined,
   headers: IncomingHttpHeaders,

@@ -18,11 +18,13 @@ The API reads these from its environment: Vercel's settings in production, `.env
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`, `ALERT_TO` | The owner's alert emails. Alerts are off unless all six are set. `ALERT_TO` is the owner's private address. |
 | `SMTP_SECURE` | `true` connects over TLS from the start. Port 465 does too. Otherwise the mailer uses STARTTLS. |
 | `TRUST_PROXY_HOPS` | How many proxies in front of the API Express trusts for the IP the sign-in log records. Unset means 1 on Vercel and 0 elsewhere. |
-| `PORT` / `API_PORT`, `HOST` | Where `server/index.ts` listens: `PORT`, else `API_PORT`, else 3001. `HOST` defaults to `127.0.0.1`. |
+| `PORT` / `API_PORT`, `HOST` | Where `server/index.ts` listens: `PORT`, else `API_PORT`, else 3001. `HOST` defaults to `127.0.0.1`, also when it is empty. |
 
 The four sign-in settings work as a set. With all four unset, sign-in is off. With any of them set but one missing or wrong, sign-in stays off too, and the API logs "Sign-in is not configured." with the reason.
 
 ## Set up
+
+This repo is only the API. It has no sign-in page and no deploy files. A site serves its own page at `/sign-in`, and runs this API on the sign-in host under `/api`. Steps 1 to 6 use a Vercel deploy as the example; this repo has no Vercel files of its own for now. Where this guide quotes the sign-in form or the invite panel, it quotes the page this repo used to ship. A site's page may word those messages its own way. What the API itself says is in the `error` or `message` of its JSON answers.
 
 Do these in order. `owner:create` ends by signing in to the live site, so the site must already run with the four settings and the tables.
 
@@ -54,7 +56,7 @@ A value your shell exports is used without asking. An exported `AUTH_OWNER_EMAIL
 
    Until TOTP is on, the password alone gets a session, but `/api/me` refuses it.
 
-   Then the script checks that production can use the setup. It names the site and asks you to type its host (`app.example.com`). Anything else sends nothing. It also sends nothing when `NODE_TLS_REJECT_UNAUTHORIZED=0` is set, or over http to any host but `localhost`, `127.0.0.1` or `[::1]` (such as `http://app.localhost:4173`). It signs in as the browser does, reads `/api/me`, signs out, and makes sure the session is gone. The code it sends uses production's clock (the Date header), so this computer's clock may be up to 2 minutes off. The sign-in sends an "Owner sign-in" alert and uses one of the hour's 40 sign-ins. A refused code counts as a wrong code. If the check fails, the script says what is wrong and exits with an error. Setup itself is done, so keep the backup codes and the new authenticator entry. If it says the databases differ and this terminal's is the wrong one, delete them instead.
+   Then the script checks that production can use the setup. It names the site and asks you to type its host (`app.example.com`). Anything else sends nothing. It also sends nothing when `NODE_TLS_REJECT_UNAUTHORIZED=0` is set, or over http to any host but `localhost`, `127.0.0.1` or `[::1]` (such as `http://app.localhost:3001`). It signs in as the browser does, reads `/api/me`, signs out, and makes sure the session is gone. The code it sends uses production's clock (the Date header), so this computer's clock may be up to 2 minutes off. The sign-in sends an "Owner sign-in" alert and uses one of the hour's 40 sign-ins. A refused code counts as a wrong code. If the check fails, the script says what is wrong and exits with an error. Setup itself is done, so keep the backup codes and the new authenticator entry. If it says the databases differ and this terminal's is the wrong one, delete them instead.
 8. **Check:** `npm run owner:check` runs the same live check again. It reads the TOTP secret with the `BETTER_AUTH_SECRET` you give it, and says so if that secret can't read it, before it asks the password. It checks the password against the database before it sends anything. Then sign in once at `https://app.example.com/sign-in` with a TOTP code (each backup code works once).
 
 If the form refuses:
