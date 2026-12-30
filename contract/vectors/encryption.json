@@ -1,0 +1,46 @@
+{
+  "description": "Better Auth 1.7.30's symmetricEncrypt with a plain string secret: key = SHA-256(UTF-8 secret); stored = lowercase hex of the 24-byte nonce, the ciphertext and the 16-byte tag, so its length is 2 × (40 + UTF-8 length). A `$ba$` envelope is refused (V11). The nonces here are pinned; a writer draws a fresh one.",
+  "secret": "contract-vector-secret-0123456789-abcdef",
+  "key": "88deeded76c89e583f1cdfd09745f05371ef772af63d7673dfcdcb24086fbbf9",
+  "cases": [
+    {
+      "plaintext": "",
+      "nonce": "932f9e0e4900d8542ef5d00b23546c6c6c146f6c3a5856e4",
+      "stored": "932f9e0e4900d8542ef5d00b23546c6c6c146f6c3a5856e4cf2362740c58d7bd7677fb5e9bce48eb"
+    },
+    {
+      "plaintext": "x",
+      "nonce": "4c43b1db9d207acdcf549dd7297026cdc01484cb014bc260",
+      "stored": "4c43b1db9d207acdcf549dd7297026cdc01484cb014bc260a3bf720ee7541688edb46588f87365c08e"
+    },
+    {
+      "plaintext": "Tq7mR2xV9pLk4sWz8nB1cY6dF3gH5jK0",
+      "nonce": "2860137634623cc8713176d72d6596937322c308b4314e93",
+      "stored": "2860137634623cc8713176d72d6596937322c308b4314e93268c630b8b8df5dcc08f368b787b25d012bed9038bd4c1012cb7f5c598e5eeafb1ad5c2f14071fa75795a1e754e1016f"
+    },
+    {
+      "plaintext": "pässwörd ✓ 🔑",
+      "nonce": "97f58a1e27a49e399c36ad0ba414a8fadcac0fe1f780307c",
+      "stored": "97f58a1e27a49e399c36ad0ba414a8fadcac0fe1f780307cd40d823ff20d847223372e9b75a7570c662a0bbb8dbce6766c50194cf6224b49479e0c"
+    },
+    {
+      "plaintext": "[\"a1b2c-d3e4f\",\"G5h6J-k7L8m\",\"n9P0q-R1s2T\",\"u3V4w-X5y6Z\",\"7a8B9-c0D1e\",\"F2g3H-4i5J6\",\"k7L8m-9N0o1\",\"P2q3R-s4T5u\",\"6V7w8-X9y0Z\",\"aB1cD-2eF3g\"]",
+      "nonce": "776ccee3761762c6e608698a7cd263a3ce2a6c1b41fd5036",
+      "stored": "776ccee3761762c6e608698a7cd263a3ce2a6c1b41fd50361a671e055d0df66b501552cffabaa3de44feb7b06a41212fa89bd74d06f0b680504b5144d5a6749645b727d20498485202f027dde7f1006ed54317d763522df097a205ecbde30fa8ef20563b03c04ec8a85706647b219b50bd28b2393f43cee51677103f39e06188ffab1d57cfd2aa5d8618675044441503425565407d2a56fb2545dff3b74ef8eb4e1a08a0fcffcc37f5e4746c80aef5272e17e59948"
+    }
+  ],
+  "refused": [
+    {
+      "stored": "$ba$1$2860137634623cc8713176d72d6596937322c308b4314e93268c630b8b8df5dcc08f368b787b25d012bed9038bd4c1012cb7f5c598e5eeafb1ad5c2f14071fa75795a1e754e1016f",
+      "reason": "a $ba$ envelope, which only BETTER_AUTH_SECRETS or options.secrets write"
+    },
+    {
+      "stored": "2860137634623cc8713176d72d6596937322c308b4314e93268c630b8b8df5dcc08f368b787b25d012bed9038bd4c1012cb7f5c598e5eeafb1ad5c2f14071fa75795a1e754e101",
+      "reason": "a cut tag"
+    },
+    {
+      "stored": "2860137634623cc8713176d72d6596937322c308b4314e93268c630b8b8d05dcc08f368b787b25d012bed9038bd4c1012cb7f5c598e5eeafb1ad5c2f14071fa75795a1e754e1016f",
+      "reason": "one changed ciphertext digit"
+    }
+  ]
+}

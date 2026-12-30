@@ -1,0 +1,746 @@
+{
+  "description": "The schema contract/migrations make on an empty Postgres database, read from information_schema and pg_catalog. The ledger and the role constraints `locksmith migrate` writes from config are not in it.",
+  "postgres": 17,
+  "tables": {
+    "account": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "accountId",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "providerId",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "userId",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "accessToken",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "refreshToken",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "idToken",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "accessTokenExpiresAt",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "refreshTokenExpiresAt",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "scope",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "password",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "createdAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "CURRENT_TIMESTAMP"
+        },
+        {
+          "name": "updatedAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": null
+        }
+      ],
+      "indexes": {
+        "account_pkey": "CREATE UNIQUE INDEX account_pkey ON public.account USING btree (id)",
+        "account_providerId_accountId_key": "CREATE UNIQUE INDEX \"account_providerId_accountId_key\" ON public.account USING btree (\"providerId\", \"accountId\")",
+        "account_userId_providerId_key": "CREATE UNIQUE INDEX \"account_userId_providerId_key\" ON public.account USING btree (\"userId\", \"providerId\")"
+      },
+      "constraints": {
+        "account_pkey": "PRIMARY KEY (id)",
+        "account_userId_fkey": "FOREIGN KEY (\"userId\") REFERENCES \"user\"(id) ON DELETE CASCADE"
+      }
+    },
+    "authEvent": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "createdAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "ipAddress",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "userAgent",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "path",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "status",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "code",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "bucket",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "count",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "account",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        }
+      ],
+      "indexes": {
+        "authEvent_bucket_key": "CREATE UNIQUE INDEX \"authEvent_bucket_key\" ON public.\"authEvent\" USING btree (bucket)",
+        "authEvent_createdAt_idx": "CREATE INDEX \"authEvent_createdAt_idx\" ON public.\"authEvent\" USING btree (\"createdAt\")",
+        "authEvent_pkey": "CREATE UNIQUE INDEX \"authEvent_pkey\" ON public.\"authEvent\" USING btree (id)"
+      },
+      "constraints": {
+        "authEvent_bucket_key": "UNIQUE (bucket)",
+        "authEvent_pkey": "PRIMARY KEY (id)"
+      }
+    },
+    "locksmithSite": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "secretCheck",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "siteName",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "createdAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "CURRENT_TIMESTAMP"
+        }
+      ],
+      "indexes": {
+        "locksmithSite_pkey": "CREATE UNIQUE INDEX \"locksmithSite_pkey\" ON public.\"locksmithSite\" USING btree (id)"
+      },
+      "constraints": {
+        "locksmithSite_id_check": "CHECK ((id = 1))",
+        "locksmithSite_pkey": "PRIMARY KEY (id)"
+      }
+    },
+    "oidcAccessToken": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "tokenHash",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "familyId",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "clientId",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "scope",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "userId",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "sessionId",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "expiresAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "createdAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "CURRENT_TIMESTAMP"
+        }
+      ],
+      "indexes": {
+        "oidcAccessToken_expiresAt_idx": "CREATE INDEX \"oidcAccessToken_expiresAt_idx\" ON public.\"oidcAccessToken\" USING btree (\"expiresAt\")",
+        "oidcAccessToken_familyId_idx": "CREATE INDEX \"oidcAccessToken_familyId_idx\" ON public.\"oidcAccessToken\" USING btree (\"familyId\")",
+        "oidcAccessToken_pkey": "CREATE UNIQUE INDEX \"oidcAccessToken_pkey\" ON public.\"oidcAccessToken\" USING btree (id)",
+        "oidcAccessToken_sessionId_idx": "CREATE INDEX \"oidcAccessToken_sessionId_idx\" ON public.\"oidcAccessToken\" USING btree (\"sessionId\")",
+        "oidcAccessToken_tokenHash_key": "CREATE UNIQUE INDEX \"oidcAccessToken_tokenHash_key\" ON public.\"oidcAccessToken\" USING btree (\"tokenHash\")",
+        "oidcAccessToken_userId_idx": "CREATE INDEX \"oidcAccessToken_userId_idx\" ON public.\"oidcAccessToken\" USING btree (\"userId\")"
+      },
+      "constraints": {
+        "oidcAccessToken_pkey": "PRIMARY KEY (id)",
+        "oidcAccessToken_sessionId_fkey": "FOREIGN KEY (\"sessionId\") REFERENCES session(id) ON DELETE CASCADE",
+        "oidcAccessToken_tokenHash_key": "UNIQUE (\"tokenHash\")",
+        "oidcAccessToken_userId_fkey": "FOREIGN KEY (\"userId\") REFERENCES \"user\"(id) ON DELETE CASCADE"
+      }
+    },
+    "oidcCode": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "codeHash",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "clientId",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "redirectUri",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "scope",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "nonce",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "codeChallenge",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "familyId",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "userId",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "sessionId",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "expiresAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "usedAt",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "createdAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "CURRENT_TIMESTAMP"
+        }
+      ],
+      "indexes": {
+        "oidcCode_codeHash_key": "CREATE UNIQUE INDEX \"oidcCode_codeHash_key\" ON public.\"oidcCode\" USING btree (\"codeHash\")",
+        "oidcCode_expiresAt_idx": "CREATE INDEX \"oidcCode_expiresAt_idx\" ON public.\"oidcCode\" USING btree (\"expiresAt\")",
+        "oidcCode_pkey": "CREATE UNIQUE INDEX \"oidcCode_pkey\" ON public.\"oidcCode\" USING btree (id)",
+        "oidcCode_sessionId_idx": "CREATE INDEX \"oidcCode_sessionId_idx\" ON public.\"oidcCode\" USING btree (\"sessionId\")",
+        "oidcCode_userId_idx": "CREATE INDEX \"oidcCode_userId_idx\" ON public.\"oidcCode\" USING btree (\"userId\")"
+      },
+      "constraints": {
+        "oidcCode_codeHash_key": "UNIQUE (\"codeHash\")",
+        "oidcCode_pkey": "PRIMARY KEY (id)",
+        "oidcCode_sessionId_fkey": "FOREIGN KEY (\"sessionId\") REFERENCES session(id) ON DELETE CASCADE",
+        "oidcCode_userId_fkey": "FOREIGN KEY (\"userId\") REFERENCES \"user\"(id) ON DELETE CASCADE"
+      }
+    },
+    "oidcRefreshToken": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "tokenHash",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "familyId",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "generation",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "parentId",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "clientId",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "scope",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "userId",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "sessionId",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "expiresAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "usedAt",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "revokedAt",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "createdAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "CURRENT_TIMESTAMP"
+        }
+      ],
+      "indexes": {
+        "oidcRefreshToken_expiresAt_idx": "CREATE INDEX \"oidcRefreshToken_expiresAt_idx\" ON public.\"oidcRefreshToken\" USING btree (\"expiresAt\")",
+        "oidcRefreshToken_familyId_idx": "CREATE INDEX \"oidcRefreshToken_familyId_idx\" ON public.\"oidcRefreshToken\" USING btree (\"familyId\")",
+        "oidcRefreshToken_pkey": "CREATE UNIQUE INDEX \"oidcRefreshToken_pkey\" ON public.\"oidcRefreshToken\" USING btree (id)",
+        "oidcRefreshToken_sessionId_idx": "CREATE INDEX \"oidcRefreshToken_sessionId_idx\" ON public.\"oidcRefreshToken\" USING btree (\"sessionId\")",
+        "oidcRefreshToken_tokenHash_key": "CREATE UNIQUE INDEX \"oidcRefreshToken_tokenHash_key\" ON public.\"oidcRefreshToken\" USING btree (\"tokenHash\")",
+        "oidcRefreshToken_userId_idx": "CREATE INDEX \"oidcRefreshToken_userId_idx\" ON public.\"oidcRefreshToken\" USING btree (\"userId\")"
+      },
+      "constraints": {
+        "oidcRefreshToken_pkey": "PRIMARY KEY (id)",
+        "oidcRefreshToken_sessionId_fkey": "FOREIGN KEY (\"sessionId\") REFERENCES session(id) ON DELETE CASCADE",
+        "oidcRefreshToken_tokenHash_key": "UNIQUE (\"tokenHash\")",
+        "oidcRefreshToken_userId_fkey": "FOREIGN KEY (\"userId\") REFERENCES \"user\"(id) ON DELETE CASCADE"
+      }
+    },
+    "rateLimit": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "key",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "count",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "lastRequest",
+          "type": "bigint",
+          "nullable": false,
+          "default": null
+        }
+      ],
+      "indexes": {
+        "rateLimit_key_key": "CREATE UNIQUE INDEX \"rateLimit_key_key\" ON public.\"rateLimit\" USING btree (key)",
+        "rateLimit_pkey": "CREATE UNIQUE INDEX \"rateLimit_pkey\" ON public.\"rateLimit\" USING btree (id)"
+      },
+      "constraints": {
+        "rateLimit_key_key": "UNIQUE (key)",
+        "rateLimit_pkey": "PRIMARY KEY (id)"
+      }
+    },
+    "session": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "expiresAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "token",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "createdAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "CURRENT_TIMESTAMP"
+        },
+        {
+          "name": "updatedAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "ipAddress",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "userAgent",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "userId",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "twoFactorVerified",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false"
+        }
+      ],
+      "indexes": {
+        "session_pkey": "CREATE UNIQUE INDEX session_pkey ON public.session USING btree (id)",
+        "session_token_key": "CREATE UNIQUE INDEX session_token_key ON public.session USING btree (token)",
+        "session_userId_idx": "CREATE INDEX \"session_userId_idx\" ON public.session USING btree (\"userId\")"
+      },
+      "constraints": {
+        "session_pkey": "PRIMARY KEY (id)",
+        "session_token_key": "UNIQUE (token)",
+        "session_userId_fkey": "FOREIGN KEY (\"userId\") REFERENCES \"user\"(id) ON DELETE CASCADE"
+      }
+    },
+    "twoFactor": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "secret",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "backupCodes",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "userId",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "verified",
+          "type": "boolean",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "failedVerificationCount",
+          "type": "integer",
+          "nullable": false,
+          "default": "0"
+        },
+        {
+          "name": "lockedUntil",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "lastAcceptedStep",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        }
+      ],
+      "indexes": {
+        "twoFactor_pkey": "CREATE UNIQUE INDEX \"twoFactor_pkey\" ON public.\"twoFactor\" USING btree (id)",
+        "twoFactor_secret_idx": "CREATE INDEX \"twoFactor_secret_idx\" ON public.\"twoFactor\" USING btree (secret)",
+        "twoFactor_userId_key": "CREATE UNIQUE INDEX \"twoFactor_userId_key\" ON public.\"twoFactor\" USING btree (\"userId\")"
+      },
+      "constraints": {
+        "twoFactor_pkey": "PRIMARY KEY (id)",
+        "twoFactor_userId_fkey": "FOREIGN KEY (\"userId\") REFERENCES \"user\"(id) ON DELETE CASCADE"
+      }
+    },
+    "user": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "email",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "emailVerified",
+          "type": "boolean",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "image",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "createdAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "CURRENT_TIMESTAMP"
+        },
+        {
+          "name": "updatedAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "CURRENT_TIMESTAMP"
+        },
+        {
+          "name": "twoFactorEnabled",
+          "type": "boolean",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "role",
+          "type": "text",
+          "nullable": false,
+          "default": "''::text"
+        }
+      ],
+      "indexes": {
+        "user_email_key": "CREATE UNIQUE INDEX user_email_key ON public.\"user\" USING btree (email)",
+        "user_pkey": "CREATE UNIQUE INDEX user_pkey ON public.\"user\" USING btree (id)"
+      },
+      "constraints": {
+        "user_email_key": "UNIQUE (email)",
+        "user_pkey": "PRIMARY KEY (id)"
+      }
+    },
+    "verification": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "identifier",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "value",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "expiresAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "createdAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "CURRENT_TIMESTAMP"
+        },
+        {
+          "name": "updatedAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "CURRENT_TIMESTAMP"
+        }
+      ],
+      "indexes": {
+        "verification_identifier_idx": "CREATE INDEX verification_identifier_idx ON public.verification USING btree (identifier)",
+        "verification_pkey": "CREATE UNIQUE INDEX verification_pkey ON public.verification USING btree (id)"
+      },
+      "constraints": {
+        "verification_pkey": "PRIMARY KEY (id)"
+      }
+    }
+  }
+}
