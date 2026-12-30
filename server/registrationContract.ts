@@ -9,6 +9,17 @@ export type AccountRole = "owner" | "member";
 /** GET /api/me's 200 body. */
 export type MeResponse = { email: string; role: AccountRole };
 
+/**
+ * Why a right password or code ends the session it made: the sign-in log's code. The answer is 403
+ * `{ code: "FORBIDDEN", message }`, the contract's case and message (contract/errors.json).
+ */
+export const SIGN_IN_REFUSALS = {
+  NOT_ALLOWED: "This account is not allowed here.",
+  TOTP_SETUP_UNAVAILABLE: "This account needs an authenticator app. Ask the site owner to set one up.",
+} as const;
+
+export type SignInRefusal = keyof typeof SIGN_IN_REFUSALS;
+
 export const PASSWORD_MIN_LENGTH = 12;
 export const PASSWORD_MAX_LENGTH = 128;
 

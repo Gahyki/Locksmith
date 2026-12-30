@@ -238,7 +238,7 @@ describe("get-session", () => {
     }
   });
 
-  test("a session the account check allows gets Better Auth's own answer", async () => {
+  test("a session the account check allows gets Better Auth's own answer, without the session's token", async () => {
     const settings = parseAuthConfig(env);
     assert.ok("config" in settings);
     const alone = createAuth(settings.config, memoryAdapter(db));
@@ -252,8 +252,10 @@ describe("get-session", () => {
       const body = await response.json();
       assert.equal(body?.user?.email, email);
       assert.equal(body?.session?.twoFactorVerified, true);
-      const expected = await alone.handler(new Request(`${env.BETTER_AUTH_URL}/api/auth/get-session`, { headers: { cookie } }));
-      assert.deepEqual(body, await expected.json(), email);
+      const expected = await (await alone.handler(new Request(`${env.BETTER_AUTH_URL}/api/auth/get-session`, { headers: { cookie } }))).json();
+      const { token, ...session } = expected.session;
+      assert.equal(token, decodeURIComponent(cookie.split("=")[1]).split(".")[0], email);
+      assert.deepEqual(body, { ...expected, session }, email);
     }
   });
 

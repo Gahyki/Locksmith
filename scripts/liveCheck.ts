@@ -3,7 +3,7 @@
 import { createOTP } from "@better-auth/utils/otp";
 import { type AuthConfig, LOOPBACK_HOSTS } from "../server/authConfig.js";
 import { UNREADABLE_TOTP_SECRET } from "../server/authLog.js";
-import { SIGN_IN_PATH } from "../server/registrationContract.js";
+import { SIGN_IN_PATH, SIGN_IN_REFUSALS } from "../server/registrationContract.js";
 import { SIGN_IN_BUDGET } from "../server/signInBudget.js";
 import { SITE_NAME } from "../server/site.js";
 import type { Prompts } from "./ownerSetup.js";
@@ -128,6 +128,16 @@ function passwordStepProblem(answer: Answer, { ownerEmail: email, baseURL: url, 
         `Production refused requests from ${url}. Vercel's BETTER_AUTH_URL must be ${url}, the same as here.` +
           ` Fix the wrong one (redeploy if it is Vercel's), ${RECHECK}.`,
       );
+  }
+  // Both are 403 FORBIDDEN after a right password; only the message tells them apart.
+  if (answer.key === "403 FORBIDDEN" && answer.body.message === SIGN_IN_REFUSALS.TOTP_SETUP_UNAVAILABLE) {
+    return new OtherDatabase("Production took the password, but its database has no TOTP set up for this account.", databaseUrl);
+  }
+  if (answer.key === "403 FORBIDDEN" && answer.body.message === SIGN_IN_REFUSALS.NOT_ALLOWED) {
+    return new LiveCheckError(
+      `Production took the password, but refused the account: Vercel's AUTH_OWNER_EMAIL isn't ${email},` +
+        ` this account's email. Set Vercel's to ${email}, redeploy, ${RECHECK}.`,
+    );
   }
   if (answer.status === 503 && answer.body.error === "Sign-in is not configured.") {
     return new LiveCheckError(
@@ -317,6 +327,7 @@ export async function checkLiveSignIn(
     throw passwordStepProblem(signIn, config);
   }
   if (signIn.body.twoFactorRedirect !== true) {
+    // An older production signs in with the password alone, and its answer carries the session token.
     if (typeof signIn.body.token !== "string") {
       throw new LiveCheckError(answered("password step", signIn));
     }

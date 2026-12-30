@@ -34,6 +34,29 @@ type AppOptions = {
   authDatabase?: BetterAuthOptions["database"];
 };
 
+const withoutTokens = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(withoutTokens)
+    : typeof value === "object" && value !== null
+      ? Object.fromEntries(Object.entries(value).flatMap(([key, item]) => (key === "token" ? [] : [[key, withoutTokens(item)]])))
+      : value;
+
+/** No answer carries a token: every `token` key comes out of Better Auth's JSON, at any depth, and the rest stays. */
+async function tokenFree(answer: Response) {
+  if (answer.body === null) {
+    return answer;
+  }
+  let body = await answer.text();
+  try {
+    body = JSON.stringify(withoutTokens(JSON.parse(body)));
+  } catch {
+    // Not JSON, so it holds no token key.
+  }
+  const headers = new Headers(answer.headers);
+  headers.delete("content-length");
+  return new Response(body, { status: answer.status, statusText: answer.statusText, headers });
+}
+
 function parseInteger(
   value: string | undefined,
   name: string,
@@ -165,7 +188,7 @@ export function createApp(options: AppOptions = {}) {
     const handler = (webRequest: Request) => {
       built = true;
       return new URL(webRequest.url).pathname === request.path
-        ? loggedAuth.handler(webRequest)
+        ? loggedAuth.handler(webRequest).then(tokenFree)
         : Promise.resolve(Response.json({ error: "Not found." }, { status: 404 }));
     };
     try {

@@ -1,6 +1,6 @@
 import { betterAuth, type BetterAuthOptions, type BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
-import { createCookieGetter } from "better-auth/cookies";
+import { createCookieGetter, deleteSessionCookie } from "better-auth/cookies";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { Pool } from "pg";
 import type { AuthConfig } from "./authConfig.js";
@@ -14,6 +14,8 @@ import {
   REGISTER_CHECK_PATH,
   REGISTER_FINISH_PATH,
   REGISTER_START_PATH,
+  SIGN_IN_REFUSALS,
+  type SignInRefusal,
   TOTP_ISSUER,
 } from "./registrationContract.js";
 
@@ -79,6 +81,11 @@ const codeStepUsers = new WeakMap<Request, CodeStepUser | null>();
 
 /** The code check's user, for the sign-in log: undefined when Better Auth never saw the request, null when it found none. */
 export const codeStepUserOf = (request: Request) => codeStepUsers.get(request);
+
+const refusedSignIns = new WeakMap<Request, SignInRefusal>();
+
+/** Why a right password or code was refused, for the sign-in log; keyed by the request auth.handler got. */
+export const signInRefusalOf = (request: Request) => refusedSignIns.get(request);
 
 /** The owner's email only as the owner, and every other email only as a member; null for any other account. */
 export function roleOf(user: { email: string; role?: unknown } | null | undefined, ownerEmail: string): AccountRole | null {
@@ -198,6 +205,29 @@ export function createAuthOptions(
         if (mode === "http" && SECOND_FACTOR_PATHS.has(context.path) && context.request) {
           codeStepUsers.set(context.request, await codeStepUser(context));
         }
+      }),
+      // Runs before the two-factor plugin's hook, which then finds no new session. Only over HTTP: the owner scripts sign in without TOTP to set it up.
+      after: createAuthMiddleware(async (context) => {
+        const made = context.context.newSession;
+        if (mode !== "http" || !made || !(context.path === "/sign-in/email" || SECOND_FACTOR_PATHS.has(context.path))) {
+          return;
+        }
+        const refusal: SignInRefusal | undefined =
+          roleOf(made.user, config.ownerEmail) === null
+            ? "NOT_ALLOWED"
+            : context.path === "/sign-in/email" && made.user.twoFactorEnabled !== true
+              ? "TOTP_SETUP_UNAVAILABLE"
+              : undefined;
+        if (!refusal) {
+          return;
+        }
+        context.context.setNewSession(null);
+        deleteSessionCookie(context);
+        await context.context.internalAdapter.deleteSession(made.session.token);
+        if (context.request) {
+          refusedSignIns.set(context.request, refusal);
+        }
+        throw new APIError("FORBIDDEN", { code: "FORBIDDEN", message: SIGN_IN_REFUSALS[refusal] });
       }),
     },
     plugins: [

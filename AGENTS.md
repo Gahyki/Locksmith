@@ -37,13 +37,13 @@ Rules 1 to 10 live in `server/`, rule 11 in `scripts/`, rule 12 in `.gitignore` 
 
 1. **The browser's auth routes are a fixed list** (`HTTP_AUTH_ROUTES` in `server/betterAuth.ts`): sign-in, sign-out, get-session, the two code checks, the three registration steps. Sign-up, 2FA setup and removal, and account changes stay script-only.
 2. **The API filters first** (`server/app.ts`): 503 when sign-in isn't configured, 404 for any route or method off the list, 415 for a body whose Content-Type isn't JSON, 400 for malformed JSON, 413 for a JSON body over 10 kB. Better Auth's limiter stores a row for every path it sees, and a cross-site HTML form can't send a JSON body.
-3. **2FA is required for everything.** `checkAccount` (`server/accountGate.ts`) needs `twoFactorEnabled` and the session's `twoFactorVerified`, which is set only when a TOTP or backup-code check makes the session. A password-only session opens nothing: `get-session` answers `null` for any session `checkAccount` refuses (`allowGetSession`). A private API goes behind `createRequireAccount` inside `createApp`.
+3. **2FA is required for everything.** `checkAccount` (`server/accountGate.ts`) needs `twoFactorEnabled` and the session's `twoFactorVerified`, which is set only when a TOTP or backup-code check makes the session. Over HTTP, a right password for an account without TOTP, and a right password or code for one `checkAccount` calls not allowed, end the session they made: 403 `FORBIDDEN` with the contract's message, the row deleted, the session cookies expired (the `after` hook in `server/betterAuth.ts`; the owner scripts' own sign-in keeps its session, to set TOTP up). A password-only session opens nothing: `get-session` answers `null` for any session `checkAccount` refuses (`allowGetSession`). A private API goes behind `createRequireAccount` inside `createApp`.
 4. **`roleOf` binds roles to the owner's email.** The owner role counts only for `AUTH_OWNER_EMAIL`, and the member role never for it. Any other value is refused. There is one owner (a unique index in `0003`).
 5. **Origin and CSRF checks stay on.** `trustedOrigins` is only `BETTER_AUTH_URL`'s origin; `disableOriginCheck` and `disableCSRFCheck` are false; the registration steps use `formCsrfMiddleware`.
 6. **Settings fail closed** (`server/authConfig.ts`): https origin (http only for loopback and `*.localhost`), a secret of 32+ characters that isn't the library's default, a remote database only with verified TLS and the host in the URL. One bad setting keeps sign-in off.
 7. **Floods are capped.** Global budgets (`server/signInBudget.ts`): sign-in 20 a minute and 40 an hour; registration 10 and 30. Each client's share of the hour comes first: 10 sign-ins and 8 registration requests, so one address can't use up a budget alone (four can). Per IP: Better Auth's defaults, and 5 a minute per registration step. The sign-in budget keeps a flood from running enough password checks to use up the CPU allowance.
 8. **The invite link is the credential.** A 32-character token stored as its SHA-256, only in the link's `#` fragment (never sent to a server, a log or a Referer), 7 days, one use, 5 wrong codes end it, the last step in one transaction. Registration never makes a session and always makes a member.
-9. **Sessions** last 24 hours with no refresh; "trust this device" is refused; cookies are Secure on https. TOTP secrets and backup codes are encrypted with `BETTER_AUTH_SECRET`.
+9. **Sessions** last 24 hours with no refresh; "trust this device" is refused; cookies are Secure on https. No answer carries the session token: `tokenFree` in `server/app.ts` takes every `token` key out of each answer Better Auth gives a routed path. TOTP secrets and backup codes are encrypted with `BETTER_AUTH_SECRET`.
 10. **The log keeps no secrets.** `server/authLog.ts` never stores a body: no password, code, invite, setup key or backup code.
 11. **The scripts protect what they handle.** Hidden prompts; the live check refuses `NODE_TLS_REJECT_UNAUTHORIZED=0` and http to any host but loopback, and sends nothing until you type the host.
 12. **Secrets stay server-side.** `.env` is ignored by git.
@@ -66,12 +66,12 @@ This is security work, and TypeScript flags none of it. Find every place by hand
 | Path | What it is |
 |---|---|
 | `server/site.ts` | `SITE_NAME` and `APP_HOST`: the one place for the name and the sign-in host. No imports. |
-| `server/app.ts` | `createApp()`: headers, the auth pre-filter, Better Auth, `/api/me`, `/api/health`, errors. |
+| `server/app.ts` | `createApp()`: headers, the auth pre-filter, Better Auth and its token-free answers, `/api/me`, `/api/health`, errors. |
 | `server/accountGate.ts` | `checkAccount`, `createRequireAccount` and `allowGetSession`; the refusals of `/api/me` and `get-session`. |
-| `server/betterAuth.ts` | Better Auth options, the route list, `roleOf`, the `twoFactorVerified` marker, the log table's schema. |
+| `server/betterAuth.ts` | Better Auth options, the route list, `roleOf`, the `twoFactorVerified` marker, the refusal of a right password or code an account can't use, the log table's schema. |
 | `server/authConfig.ts` | Reads and checks the four sign-in settings. |
 | `server/registration.ts` | The three invite registration endpoints (a Better Auth plugin). |
-| `server/registrationContract.ts` | What the server and scripts share: `SIGN_IN_PATH`, roles, password and invite rules, error codes, `inviteLink`, `TOTP_ISSUER`. Imports only `site.ts`. |
+| `server/registrationContract.ts` | What the server and scripts share: `SIGN_IN_PATH`, roles, the sign-in refusals, password and invite rules, error codes, `inviteLink`, `TOTP_ISSUER`. Imports only `site.ts`. |
 | `server/inviteStore.ts` | Invites in Better Auth's `verification` table: make, read, list, cancel. |
 | `server/signInBudget.ts` | The global per-minute and per-hour budgets, and each client's hourly share of them. |
 | `server/clientIp.ts` | The client's address: which one `TRUST_PROXY_HOPS` picks, its canonical form and its /64. |
@@ -113,9 +113,10 @@ TEST_DATABASE_URL=postgres://postgres:localtest@127.0.0.1:5433/postgres npm test
 | `tests/config/workflows.test.ts` | The guards in `.github/workflows/`: each tree step and the steps before it, word for word apart from comments and action versions; `better-auth-gate` (no job-level `if`, the same Postgres step as `backend-tests`); auto-merge's start condition, author and base checks, and write token. |
 | `tests/db/authSchema.test.ts`, `migrationsPostgres.test.ts` | `db/migrations/` and the auth options. |
 | `tests/repo/contractPin.test.ts` | `contract/CONTRACT.md` and the contract's JSON files (routes, statuses, budgets, cookies and each route's cookie outcomes, answer shapes, error codes, cases, messages, the error body, the same-answer groups and R13's fragments, code and token patterns, Better Auth's codes, zod's email pattern), each config case's routes and `routes.json`'s predicates, its effective settings, home verdicts, V13, V24, V26 and V28 against `options.json`, the migrations and `SHA256SUMS`, and `contract/migrations/0001`-`0002` with `db/migrations/`. |
+| `tests/server/noTokenBodies.test.ts` | `SIGN_IN_REFUSALS` in `server/registrationContract.ts` and those cases in `contract/errors.json`. |
 | `tests/tools/vectors/` | `contract/`'s generated files and a fresh run of `tools/vectors`; the migrations on Postgres and `schema/migrated.json`. |
 | `tests/scripts/ownerScripts.test.ts` | `APP_HOST` and `docs/sign-in.md`'s `BETTER_AUTH_URL` line. |
-| Tests that read `docs/sign-in.md` | Its quoted prompts, log lines and SQL (`auth.test.ts`, `ownerScripts*.test.ts`, `registrationPostgres.test.ts`, `migrationsPostgres.test.ts`). |
+| Tests that read `docs/sign-in.md` | Its quoted prompts, log lines, answers and SQL (`auth.test.ts`, `noTokenBodies.test.ts`, `ownerScripts*.test.ts`, `registrationPostgres.test.ts`, `migrationsPostgres.test.ts`). |
 | `auth.test.ts`, `registrationLog.test.ts`, `liveCheck.test.ts`, `ownerTerminal.test.ts`, `ownerScripts.test.ts` | The exact alert and error texts, which name `docs/sign-in.md` sections. |
 
 ## 7. Gotchas

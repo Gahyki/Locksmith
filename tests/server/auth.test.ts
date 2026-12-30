@@ -141,10 +141,17 @@ describe("owner sign-in", () => {
     assert.equal(response.headers.get("cache-control"), "no-store");
   });
 
-  test("a password-only session is refused until TOTP is set up", async () => {
+  test("the password alone gives no session before TOTP is set up", async () => {
     const signIn = await harness.post("/sign-in/email", { email: OWNER_EMAIL, password: OWNER_PASSWORD });
-    assert.equal(signIn.status, 200);
-    passwordOnlyCookie = cookieHeader(cookiesOf(signIn));
+    assert.equal(signIn.status, 403);
+    assert.equal((await signIn.json()).message, "This account needs an authenticator app. Ask the site owner to set one up.");
+    assert.ok(!cookiesOf(signIn).has("better-auth.session_token"));
+    assert.equal(db.session.length, 0);
+  });
+
+  test("a password-only session, which only the owner scripts make, is refused until TOTP is set up", async () => {
+    const signIn = await harness.scriptAuth.api.signInEmail({ body: { email: OWNER_EMAIL, password: OWNER_PASSWORD }, returnHeaders: true });
+    passwordOnlyCookie = cookieHeader(cookiesOf(signIn.headers));
     const response = await harness.me(passwordOnlyCookie);
     assert.equal(response.status, 403);
     assert.equal((await response.json()).code, "two_factor_required");
@@ -365,7 +372,7 @@ describe("owner sign-in", () => {
     assert.deepEqual(statuses, [401, 401, 401, 429]);
   });
 
-  test("another account is refused even with a valid session", async () => {
+  test("another account is refused at its password, and even with a session made outside HTTP", async () => {
     const context = await harness.scriptAuth.$context;
     const user = await context.internalAdapter.createUser(
       { email: "guest@example.com", name: "Guest", emailVerified: true },
@@ -377,8 +384,13 @@ describe("owner sign-in", () => {
       accountId: user.id,
       password: await context.password.hash(OWNER_PASSWORD),
     });
+    const sessions = db.session.length;
     const signIn = await harness.post("/sign-in/email", { email: "guest@example.com", password: OWNER_PASSWORD });
-    const response = await harness.me(cookieHeader(cookiesOf(signIn)));
+    assert.equal(signIn.status, 403);
+    assert.equal((await signIn.json()).message, "This account is not allowed here.");
+    assert.equal(db.session.length, sessions);
+    const made = await harness.scriptAuth.api.signInEmail({ body: { email: "guest@example.com", password: OWNER_PASSWORD }, returnHeaders: true });
+    const response = await harness.me(cookieHeader(cookiesOf(made.headers)));
     assert.equal(response.status, 403);
     assert.equal((await response.json()).code, "not_allowed");
   });
@@ -1984,8 +1996,8 @@ describe("the two-factor session flag", () => {
   after(() => harness.api.close());
 
   test("only a sign-in finished by a code sets it, even if set-up stops before signing everyone out", async () => {
-    const before = await harness.post("/sign-in/email", { email: OWNER_EMAIL, password: OWNER_PASSWORD });
-    const passwordOnly = cookieHeader(cookiesOf(before));
+    const before = await harness.scriptAuth.api.signInEmail({ body: { email: OWNER_EMAIL, password: OWNER_PASSWORD }, returnHeaders: true });
+    const passwordOnly = cookieHeader(cookiesOf(before.headers));
     const enrollment = await beginTotpEnrollment(harness.scriptAuth, OWNER_EMAIL, OWNER_PASSWORD);
     // finishTotpEnrollment without its final step: TOTP is on, old sessions remain.
     const verified = await harness.scriptAuth.api.verifyTOTP({
@@ -2080,9 +2092,11 @@ describe("a code check whose TOTP secret BETTER_AUTH_SECRET can't read", () => {
       });
     return adapter;
   };
-  // Each gets its own random secret; the terminal's encrypts the owner's TOTP secret. Production's AUTH_OWNER_EMAIL is wrong too.
+  // Each gets its own random secret; the terminal's encrypts the owner's TOTP secret. Production's AUTH_OWNER_EMAIL is wrong too,
+  // so its owner's code steps start on `changedFrom`, the same site before that setting changed.
   let terminal: Awaited<ReturnType<typeof startAuthApi>>;
   let production: Awaited<ReturnType<typeof startAuthApi>>;
+  let changedFrom: Awaited<ReturnType<typeof startAuthApi>>;
   let enrollment: Awaited<ReturnType<typeof terminal.setUpOwner>>;
   /** Registered on production, so production reads its TOTP secret; its row comes first. */
   let readable: Awaited<ReturnType<typeof production.registerMember>>;
@@ -2090,7 +2104,9 @@ describe("a code check whose TOTP secret BETTER_AUTH_SECRET can't read", () => {
   let unreadable: Awaited<ReturnType<typeof terminal.registerMember>>;
   before(async () => {
     terminal = await startAuthApi(counted());
-    production = await startAuthApi(counted(), { ...authEnv(), AUTH_OWNER_EMAIL: "someone-else@example.com" });
+    const productionEnv = authEnv();
+    production = await startAuthApi(counted(), { ...productionEnv, AUTH_OWNER_EMAIL: "someone-else@example.com" });
+    changedFrom = await startAuthApi(counted(), productionEnv);
     enrollment = await terminal.setUpOwner();
     readable = await production.registerMember("readable@example.com", "a member's long passphrase");
     unreadable = await terminal.registerMember("unreadable@example.com", "another member's passphrase");
@@ -2103,13 +2119,14 @@ describe("a code check whose TOTP secret BETTER_AUTH_SECRET can't read", () => {
   after(async () => {
     await terminal.api.close();
     await production.api.close();
+    await changedFrom.api.close();
   });
 
   const lines = (errors: { mock: { calls: { arguments: unknown[] }[] } }, line = UNREADABLE_TOTP_SECRET) =>
     errors.mock.calls.filter((call) => call.arguments[0] === line).length;
   /** The password step, for a code step to follow. */
   const pending = async (site: typeof terminal, email = OWNER_EMAIL, password = OWNER_PASSWORD) =>
-    cookieHeader(cookiesOf(await site.post("/sign-in/email", { email, password })));
+    cookieHeader(cookiesOf(await (site === production ? changedFrom : site).post("/sign-in/email", { email, password })));
   /** A code step with `cookie`, counting only its own reads. */
   const send = (site: typeof terminal, path: string, code: string, cookie: string) => {
     twoFactorReads = 0;
