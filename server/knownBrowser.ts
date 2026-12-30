@@ -1,5 +1,4 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import * as z from "zod";
 
 /** A browser that signed in before spends its account's own reserve (contract/CONTRACT.md, Known browsers), at the contract's defaults. */
 export const KNOWN_BROWSER_COOKIE = "known_browser";
@@ -52,9 +51,9 @@ export function knownBrowserTag(cookieHeader: string | undefined, name: string, 
   return parts && now < Number(parts[2]) ? parts[1] : undefined;
 }
 
-/** Whether the sign-in body's email is the tag's account, once the email passes the account email rule. */
+/** Whether the sign-in body's email is the tag's account. One the account email rule refuses never is: every tag is of an email it passed. */
 export function isTagOf(tag: string, secret: string, email: unknown) {
-  if (typeof email !== "string" || !z.email().safeParse(email).success) {
+  if (typeof email !== "string") {
     return false;
   }
   return timingSafeEqual(Buffer.from(tag), Buffer.from(accountTag(secret, email)));

@@ -562,11 +562,15 @@ test("known_browser is set with every session mint, only with knownBrowser.enabl
   for (const [name, set] of sets) assert.ok(![...(set.expires ?? []), ...Object.keys(set.alsoExpires ?? {})].includes("known_browser"), name);
   assert.ok(text.includes("`known_browser` is in the session-minted set only with `knownBrowser.enabled`, and in no set that expires a cookie: sign-out and refusals leave it."));
   const cookie = routes.cookies.list.known_browser;
-  const option = (key: string) => (options.options as (Option & { type?: string; default?: unknown; range?: number[] })[]).find((item) => item.key === key);
+  const option = (key: string) =>
+    (options.options as (Option & { type?: string; default?: unknown; range?: number[]; fingerprint?: unknown })[]).find((item) => item.key === key);
   assert.equal(cookie.signed, true);
-  assert.deepEqual([option(cookie.setWhen)?.type, option(cookie.setWhen)?.default], ["boolean", true]);
+  assert.deepEqual([option(cookie.setWhen)?.type, option(cookie.setWhen)?.default, option(cookie.setWhen)?.fingerprint], ["boolean", true, true]);
   // Browsers, and better-call, keep a cookie 400 days at most.
-  assert.deepEqual([option(cookie.maxAgeDays)?.type, option(cookie.maxAgeDays)?.range, option(cookie.maxAgeDays)?.default], ["integer", [1, 400], 30]);
+  assert.deepEqual(
+    [option(cookie.maxAgeDays)?.type, option(cookie.maxAgeDays)?.range, option(cookie.maxAgeDays)?.default, option(cookie.maxAgeDays)?.fingerprint],
+    ["integer", [1, 400], 30, true],
+  );
   const reserved = Object.values(budgets).filter((budget) => budget.knownBrowserPerHour !== undefined);
   assert.deepEqual(
     routeList.filter((route) => route.reads.includes("known_browser")).map((route) => route.id),
@@ -597,6 +601,21 @@ test("signIn and social have a known-browser reserve, each with its option; the 
   const known = section("### Known browsers");
   for (const [name, budget] of withReserve) {
     assert.ok(known.includes(`the key \`known|${budget.key}|<tag>|<hourEndMs>\`, at most \`limits.${name}.knownBrowserPerHour\` per clock hour, then the per-IP limit`), name);
+  }
+  // Whose tag counts: on R4 only the body email's, on the social routes any account's.
+  assert.match(known, /^- \*\*R4:\*\* a valid cookie whose tag is the tag of the body's email, /m);
+  assert.match(known, /^- \*\*R12, R14, and R13 after its signature-only state check:\*\* a valid cookie, whichever account its tag is, puts the request on that account's social reserve/m);
+  // Each route that reads the cookie says which reserve it takes where its own limits are written.
+  const takes: Record<string, string> = {
+    signIn: "with a valid `known_browser` cookie of the body email's account, that account's signIn reserve, then the per-IP limit",
+    social: "with a valid `known_browser` cookie its account's social reserve",
+  };
+  assert.deepEqual(Object.keys(takes), withReserve.map(([name]) => name));
+  for (const [name, budget] of withReserve) {
+    for (const id of budget.covers) {
+      const heading = text.match(new RegExp(`^### (?:R[0-9]+ and )?${id}[ :].*$`, "m"))?.[0] ?? assert.fail(`${id}'s section`);
+      assert.ok(section(heading).includes(takes[name]), `${id}: ${heading}`);
+    }
   }
   const without = known.match(/^- \*\*Only (.+?) have a reserve\.\*\* (.+?) don't: /m);
   assert.ok(without, "the budgets without a reserve");
@@ -634,7 +653,11 @@ test("a known-browser reserve's refusal is TOO_MANY_REQUESTS on the wire, X-Retr
   assert.match(errors.codes.RATE_LIMITED.retryAfter, /the refusing window's end for a budget, a client share or a known-browser reserve,/);
   const apart = section("### Errors").match(/^- \*\*Telling refusals apart\.\*\* .+$/m)?.[0] ?? "";
   assert.ok(apart.includes("`RATE_LIMITED` (`KNOWN_BROWSER_RESERVE`) has the body of `TOO_MANY_REQUESTS` and an `X-Retry-After` too: a page handles them alike"));
-  assert.ok(section("### Known browsers").includes("429 `RATE_LIMITED` (`KNOWN_BROWSER_RESERVE`) on R4, R12 and R14, with the body and the `X-Retry-After` (the hour's end) of `TOO_MANY_REQUESTS`"));
+  const known = section("### Known browsers");
+  assert.ok(known.includes("429 `RATE_LIMITED` (`KNOWN_BROWSER_RESERVE`) on R4, R12 and R14, with the body and the `X-Retry-After` (the hour's end) of `TOO_MANY_REQUESTS`"));
+  // R13 logs its fragment's case.
+  assert.ok(known.includes("on R13 the log has the fragment's case, `rate_limited`, as for every limit there."));
+  assert.ok("rate_limited" in fragmentCases);
 });
 
 /** The keys of a shape as CONTRACT.md writes it, `{next:"done", account}` or `{"next":"setup","qr":…}`, nested keys as session.createdAt, sorted. */
@@ -676,12 +699,15 @@ test("CONTRACT.md's answer shapes are routes.json's: the next-step shapes, Accou
   const shapes = routes.shapes as Record<string, Record<string, unknown>>;
   const nextRows = tableRows("| Shape | When | Cookies |");
   assert.equal(nextRows.length, 4);
-  for (const [cell] of nextRows) {
+  for (const [cell, , cookies] of nextRows) {
     const shape = ticks(cell)[0];
     const next = shape.match(/"next":"([a-z-]+)"/)?.[1];
     assert.ok(next && shapes[`next.${next}`], shape);
     assert.equal(shapes[`next.${next}`].next, next);
     assert.deepEqual(shapeKeys(shape), jsonKeys(shapes[`next.${next}`]), shape);
+    // A pending step's cookie, or a minted session's.
+    const set = next === "code" || next === "setup" ? routes.cookieSets.pendingMade : routes.cookieSets.sessionMinted;
+    assert.deepEqual(ticks(cookies.split(/[(;]/)[0]).sort(), [...set.sets].sort(), shape);
   }
   const account = text.match(/`Account` is the public part of the account check: exactly `(\{.+?\})`\./)?.[1];
   assert.ok(account, "Account's key set");

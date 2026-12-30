@@ -1,5 +1,4 @@
 import type { BetterAuthOptions } from "better-auth";
-import { createCookieGetter } from "better-auth/cookies";
 import { toNodeHandler } from "better-auth/node";
 import { TWO_FACTOR_ERROR_CODES } from "better-auth/plugins/two-factor";
 import express, { type ErrorRequestHandler } from "express";
@@ -79,14 +78,15 @@ function parseInteger(
  * The reserve a sign-in spends in place of the client's share and the global budget: its budget's, when a valid
  * known_browser cookie is the account of the body's email. Any other cookie is no cookie.
  */
-function knownBrowserReserve(auth: Auth, budget: Budget, cookieHeader: string | undefined, email: unknown) {
+async function knownBrowserReserve(auth: Auth, budget: Budget, cookieHeader: string | undefined, email: unknown) {
   const perHour = budget.knownBrowserPerHour;
   if (perHour === undefined) {
     return undefined;
   }
-  const name = createCookieGetter(auth.options)(KNOWN_BROWSER_COOKIE).name;
-  const tag = knownBrowserTag(cookieHeader, name, auth.options.secret, Date.now());
-  return tag !== undefined && isTagOf(tag, auth.options.secret, email) ? { perHour, tag } : undefined;
+  // The name and secret the after hook sets it with.
+  const { createAuthCookie, secret } = await auth.$context;
+  const tag = knownBrowserTag(cookieHeader, createAuthCookie(KNOWN_BROWSER_COOKIE).name, secret, Date.now());
+  return tag !== undefined && isTagOf(tag, secret, email) ? { perHour, tag } : undefined;
 }
 
 export function createApp(options: AppOptions = {}) {
@@ -188,7 +188,7 @@ export function createApp(options: AppOptions = {}) {
     const loggedAuth = signInLog(auth, request, response, path);
     const shared = budgetFor(path);
     if (shared) {
-      const reserve = knownBrowserReserve(auth, shared.budget, request.headers.cookie, request.body?.email);
+      const reserve = await knownBrowserReserve(auth, shared.budget, request.headers.cookie, request.body?.email);
       const retryAfter = reserve
         ? await takeReserve(auth, shared.name, reserve.perHour, reserve.tag)
         : await takeBudget(auth, shared.name, shared.budget, clientOf(auth, request.headers));

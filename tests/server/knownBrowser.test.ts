@@ -65,10 +65,7 @@ test("this server writes and reads the contract's known-browser vectors, with th
     assert.equal(tag === undefined ? null : `known|/social|${tag}|${hourEnd}`, item.social, item.name);
     assert.equal(tag !== undefined && isTagOf(tag, secret, item.email) ? `known|/sign-in/email|${tag}|${hourEnd}` : null, item.signIn, item.name);
   }
-  // A body email that fails the account email rule is no account's.
-  const [owner] = minted;
-  assert.ok(!isTagOf(owner.tag, secret, `${owner.email} `));
-  assert.ok(!isTagOf(owner.tag, secret, undefined));
+  assert.ok(!isTagOf(minted[0].tag, secret, undefined));
   const { options } = JSON.parse(await readFile(new URL("../../contract/config/options.json", import.meta.url), "utf8"));
   assert.equal(options.find((option: { key: string }) => option.key === "knownBrowser.maxAgeDays").default, KNOWN_BROWSER_MAX_AGE_DAYS);
 });
@@ -262,11 +259,13 @@ describe("a cookie that isn't a valid known browser of the body's account", () =
 
 describe("the known-browser cookie", () => {
   const db = emptyMemoryDb();
+  // The app's own reserve, and room enough in the rest.
+  const roomy: Budget = { ...SIGN_IN_BUDGET, perMinute: 1_000, perHour: 1_000, perClientPerHour: 1_000 };
   let harness: RegistrationApi;
   let owner: Awaited<ReturnType<RegistrationApi["setUpOwner"]>>;
 
   before(async () => {
-    harness = await startRegistrationApi(memoryAdapter(db), { signInBudget: { ...SIGN_IN_BUDGET, perMinute: 1_000, perHour: 1_000, perClientPerHour: 1_000 } });
+    harness = await startRegistrationApi(memoryAdapter(db), { signInBudget: roomy });
     owner = await harness.setUpOwner();
   });
   after(() => harness.api.close());
@@ -319,6 +318,10 @@ describe("the known-browser cookie", () => {
     assert.equal(signOut.status, 200);
     answers.push(["sign-out", signOut]);
     for (const [label, response] of answers) assert.deepEqual(mentions(response), [], label);
+    // With no session cookie, as once the session's 24 hours are over, sign-out writes no Set-Cookie at all.
+    const knownOnly = await harness.post("/sign-out", {}, { cookie: known });
+    assert.equal(knownOnly.status, 200);
+    assert.deepEqual(knownOnly.headers.getSetCookie(), []);
     assert.equal((await harness.me(cookie)).status, 401);
     // Signed out, the browser is still known: its next try is from the reserve.
     const tag = accountTag(harness.config.secret, OWNER_EMAIL);
@@ -328,17 +331,40 @@ describe("the known-browser cookie", () => {
     assert.equal(reserve(), before + 1);
   });
 
-  test("is Secure under the __Secure- name on https, with no Domain", async () => {
+  test("is Secure under the __Secure- name on https, with no Domain, and read back under that name", async () => {
     const site = "https://owner.example";
     const env = { ...authEnv(), BETTER_AUTH_URL: site };
-    const https = await startRegistrationApi(memoryAdapter(emptyMemoryDb()), { env });
+    const httpsDb = emptyMemoryDb();
+    const https = await startRegistrationApi(memoryAdapter(httpsDb), { env, signInBudget: roomy });
     try {
       const { totpURI } = await https.setUpOwner();
       const { second } = await https.signIn(OWNER_EMAIL, OWNER_PASSWORD, { path: TOTP, code: totpCode(totpURI) }, { origin: site });
       assert.equal(second.status, 200);
-      assert.match(knownLine(second, "__Secure-better-auth.known_browser") ?? "", /; Max-Age=2592000; Path=\/; HttpOnly; Secure; SameSite=Lax$/);
+      const line = knownLine(second, "__Secure-better-auth.known_browser") ?? "";
+      assert.match(line, /; Max-Age=2592000; Path=\/; HttpOnly; Secure; SameSite=Lax$/);
+      assert.equal((await https.post("/sign-in/email", { email: OWNER_EMAIL, password: WRONG }, { origin: site, cookie: line.split(";")[0] })).status, 401);
+      assert.equal(keysLike(httpsDb, "known|").length, 1);
     } finally {
       await https.api.close();
+    }
+  });
+
+  test("is read with the secret it is signed with, which is BETTER_AUTH_SECRETS' first when that is set", async (t) => {
+    const before = process.env.BETTER_AUTH_SECRETS;
+    process.env.BETTER_AUTH_SECRETS = "2:a listed secret that is not BETTER_AUTH_SECRET at all";
+    t.after(() => {
+      if (before === undefined) delete process.env.BETTER_AUTH_SECRETS;
+      else process.env.BETTER_AUTH_SECRETS = before;
+    });
+    const listedDb = emptyMemoryDb();
+    const listed = await startRegistrationApi(memoryAdapter(listedDb), { signInBudget: roomy });
+    try {
+      const { totpURI } = await listed.setUpOwner();
+      const { second } = await listed.signIn(OWNER_EMAIL, OWNER_PASSWORD, { path: TOTP, code: totpCode(totpURI) });
+      assert.equal((await listed.post("/sign-in/email", { email: OWNER_EMAIL, password: WRONG }, { cookie: knownCookie(second) })).status, 401);
+      assert.equal(keysLike(listedDb, "known|").length, 1);
+    } finally {
+      await listed.api.close();
     }
   });
 });

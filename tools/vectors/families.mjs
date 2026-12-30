@@ -78,7 +78,6 @@ const BACKUP_CODES = [
   "aB1cD-2eF3g",
 ];
 
-/** A signed cookie value as Set-Cookie carries it: encodeURIComponent(value + "." + base64(HMAC-SHA256(secret, value))). */
 /**
  * A signed cookie's Set-Cookie value, from an endpoint of Better Auth's own, so it is signed the way its routes sign theirs.
  * @param {string} value @param {string} secret
@@ -92,6 +91,7 @@ async function signed(value, secret) {
   return (headers.get("set-cookie") ?? "").slice(2).split(";")[0];
 }
 
+/** A signed cookie value as Set-Cookie carries it: encodeURIComponent(value + "." + base64(HMAC-SHA256(secret, value))). */
 export async function cookieSignatureVectors() {
   const values = ["S3ss10nT0kenAbCdEfGhIjKlMnOpQrSt", "pending:Pq7Rs8Tu9Vw0Xy1Za2Bc", "St4te-Value_0123456789abcdefghij", "with.a.dot"];
   const accepted = [];
@@ -157,6 +157,8 @@ export async function knownBrowserVectors() {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   const last = alphabet.indexOf(signature[42]);
   const respelled = encodeURIComponent(`${owner.value}.${signature.slice(0, 42)}${alphabet[(last & ~3) | ((last + 1) & 3)]}=`);
+  const urlSafe = signature.replaceAll("+", "-").replaceAll("/", "_");
+  if (urlSafe === signature) throw new Error("The owner's signature has no + or /, so it has no base64url spelling to refuse.");
   const cases = [
     { name: "valid, for the account of the body's email", cookieHeader: sent(owner.cookie), now, email: owner.email, ...valid },
     { name: "valid, the body's email in another ASCII case: the tag is of the lowercased email", cookieHeader: sent(owner.cookie), now, email: "Owner@ACME.example", ...valid },
@@ -174,6 +176,7 @@ export async function knownBrowserVectors() {
     { name: "expired: now is its expiry", cookieHeader: sent(owner.cookie), now: expiresAt, email: owner.email, ...none },
     { name: "wrong signature: signed with another secret, as after a secret change", cookieHeader: sent(await signed(owner.value, otherSecret)), now, email: owner.email, ...none },
     { name: "wrong signature: another account's value under this one's signature", cookieHeader: sent(encodeURIComponent(`${member.value}.${signature}`)), now, email: member.email, ...none },
+    { name: "wrong signature: in base64url, which standard base64 refuses", cookieHeader: sent(encodeURIComponent(`${owner.value}.${urlSafe}`)), now, email: owner.email, ...none },
     { name: "unsigned", cookieHeader: sent(encodeURIComponent(owner.value)), now, email: owner.email, ...none },
     { name: "sent twice", cookieHeader: `${sent(owner.cookie)}; ${sent(owner.cookie)}`, now, email: owner.email, ...none },
     { name: "under the http name on an https site", cookieHeader: `acme.known_browser=${owner.cookie}`, now, email: owner.email, ...none },
@@ -183,6 +186,8 @@ export async function knownBrowserVectors() {
     ["no expiry", owner.tag],
     ["an expiry of 12 digits", `${owner.tag}.${digits.slice(1)}`],
     ["an expiry with a leading zero", `${owner.tag}.0${digits.slice(1)}`],
+    ["an expiry of 14 digits, in the future", `${owner.tag}.${digits}0`],
+    ["an expiry with a plus sign", `${owner.tag}.+${digits}`],
     ["a tag of 42 characters", `${owner.tag.slice(1)}.${digits}`],
     ["a tag in standard base64", `+${owner.tag.slice(1)}.${digits}`],
     ["a third part", `${owner.value}.0`],
