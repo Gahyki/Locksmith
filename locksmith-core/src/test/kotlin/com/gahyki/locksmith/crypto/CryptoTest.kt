@@ -151,6 +151,8 @@ class CryptoTest {
         assertThat(signer.sign("a.b")).isEqualTo("a.b.HA3Wye1M1T2PuLvN3VpeAl2mVCKP6feQEZ2yH%2FpCLjw%3D")
         assertThat(signer.verify("a.b.HA3Wye1M1T2PuLvN3VpeAl2mVCKP6feQEZ2yH/pCLjw=")).isEqualTo("a.b")
         assertThat(signer.verify("x.${"A".repeat(43)}=")).isNull()
+        // better-call refuses the unpadded form before checking it, though atob would read the same MAC from it.
+        assertThat(signer.verify("AbCdEfGhIjKlMnOpQrStUvWxYz012345.QsqL1U2M5/D89q6qQ+GJvzukLAaB5aYS8UwAbdgpSOw")).isNull()
         assertThat(signer.verify(".${signer.signature("")}")).isNull()
         assertThat(CookieSigner("another secret of the same kind!").verify("AbCdEfGhIjKlMnOpQrStUvWxYz012345.QsqL1U2M5/D89q6qQ+GJvzukLAaB5aYS8UwAbdgpSOw=")).isNull()
     }
