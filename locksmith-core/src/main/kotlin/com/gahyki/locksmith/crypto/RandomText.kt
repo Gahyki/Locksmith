@@ -5,7 +5,7 @@ import java.security.SecureRandom
 /** Better Auth's random strings: rejection sampling over bytes, so every character is equally likely. */
 class RandomText(private val random: SecureRandom = SecureRandom()) {
     fun string(length: Int, alphabet: String): String {
-        require(length > 0 && alphabet.isNotEmpty())
+        require(length > 0 && alphabet.length in 1..256)
         val maxValid = (256 / alphabet.length) * alphabet.length
         val buffer = ByteArray(length * 2)
         var index = buffer.size

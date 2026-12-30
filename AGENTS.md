@@ -52,7 +52,7 @@ The repo is public, so pull requests from forks run this workflow, and GitHub gi
 
 ## Public repo
 
-- Everything committed is public: code, tests, resources and commit messages. None of it names a local path, a machine's host name, an internal tool or a work email.
+- Everything committed is public: code, tests, resources and commit messages. None of it names a local path, a machine's host name, an internal tool or a work email. `gradle/verification-keyring.keys` is the exception for emails: Gradle exports each signing key with its signer's public user id.
 - Library code, defaults, resources and samples are site-neutral: no owner's name, domain or email. Package coordinates and publishing metadata are the exception.
 - Test secrets are generated per run or are obvious dummies.
 

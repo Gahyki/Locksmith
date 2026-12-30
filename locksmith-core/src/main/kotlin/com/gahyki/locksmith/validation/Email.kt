@@ -9,7 +9,7 @@ object Email {
     const val MAX_LOCAL = 64
 
     /**
-     * For emails that may already belong to an account: sign-in and a stored invite.
+     * For emails that may already belong to an account: sign-in, a stored invite and a Google email.
      * zod 4.6.7's z.email() pattern, which Better Auth uses at sign-in, so every account that signs
      * in on Better Auth passes, written out by hand because Java's regex engine recurses once per dot
      * and overflows the stack on long input; a test checks it against the pattern.

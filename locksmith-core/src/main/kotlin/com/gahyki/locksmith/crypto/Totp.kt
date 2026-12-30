@@ -4,6 +4,7 @@ import com.eatthepath.otp.HmacOneTimePasswordGenerator
 import com.gahyki.locksmith.text.JsUri
 import com.gahyki.locksmith.validation.ConstantTime
 import org.bouncycastle.util.encoders.Base32
+import java.io.ByteArrayOutputStream
 import java.util.Locale
 import javax.crypto.spec.SecretKeySpec
 
@@ -45,21 +46,40 @@ object Totp {
         return matched
     }
 
-    /** The otpauth URI for an account's email, as Better Auth writes it but with the issuer encoded in both places. */
+    /**
+     * The otpauth URI for an account's email. As in Better Auth's, the secret is the key's bytes in base32 and the
+     * label's issuer is encoded with encodeURIComponent. The query's issuer is too, where Better Auth's uses URLSearchParams.
+     */
     fun uri(secret: String, email: String, issuer: String): String {
         val encodedIssuer = JsUri.encodeComponent(issuer)
         return "otpauth://totp/$encodedIssuer:${JsUri.encodeComponent(email)}" +
-            "?secret=${Base32Text.encode(secret.toByteArray(Charsets.UTF_8))}&issuer=$encodedIssuer&digits=$DIGITS&period=30"
+            "?secret=${Base32Text.encode(key(secret))}&issuer=$encodedIssuer&digits=$DIGITS&period=30"
     }
 }
 
 /** RFC 4648 base32 without padding. */
 object Base32Text {
+    private const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+
     fun encode(bytes: ByteArray): String = Base32.toBase32String(bytes).trimEnd('=')
 
+    /** Better Auth's decode: upper-case letters up to the first `=`, with leftover bits dropped. */
     fun decode(text: String): ByteArray {
-        val padded = text.trimEnd('=').let { it + "=".repeat((8 - it.length % 8) % 8) }
-        return Base32.decode(padded)
+        val out = ByteArrayOutputStream()
+        var buffer = 0
+        var bits = 0
+        for (c in text) {
+            if (c == '=') break
+            val value = ALPHABET.indexOf(c)
+            if (value < 0) throw Unreadable("The value isn't base32.")
+            buffer = (buffer shl 5) or value
+            bits += 5
+            if (bits >= 8) {
+                bits -= 8
+                out.write((buffer shr bits) and 0xff)
+            }
+        }
+        return out.toByteArray()
     }
 }
 

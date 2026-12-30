@@ -2,6 +2,7 @@ package com.gahyki.locksmith.validation
 
 import com.gahyki.locksmith.json.StrictJson
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 
 class ValidationTest {
@@ -11,7 +12,7 @@ class ValidationTest {
     )
     private val accountRefused = listOf(
         "jos\u00e9@example.com", "friend@example.c", "a!b@example.com", "not an email", "a..b@example.com", ".a@example.com",
-        "a@example.com\n", " a@example.com", "a@-b.com", "a@b.c1", "a@b", "@b.com", "x,y@a.bc", "<x>@a.bc",
+        "a@example.com\n", " a@example.com", "a@-b.com", "a@b.c1", "a@b", "@b.com", "x,y@a.bc", "<x>@a.bc", "a'@example.com",
     )
 
     @Test
@@ -35,12 +36,16 @@ class ValidationTest {
 
     @Test
     fun `the new email rule adds caps and label rules to zod's`() {
-        for (email in listOf("owner@example.com", "o'brien+tag@mail.example.org", "a@b-c.example", "x@a.bc")) {
+        // At each cap: a 64-character local part, 63-character labels and, with a 57-character label, 254 characters in all.
+        fun atCaps(label: Int) = "${"a".repeat(64)}@${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(label)}.com"
+        val longest = atCaps(57)
+        assertThat(longest).hasSize(254)
+        for (email in listOf("owner@example.com", "o'brien+tag@mail.example.org", "a@b-c.example", "x@a.bc", longest, "a@example.${"c".repeat(63)}")) {
             assertThat(Email.isNewEmail(email)).`as`(email).isTrue()
         }
         val refused = listOf(
             "x,y@a.bc", "<x>@a.bc", "a@b-.com", "a@${"b".repeat(64)}.com", "${"a".repeat(65)}@example.com",
-            "a@example.c0m", "a@example.${"c".repeat(64)}", "${"a".repeat(64)}@${"b".repeat(60)}.${"c".repeat(60)}.${"d".repeat(60)}.${"e".repeat(60)}.com",
+            "a@example.c0m", "a@example.${"c".repeat(64)}", atCaps(58),
         )
         for (email in refused) assertThat(Email.isNewEmail(email)).`as`(email).isFalse()
         // An account zod lets in, with a 70-character label, keeps signing in under the account rule.
@@ -71,8 +76,11 @@ class ValidationTest {
 
     @Test
     fun `a new password refuses unpaired surrogates, controls and U+FFFD`() {
-        assertThat(Passwords.isAcceptableNew("correct horse battery staple \u00fc 🪐")).isTrue()
-        for (bad in listOf("a\ud800bcdefghijkl", "a\udc00bcdefghijkl", "abcdefghijkl\u0000", "abc\tdefghijkl", "abcdefghijkl\u007f", "abc\u0085defghijkl", "abcdefghijkl\ufffd")) {
+        assertThat(Passwords.isAcceptableNew("correct horse battery staple \u00fc \u00a0~ 🪐")).isTrue()
+        for (bad in listOf(
+            "a\ud800bcdefghijkl", "a\udc00bcdefghijkl", "abcdefghijkl\u0000", "abc\tdefghijkl", "abcdefghijkl\u001f", "abcdefghijkl\u007f", "abc\u0085defghijkl",
+            "abc\u009fdefghijkl", "abcdefghijkl\ufffd",
+        )) {
             assertThat(Passwords.isAcceptableNew(bad)).`as`(bad).isFalse()
         }
     }
@@ -123,12 +131,51 @@ class ValidationTest {
     }
 
     @Test
-    fun `trim is JavaScript's`() {
-        assertThat("\ufeff\u00a0 x \u2028\u3000".jsTrim()).isEqualTo("x")
-        assertThat("\u001cx".jsTrim()).isEqualTo("\u001cx")
-        for (space in listOf("\r\n", "\r", "\u000b", "\u000c", "\u1680", "\u2000", "\u2007", "\u200a", "\u2028", "\u2029", "\u205f", "\u3000", "\ufeff", "\u00a0 \t\n")) {
-            assertThat("${space}Bo${space}b$space".jsTrim()).`as`("trim around and inside %s", space).isEqualTo("Bo${space}b")
+    fun `a schema runs each field's rule, skips optional fields left out and reads booleans`() {
+        val schema = ObjectSchema.of {
+            string("password", maxLength = 128) { if (Passwords.isAcceptableNew(it)) null else "Invalid string: not a new password" }
+            string("code", pattern = Patterns.TOTP_CODE, required = false)
+            boolean("rememberMe")
+            boolean("agreed", required = true)
         }
+        fun validate(json: String) = schema.validate(StrictJson.parse(json))
+        assertThat((validate("""{"password":"a\u0000b","agreed":true}""") as ObjectSchema.Result.Invalid).message)
+            .isEqualTo("[body.password] Invalid string: not a new password")
+        assertThat((validate("""{"password":"p","rememberMe":"yes"}""") as ObjectSchema.Result.Invalid).message).isEqualTo(
+            "[body.rememberMe] Invalid input: expected boolean, received string; [body.agreed] Invalid input: expected boolean, received undefined",
+        )
+        val bare = (validate("""{"password":"p","agreed":false}""") as ObjectSchema.Result.Valid).fields
+        assertThat(bare.string("password")).isEqualTo("p")
+        assertThat(bare.has("code")).isFalse()
+        assertThat(bare.stringOrNull("code")).isNull()
+        assertThat(bare.booleanOrNull("rememberMe")).isNull()
+        assertThat(bare.booleanOrNull("agreed")).isFalse()
+        val full = (validate("""{"password":"p","code":"123456","rememberMe":true,"agreed":true}""") as ObjectSchema.Result.Valid).fields
+        assertThat(full.has("code")).isTrue()
+        assertThat(full.stringOrNull("code")).isEqualTo("123456")
+        assertThat(full.booleanOrNull("rememberMe")).isTrue()
+        assertThatThrownBy { ObjectSchema.of { string("a"); boolean("a") } }.isInstanceOf(IllegalArgumentException::class.java)
+        assertThat(ObjectSchema.EMPTY.validate(StrictJson.parse("{}"))).isInstanceOf(ObjectSchema.Result.Valid::class.java)
+        assertThat((ObjectSchema.EMPTY.validate(StrictJson.parse("""{"a":1}""")) as ObjectSchema.Result.Invalid).message).isEqualTo("[body] Unrecognized key")
+    }
+
+    @Test
+    fun `constant-time equality compares UTF-16 units, as Better Auth's does`() {
+        assertThat(ConstantTime.equals("abc\u00e9", "abc\u00e9")).isTrue()
+        for ((a, b) in listOf("abc" to "abd", "abc" to "ab", "?" to "\ud800", "a\ud800" to "a\udbff", "\u0161" to "a")) {
+            assertThat(ConstantTime.equals(a, b)).`as`("%s vs %s", a, b).isFalse()
+        }
+    }
+
+    @Test
+    fun `trim is JavaScript's`() {
+        // ECMAScript's white space and line terminators: tab, VT, FF, every Zs space, U+FEFF, LF, CR, U+2028 and U+2029.
+        val spaces = "\t\n\u000b\u000c\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+        assertThat((Char.MIN_VALUE..Char.MAX_VALUE).filter(::isJsSpace).joinToString("")).isEqualTo(spaces)
+        for (space in spaces) {
+            assertThat("${space}Bo${space}b$space".jsTrim()).`as`("trim around and inside U+%04X", space.code).isEqualTo("Bo${space}b")
+        }
+        assertThat("\ufeff\u00a0 x \u2028\u3000".jsTrim()).isEqualTo("x")
         for (other in listOf("\u0085", "\u180e", "\u200b", "\u001c")) {
             assertThat("${other}Bob$other".jsTrim()).`as`("trim around %s", other).isEqualTo("${other}Bob$other")
         }
@@ -146,6 +193,8 @@ class ValidationTest {
         assertThat(IpText.v6Groups("::")).containsExactly(0, 0, 0, 0, 0, 0, 0, 0)
         assertThat(IpText.v6Groups("::ffff:192.0.2.1")).containsExactly(0, 0, 0, 0, 0, 0xffff, 0xc000, 0x201)
         assertThat(IpText.v6Groups("1:2:3:4:5:6:7:8")).containsExactly(1, 2, 3, 4, 5, 6, 7, 8)
+        // The longest form, at the 45-character cap.
+        assertThat(IpText.v6Groups("ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255")).containsExactly(0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff)
         for (bad in listOf("1:2:3:4:5:6:7", "1:2:3:4:5:6:7:8:9", "1::2::3", "1:2:3:4:5:6:7::8", "12345::", "[::1]", "fe80::1%eth0", "::ffff:01.2.3.4", "1.2.3.4")) {
             assertThat(IpText.v6Groups(bad)).`as`(bad).isNull()
         }

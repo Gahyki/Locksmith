@@ -40,11 +40,23 @@ class JsonTest {
     }
 
     @Test
-    fun `caps strings at 10240 characters and numbers at 32`() {
+    fun `caps strings and names at 10240 characters, numbers at 32 and the text at 64 KiB`() {
         assertThat(StrictJson.parse("""{"a":"${"x".repeat(10240)}"}""")).isInstanceOf(JsonObject::class.java)
         assertThatThrownBy { StrictJson.parse("""{"a":"${"x".repeat(10241)}"}""") }.isInstanceOf(JsonRefused::class.java)
+        assertThat(StrictJson.parse("""{"${"k".repeat(10240)}":1}""")).isInstanceOf(JsonObject::class.java)
+        assertThatThrownBy { StrictJson.parse("""{"${"k".repeat(10241)}":1}""") }.isInstanceOf(JsonRefused::class.java)
         assertThat(StrictJson.parse("""{"a":${"1".repeat(32)}}""")).isInstanceOf(JsonObject::class.java)
         assertThatThrownBy { StrictJson.parse("""{"a":${"1".repeat(33)}}""") }.isInstanceOf(JsonRefused::class.java)
+        fun strings(count: Int) = List(count) { "\"${"x".repeat(10000)}\"" }.joinToString(",", "[", "]")
+        assertThat(StrictJson.parse(strings(6))).isInstanceOf(JsonArray::class.java)
+        assertThatThrownBy { StrictJson.parse(strings(7)) }.isInstanceOf(JsonRefused::class.java)
+    }
+
+    @Test
+    fun `a refusal never quotes the text`() {
+        for (bad in listOf("""{"password":hunter2secret}""", """{"hunter2secret":1,"hunter2secret":2}""", """{"a":"hunter2secret${"x".repeat(10240)}"}""")) {
+            assertThatThrownBy { StrictJson.parse(bad) }.`as`(bad.take(40)).isInstanceOf(JsonRefused::class.java).hasMessageNotContaining("hunter2secret")
+        }
     }
 
     @Test
@@ -54,6 +66,8 @@ class JsonTest {
         assertThat(JsonWriter.write("\ud800x\udc00")).isEqualTo("\"\\ud800x\\udc00\"")
         assertThat(JsonWriter.write("🪐")).isEqualTo("\"🪐\"")
         assertThat(JsonWriter.write(listOf("abcde-12345", "FGHIJ-67890"))).isEqualTo("""["abcde-12345","FGHIJ-67890"]""")
+        val printable = (' '..'~').filter { it != '"' && it != '\\' }.joinToString("")
+        assertThat(JsonWriter.write(printable)).isEqualTo("\"$printable\"")
     }
 
     @Test
@@ -75,9 +89,12 @@ class JsonTest {
     @Test
     fun `URI components are encoded as JavaScript encodes them`() {
         assertThat(JsUri.encodeComponent("owner+x'y@example.com ~!*()\u00e9")).isEqualTo("owner%2Bx'y%40example.com%20~!*()%C3%A9")
+        assertThat(JsUri.encodeComponent("-_.!~*'()")).isEqualTo("-_.!~*'()")
         assertThat(JsUri.decodeComponent("a%2Fb%C3%A9")).isEqualTo("a/b\u00e9")
-        assertThatThrownBy { JsUri.decodeComponent("%E9") }.isInstanceOf(UriError::class.java)
-        assertThatThrownBy { JsUri.decodeComponent("%Z1") }.isInstanceOf(UriError::class.java)
+        // Character.digit reads full-width and Arabic-Indic digits as hex; decodeURIComponent doesn't.
+        for (bad in listOf("%E9", "%Z1", "%\uff11\uff11", "%\u0661\u0661")) {
+            assertThatThrownBy { JsUri.decodeComponent(bad) }.`as`(bad).isInstanceOf(UriError::class.java)
+        }
         assertThatThrownBy { JsUri.encodeComponent("\ud800") }.isInstanceOf(UriError::class.java)
     }
 }

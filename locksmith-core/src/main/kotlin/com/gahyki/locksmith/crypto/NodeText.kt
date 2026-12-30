@@ -19,12 +19,13 @@ object NodeText {
         return ByteArray(buffer.remaining()).also { buffer.get(it) }
     }
 
-    /** UTF-8 read as TextDecoder reads it: bad bytes become U+FFFD. */
+    /** UTF-8 read as TextDecoder reads it: bad bytes become U+FFFD and a leading BOM is dropped. */
     fun fromUtf8(bytes: ByteArray): String = Charsets.UTF_8.newDecoder()
         .onMalformedInput(CodingErrorAction.REPLACE)
         .onUnmappableCharacter(CodingErrorAction.REPLACE)
         .decode(ByteBuffer.wrap(bytes))
         .toString()
+        .removePrefix("\ufeff")
 
     /**
      * String.prototype.normalize("NFKC") as Node 26 (Unicode 17) does it. Java 25 knows Unicode

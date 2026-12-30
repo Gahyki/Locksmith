@@ -14,8 +14,17 @@ object Patterns {
 
 /** Comparisons whose time doesn't depend on where the inputs differ. */
 object ConstantTime {
-    fun equals(a: String, b: String): Boolean =
-        MessageDigest.isEqual(a.toByteArray(Charsets.UTF_8), b.toByteArray(Charsets.UTF_8))
+    /** Compares UTF-16 units, as Better Auth's constantTimeEqual does; UTF-8 would turn every unpaired surrogate into `?`. */
+    fun equals(a: String, b: String): Boolean = MessageDigest.isEqual(units(a), units(b))
+
+    private fun units(text: String): ByteArray {
+        val out = ByteArray(text.length * 2)
+        for (i in text.indices) {
+            out[2 * i] = (text[i].code shr 8).toByte()
+            out[2 * i + 1] = text[i].code.toByte()
+        }
+        return out
+    }
 
     fun equals(a: ByteArray, b: ByteArray): Boolean = MessageDigest.isEqual(a, b)
 

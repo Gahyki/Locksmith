@@ -1,11 +1,13 @@
 package com.gahyki.locksmith.crypto
 
 import com.gahyki.locksmith.json.JsonWriter
+import com.gahyki.locksmith.validation.ConstantTime
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.Base64
 import java.util.Locale
 
 /** Values Better Auth 1.7.30 made with a made-up secret; Kotlin must read and make the same. */
@@ -37,6 +39,7 @@ class CryptoTest {
         assertThat(sealed).isNotEqualTo(box.encrypt("hello \u00fc"))
         assertThatThrownBy { SecretBox("another secret of the same kind, 32+ chars").decrypt(totpCipher) }.isInstanceOf(Unreadable::class.java)
         assertThatThrownBy { box.decrypt("\$ba\$1\$$totpCipher") }.isInstanceOf(Unreadable::class.java)
+            .hasMessage("The value uses Better Auth's versioned-secret envelope.")
         assertThatThrownBy { box.decrypt(totpCipher.uppercase()) }.isInstanceOf(Unreadable::class.java)
         assertThatThrownBy { box.decrypt("00") }.isInstanceOf(Unreadable::class.java)
     }
@@ -74,19 +77,25 @@ class CryptoTest {
     }
 
     @Test
-    fun `the otpauth URI is Better Auth's, with the issuer encoded in both places`() {
+    fun `the otpauth URI is Better Auth's, with encodeURIComponent for the query's issuer too`() {
         assertThat(Totp.uri(totpSecret, "owner@example.com", "Example")).isEqualTo(
             "otpauth://totp/Example:owner%40example.com?secret=OE3VO3JNGJPXQWTLKAYGCTBZONCDGZSHGVUEUODLJQYXUWBUMNLA&issuer=Example&digits=6&period=30",
         )
+        assertThat(Totp.uri("base32:JBSWY3DPEHPK3PXP", "owner@example.com", "Example"))
+            .isEqualTo("otpauth://totp/Example:owner%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=Example&digits=6&period=30")
         assertThat(Totp.uri(totpSecret, "o'brien+x@example.com", "Example")).contains("Example:o'brien%2Bx%40example.com?")
         assertThat(Totp.uri(totpSecret, "owner@example.com", "My Site & Co")).startsWith("otpauth://totp/My%20Site%20%26%20Co:owner%40example.com?")
             .contains("&issuer=My%20Site%20%26%20Co&digits=6&")
     }
 
     @Test
-    fun `a base32 secret reads as its decoded bytes`() {
+    fun `a base32 secret reads as Better Auth decodes it`() {
         val encoded = Base32Text.encode(totpSecret.toByteArray())
         assertThat(Totp.key("base32:" + encoded.lowercase())).isEqualTo(totpSecret.toByteArray())
+        for ((text, hex) in listOf("JBSWY3DPEHPK3PXP" to "48656c6c6f21deadbeef", "ABC" to "00", "AB=CD" to "00", "ABCDEF" to "004432", "A" to "")) {
+            assertThat(Hex.encode(Totp.key("base32:$text"))).`as`(text).isEqualTo(hex)
+        }
+        assertThatThrownBy { Totp.key("base32:AB1C") }.isInstanceOf(Unreadable::class.java)
     }
 
     @Test
@@ -120,12 +129,27 @@ class CryptoTest {
     }
 
     @Test
+    fun `UTF-8 is read as TextDecoder reads it`() {
+        val bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
+        assertThat(NodeText.fromUtf8(byteArrayOf(0x61, 0xFF.toByte()))).isEqualTo("a\ufffd")
+        assertThat(NodeText.fromUtf8(bom + 0x61)).isEqualTo("a")
+        assertThat(NodeText.fromUtf8(bom + bom + 0x61)).isEqualTo("\ufeffa")
+        assertThat(box.decrypt(box.encrypt("\ufeffabc"))).isEqualTo("abc")
+    }
+
+    @Test
     fun `the session cookie is signed as better-call signs it`() {
         val signer = CookieSigner(secret)
         val wire = signer.sign("AbCdEfGhIjKlMnOpQrStUvWxYz012345")
         assertThat(wire).isEqualTo("AbCdEfGhIjKlMnOpQrStUvWxYz012345.QsqL1U2M5%2FD89q6qQ%2BGJvzukLAaB5aYS8UwAbdgpSOw%3D")
         assertThat(signer.verify("AbCdEfGhIjKlMnOpQrStUvWxYz012345.QsqL1U2M5/D89q6qQ+GJvzukLAaB5aYS8UwAbdgpSOw=")).isEqualTo("AbCdEfGhIjKlMnOpQrStUvWxYz012345")
-        assertThat(signer.verify("AbCdEfGhIjKlMnOpQrStUvWxYz012345.QsqL1U2M5/D89q6qQ+GJvzukLAaB5aYS8UwAbdgpSOx=")).isNull()
+        // atob drops the last character's two unused bits, so better-call takes these as the same signature.
+        for (end in listOf("SOx=", "SOz=")) {
+            assertThat(signer.verify("AbCdEfGhIjKlMnOpQrStUvWxYz012345.QsqL1U2M5/D89q6qQ+GJvzukLAaB5aYS8UwAbdgp$end")).`as`(end).isEqualTo("AbCdEfGhIjKlMnOpQrStUvWxYz012345")
+        }
+        assertThat(signer.verify("AbCdEfGhIjKlMnOpQrStUvWxYz012345.QsqL1U2M5/D89q6qQ+GJvzukLAaB5aYS8UwAbdgpSO0=")).isNull()
+        assertThat(signer.sign("a.b")).isEqualTo("a.b.HA3Wye1M1T2PuLvN3VpeAl2mVCKP6feQEZ2yH%2FpCLjw%3D")
+        assertThat(signer.verify("a.b.HA3Wye1M1T2PuLvN3VpeAl2mVCKP6feQEZ2yH/pCLjw=")).isEqualTo("a.b")
         assertThat(signer.verify("x.${"A".repeat(43)}=")).isNull()
         assertThat(signer.verify(".${signer.signature("")}")).isNull()
         assertThat(CookieSigner("another secret of the same kind!").verify("AbCdEfGhIjKlMnOpQrStUvWxYz012345.QsqL1U2M5/D89q6qQ+GJvzukLAaB5aYS8UwAbdgpSOw=")).isNull()
@@ -137,7 +161,7 @@ class CryptoTest {
 
         override fun invoke(a: String, b: String): Boolean {
             calls.add(a to b)
-            return answer?.invoke(a, b) ?: com.gahyki.locksmith.validation.ConstantTime.equals(a, b)
+            return answer?.invoke(a, b) ?: ConstantTime.equals(a, b)
         }
     }
 
@@ -156,15 +180,16 @@ class CryptoTest {
     }
 
     @Test
-    fun `a cookie signature is checked by one constant-time compare, right or forged`() {
+    fun `a cookie signature is checked by one constant-time compare of the MAC, right or forged`() {
         val good = "AbCdEfGhIjKlMnOpQrStUvWxYz012345.QsqL1U2M5/D89q6qQ+GJvzukLAaB5aYS8UwAbdgpSOw="
-        for ((cookie, value) in listOf(good to "AbCdEfGhIjKlMnOpQrStUvWxYz012345", good.replace("SOw=", "SOx=") to null)) {
-            val compare = Counting()
-            assertThat(CookieSigner(secret, compare).verify(cookie)).isEqualTo(value)
-            assertThat(compare.calls).`as`(cookie).hasSize(1)
-            val (made, given) = compare.calls.single()
-            assertThat(made).hasSize(44)
-            assertThat(given).isEqualTo(cookie.substringAfterLast('.'))
+        for ((cookie, value) in listOf(good to "AbCdEfGhIjKlMnOpQrStUvWxYz012345", good.replace("SOw=", "SO0=") to null)) {
+            val calls = ArrayList<Pair<ByteArray, ByteArray>>()
+            val signer = CookieSigner(secret) { a, b -> calls.add(a to b); ConstantTime.equals(a, b) }
+            assertThat(signer.verify(cookie)).isEqualTo(value)
+            assertThat(calls).`as`(cookie).hasSize(1)
+            val (made, sent) = calls.single()
+            assertThat(made).hasSize(32)
+            assertThat(sent).isEqualTo(Base64.getDecoder().decode(cookie.substringAfterLast('.')))
         }
     }
 
@@ -183,27 +208,38 @@ class CryptoTest {
         assertThat(Totp.verify(key, "000000", now, Counting { made, _ -> made != Totp.code(key, 47) })).isEqualTo(46)
     }
 
-    @Test
-    fun `random text uses Better Auth's alphabets`() {
-        val random = RandomText()
-        assertThat(random.id()).matches("[A-Za-z0-9]{32}")
-        assertThat(random.text(20)).matches("[A-Za-z0-9_-]{20}")
-        val codes = BackupCodes.generate(random)
-        assertThat(codes).hasSize(10).allMatch { it.matches(Regex("[A-Za-z0-9]{5}-[A-Za-z0-9]{5}")) }
-        val seen = HashSet<Char>()
-        repeat(200) { seen.addAll(random.text(32).toList()) }
-        assertThat(seen).hasSize(64)
+    /** Byte i of call c is (37i + 11c + 250) mod 256, so the first byte is past the 62-letter alphabets' cut-off at 248. */
+    private class FixedBytes : SecureRandom() {
+        private var call = 0
+
+        override fun nextBytes(bytes: ByteArray) {
+            for (i in bytes.indices) bytes[i] = (i * 37 + call * 11 + 250).toByte()
+            call++
+        }
     }
 
     @Test
-    fun `a seeded random makes the same salts, nonces and ids every run`() {
-        fun seeded() = SecureRandom.getInstance("SHA1PRNG").apply { setSeed(7L) }
-        fun made(): List<Any> {
-            val random = RandomText(seeded())
-            return listOf(PasswordHash(seeded()).hash("correct horse battery staple"), SecretBox(secret, seeded()).encrypt("hello"), random.id(), BackupCodes.generate(random))
+    fun `random text is what Better Auth makes from the same bytes`() {
+        // generateId(), generateRandomString(64) and the backup codes, from Better Auth 1.7.30 with getRandomValues filling FixedBytes' bytes.
+        assertThat(RandomText(FixedBytes()).id()).isEqualTo("FgRs3EIjUv6HaLmXy9KdOp0BcNgRs3Ef")
+        assertThat(RandomText(FixedBytes()).text(64)).isEqualTo("W5eFoPyZ8hIrS1aBkLuV4dEnOxY7gHqR0_AjKtU3cDmNwX6fGpQz-9iJsT2bClMv")
+        assertThat(BackupCodes.generate(RandomText(FixedBytes()))).containsExactly(
+            "5gHsT-48jKv", "fGrS3-eFiJu", "qR2dE-pQtU5", "1cDoP-04fGr", "CnOza-BeFqR", "NyZAl-MpQ1c", "Y9kLw-X0bCn", "jKvW7-aBmNy", "uV6hI-lMxY9", "5gHsT-wX8jK",
+        )
+        assertThatThrownBy { RandomText().string(1, "x".repeat(257)) }.isInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    @Test
+    fun `a seeded random makes the same salts, nonces and ids every run, and another seed makes others`() {
+        fun seeded(seed: Long) = SecureRandom.getInstance("SHA1PRNG").apply { setSeed(seed) }
+        fun made(seed: Long): List<Any> {
+            val random = RandomText(seeded(seed))
+            return listOf(PasswordHash(seeded(seed)).hash("correct horse battery staple"), SecretBox(secret, seeded(seed)).encrypt("hello"), random.id(), BackupCodes.generate(random))
         }
-        val first = made()
-        assertThat(made()).isEqualTo(first)
+        val first = made(7)
+        assertThat(made(7)).isEqualTo(first)
+        val other = made(8)
+        for (i in first.indices) assertThat(other[i]).`as`("item %d", i).isNotEqualTo(first[i])
         assertThat(PasswordHash().verify("correct horse battery staple", first[0] as String)).isTrue()
         assertThat(SecretBox(secret).decrypt(first[1] as String)).isEqualTo("hello")
     }

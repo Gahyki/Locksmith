@@ -6,8 +6,10 @@ import tools.jackson.core.JsonToken
 import tools.jackson.core.ObjectReadContext
 import tools.jackson.core.StreamReadConstraints
 import tools.jackson.core.StreamReadFeature
+import tools.jackson.core.exc.StreamConstraintsException
 import tools.jackson.core.json.JsonFactory
 
+/** A refusal in fixed words: Jackson's own messages can quote the text, a password included. */
 class JsonRefused(message: String) : RuntimeException(message)
 
 /**
@@ -44,8 +46,10 @@ object StrictJson {
                 if (parser.nextToken() != null) throw JsonRefused("trailing data")
                 return value
             }
-        } catch (error: JacksonException) {
-            throw JsonRefused(error.originalMessage ?: "bad JSON")
+        } catch (_: StreamConstraintsException) {
+            throw JsonRefused("over a limit")
+        } catch (_: JacksonException) {
+            throw JsonRefused("bad JSON")
         }
     }
 
