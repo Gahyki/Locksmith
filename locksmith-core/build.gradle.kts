@@ -21,6 +21,8 @@ dependencies {
 
 tasks.processTestResources {
     from(rootProject.layout.projectDirectory.dir("contract/vectors")) { into("vectors") }
+    from(rootProject.layout.projectDirectory.dir("contract/config")) { into("config") }
+    from(rootProject.layout.projectDirectory.file("contract/routes.json"))
 }
 
 tasks.test {

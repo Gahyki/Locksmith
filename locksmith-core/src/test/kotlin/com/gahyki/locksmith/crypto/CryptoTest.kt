@@ -47,18 +47,18 @@ class CryptoTest {
 
     @Test
     fun `HOTP codes are RFC 4226's`() {
-        val key = Totp.key("12345678901234567890")
+        val key = TotpCodes.key("12345678901234567890")
         val codes = listOf("755224", "287082", "359152", "969429", "338314", "254676", "287922", "162583", "399871", "520489")
-        for ((step, code) in codes.withIndex()) assertThat(Totp.code(key, step.toLong())).`as`("step %d", step).isEqualTo(code)
+        for ((step, code) in codes.withIndex()) assertThat(TotpCodes.code(key, step.toLong())).`as`("step %d", step).isEqualTo(code)
     }
 
     @Test
     fun `HOTP codes match Better Auth's, leading zeros included`() {
-        val key = Totp.key(totpSecret)
-        assertThat(Totp.code(key, 0)).isEqualTo("471139")
-        assertThat(Totp.code(key, 14)).isEqualTo("029006")
-        assertThat(Totp.code(key, 46)).isEqualTo("001403")
-        assertThat(Totp.code(key, 59_000_000)).isEqualTo("125033")
+        val key = TotpCodes.key(totpSecret)
+        assertThat(TotpCodes.code(key, 0)).isEqualTo("471139")
+        assertThat(TotpCodes.code(key, 14)).isEqualTo("029006")
+        assertThat(TotpCodes.code(key, 46)).isEqualTo("001403")
+        assertThat(TotpCodes.code(key, 59_000_000)).isEqualTo("125033")
     }
 
     @Test
@@ -67,7 +67,7 @@ class CryptoTest {
         try {
             Locale.setDefault(Locale.forLanguageTag("ar-SA-u-nu-arab"))
             assertThat(String.format("%d", 1)).isNotEqualTo("1")
-            assertThat(Totp.code(Totp.key(totpSecret), 14)).isEqualTo("029006")
+            assertThat(TotpCodes.code(TotpCodes.key(totpSecret), 14)).isEqualTo("029006")
         } finally {
             Locale.setDefault(previous)
         }
@@ -75,37 +75,37 @@ class CryptoTest {
 
     @Test
     fun `verify accepts T-1, T and T+1 and returns the step`() {
-        val key = Totp.key(totpSecret)
-        val now = 46 * Totp.PERIOD_MS + 10_000
-        assertThat(Totp.verify(key, "001403", now)).isEqualTo(46)
-        assertThat(Totp.verify(key, Totp.code(key, 45), now)).isEqualTo(45)
-        assertThat(Totp.verify(key, Totp.code(key, 47), now)).isEqualTo(47)
-        assertThat(Totp.verify(key, Totp.code(key, 44), now)).isNull()
-        assertThat(Totp.verify(key, " 01403", now)).isNull()
+        val key = TotpCodes.key(totpSecret)
+        val now = 46 * TotpCodes.PERIOD_MS + 10_000
+        assertThat(TotpCodes.verify(key, "001403", now)).isEqualTo(46)
+        assertThat(TotpCodes.verify(key, TotpCodes.code(key, 45), now)).isEqualTo(45)
+        assertThat(TotpCodes.verify(key, TotpCodes.code(key, 47), now)).isEqualTo(47)
+        assertThat(TotpCodes.verify(key, TotpCodes.code(key, 44), now)).isNull()
+        assertThat(TotpCodes.verify(key, " 01403", now)).isNull()
     }
 
     @Test
     fun `the otpauth URI is Better Auth's, with encodeURIComponent for the query's issuer too`() {
-        assertThat(Totp.uri(totpSecret, "owner@example.com", "Example")).isEqualTo(
+        assertThat(TotpCodes.uri(totpSecret, "owner@example.com", "Example")).isEqualTo(
             "otpauth://totp/Example:owner%40example.com?secret=OE3VO3JNGJPXQWTLKAYGCTBZONCDGZSHGVUEUODLJQYXUWBUMNLA&issuer=Example&digits=6&period=30",
         )
-        assertThat(Totp.uri("base32:JBSWY3DPEHPK3PXP", "owner@example.com", "Example"))
+        assertThat(TotpCodes.uri("base32:JBSWY3DPEHPK3PXP", "owner@example.com", "Example"))
             .isEqualTo("otpauth://totp/Example:owner%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=Example&digits=6&period=30")
-        assertThat(Totp.uri(totpSecret, "o'brien+x@example.com", "Example")).contains("Example:o'brien%2Bx%40example.com?")
-        assertThat(Totp.uri(totpSecret, "owner@example.com", "My Site & Co")).startsWith("otpauth://totp/My%20Site%20%26%20Co:owner%40example.com?")
+        assertThat(TotpCodes.uri(totpSecret, "o'brien+x@example.com", "Example")).contains("Example:o'brien%2Bx%40example.com?")
+        assertThat(TotpCodes.uri(totpSecret, "owner@example.com", "My Site & Co")).startsWith("otpauth://totp/My%20Site%20%26%20Co:owner%40example.com?")
             .contains("&issuer=My%20Site%20%26%20Co&digits=6&")
     }
 
     @Test
     fun `a base32 secret reads as Better Auth decodes it, and a secret with no key bytes is unreadable`() {
         val encoded = Base32Text.encode(totpSecret.toByteArray())
-        assertThat(Totp.key("base32:" + encoded.lowercase())).isEqualTo(totpSecret.toByteArray())
+        assertThat(TotpCodes.key("base32:" + encoded.lowercase())).isEqualTo(totpSecret.toByteArray())
         for ((text, hex) in listOf("JBSWY3DPEHPK3PXP" to "48656c6c6f21deadbeef", "ABC" to "00", "AB=CD" to "00", "ABCDEF" to "004432")) {
-            assertThat(Hex.encode(Totp.key("base32:$text"))).`as`(text).isEqualTo(hex)
+            assertThat(Hex.encode(TotpCodes.key("base32:$text"))).`as`(text).isEqualTo(hex)
         }
-        assertThatThrownBy { Totp.key("base32:AB1C") }.isInstanceOf(Unreadable::class.java)
+        assertThatThrownBy { TotpCodes.key("base32:AB1C") }.isInstanceOf(Unreadable::class.java)
         assertThat(Base32Text.decode("A")).isEmpty()
-        for (secret in listOf("base32:A", "base32:", "")) assertThatThrownBy { Totp.key(secret) }.`as`(secret).isInstanceOf(Unreadable::class.java)
+        for (secret in listOf("base32:A", "base32:", "")) assertThatThrownBy { TotpCodes.key(secret) }.`as`(secret).isInstanceOf(Unreadable::class.java)
     }
 
     @Test
@@ -138,7 +138,7 @@ class CryptoTest {
         assertThat(NodeText.utf8("a\ud800b")).isEqualTo(byteArrayOf(0x61, 0xEF.toByte(), 0xBF.toByte(), 0xBD.toByte(), 0x62))
         assertThat(CookieSigner("s\ud800").sign("v")).isEqualTo(CookieSigner("s\ufffd").sign("v"))
         assertThat(SecretBox("s\ufffd").decrypt(SecretBox("s\ud800").encrypt("v"))).isEqualTo("v")
-        assertThat(Totp.key("s\ud800")).isEqualTo(Totp.key("s\ufffd"))
+        assertThat(TotpCodes.key("s\ud800")).isEqualTo(TotpCodes.key("s\ufffd"))
     }
 
     @Test
@@ -210,17 +210,17 @@ class CryptoTest {
 
     @Test
     fun `a TOTP check compares all three steps in constant time and keeps the latest match`() {
-        val key = Totp.key(totpSecret)
-        val now = 46 * Totp.PERIOD_MS + 10_000
+        val key = TotpCodes.key(totpSecret)
+        val now = 46 * TotpCodes.PERIOD_MS + 10_000
         for (code in listOf("001403", "999999")) {
             val compare = Counting()
-            Totp.verify(key, code, now, compare)
-            assertThat(compare.calls.map { it.first }).`as`(code).containsExactly(Totp.code(key, 45), Totp.code(key, 46), Totp.code(key, 47))
+            TotpCodes.verify(key, code, now, compare)
+            assertThat(compare.calls.map { it.first }).`as`(code).containsExactly(TotpCodes.code(key, 45), TotpCodes.code(key, 46), TotpCodes.code(key, 47))
             assertThat(compare.calls.map { it.second }.toSet()).containsExactly(code)
         }
         // Two steps of the window can share a code; the later one is recorded, so it can't pass again a step later.
-        assertThat(Totp.verify(key, "000000", now, Counting { _, _ -> true })).isEqualTo(47)
-        assertThat(Totp.verify(key, "000000", now, Counting { made, _ -> made != Totp.code(key, 47) })).isEqualTo(46)
+        assertThat(TotpCodes.verify(key, "000000", now, Counting { _, _ -> true })).isEqualTo(47)
+        assertThat(TotpCodes.verify(key, "000000", now, Counting { made, _ -> made != TotpCodes.code(key, 47) })).isEqualTo(46)
     }
 
     /** Byte i of call c is (37i + 11c + 250) mod 256, so the first byte is past the 62-letter alphabets' cut-off at 248. */

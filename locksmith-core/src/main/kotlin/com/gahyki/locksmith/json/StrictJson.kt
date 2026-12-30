@@ -53,7 +53,7 @@ object StrictJson {
         }
     }
 
-    private fun read(parser: JsonParser, token: JsonToken): JsonValue = when (token) {
+    internal fun read(parser: JsonParser, token: JsonToken): JsonValue = when (token) {
         JsonToken.START_OBJECT -> {
             val fields = LinkedHashMap<String, JsonValue>()
             while (true) {
