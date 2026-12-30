@@ -1,5 +1,5 @@
 {
-  "description": "Config inputs and what each reader must make of them. input.file is locksmith.json, input.env the env names, input.code the code-only parts: twoFactor is the TOTP module's options ({totp: {...}}) or null, mailer whether a Mailer is passed, oidc whether Kotlin's Oidc() option is passed (TypeScript has none). ts and kotlin give each reader's problems (sorted V-ids), warnings and derived routes; throws means the reader throws whatever onInvalid says; null means the case doesn't apply to that reader. A case where a reader starts (no problems) has effective settings and a fingerprint, base64url(SHA-256(JCS(effective))), computed by tools/vectors from the settings written here by hand; every reader that starts must reach it.",
+  "description": "Config inputs and what each reader must make of them. input.file is locksmith.json; input.fileText, when given, is its exact text, which the reader reads instead (the integer rule reads a number's text, which input.file can't hold). input.env is the env names, input.code the code-only parts: twoFactor is the TOTP module's options ({totp: {...}}) or null, mailer whether a Mailer is passed, oidc whether Kotlin's Oidc() option is passed (TypeScript has none and its reader ignores it), consumerDatabase whether a consumer pool is passed. ts and kotlin give each reader's problems (sorted V-ids), warnings and derived routes; oidcOff lists Kotlin's V27, which turns only OIDC off; throws means the reader throws whatever onInvalid says; null means the case doesn't apply to that reader. Under onInvalid: throw every problem throws, V27 included. A case where a reader starts (no problems; oidcOff doesn't count) has effective settings and a fingerprint, base64url(SHA-256(JCS(effective))), computed by tools/vectors from the settings written here by hand; every reader that starts must reach it.",
   "cases": [
     {
       "id": "today",
@@ -19,7 +19,8 @@
             "totp": {}
           },
           "mailer": false,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "effective": {
@@ -246,7 +247,8 @@
             }
           },
           "mailer": false,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "effective": {
@@ -394,7 +396,8 @@
         "code": {
           "twoFactor": null,
           "mailer": false,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "effective": {
@@ -535,7 +538,8 @@
             "totp": {}
           },
           "mailer": false,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "effective": {
@@ -691,7 +695,8 @@
         "code": {
           "twoFactor": null,
           "mailer": false,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "effective": {
@@ -823,7 +828,8 @@
         "code": {
           "twoFactor": null,
           "mailer": true,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "effective": {
@@ -938,6 +944,142 @@
       "fingerprint": "Ok-utrOaECeGn-1I2YuoGrKmxqa9gIMVcbrkTnKOc8A"
     },
     {
+      "id": "mail-block-and-mailer",
+      "description": "A file mail block next to a Mailer in code: mail.notifyAccount and mail.transport are two keys, so no V23.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "signUp": [
+            "password"
+          ],
+          "mail": {
+            "notifyAccount": false
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": true,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "effective": {
+        "alerts": {
+          "to": null
+        },
+        "basePath": "/api/auth",
+        "baseURL": "https://acme.example",
+        "cookiePrefix": "acme",
+        "copy": {},
+        "google": null,
+        "invites": {
+          "days": 7,
+          "wrongCodes": 5
+        },
+        "limits": {
+          "code": {
+            "perClientPerHour": 15,
+            "perHour": 60,
+            "perMinute": 10
+          },
+          "register": {
+            "perClientPerHour": 8,
+            "perHour": 30,
+            "perMinute": 10
+          },
+          "setup": {
+            "perClientPerHour": 8,
+            "perHour": 30,
+            "perMinute": 10
+          },
+          "signIn": {
+            "perClientPerHour": 10,
+            "perHour": 40,
+            "perMinute": 20
+          },
+          "signUp": {
+            "perClientPerHour": 8,
+            "perHour": 30,
+            "perMinute": 10
+          },
+          "social": {
+            "perClientPerHour": 25,
+            "perHour": 100,
+            "perMinute": 20
+          }
+        },
+        "mail": {
+          "notifyAccount": false
+        },
+        "network": {
+          "allowedHosts": [
+            "acme.example"
+          ],
+          "trustProxyHops": "auto"
+        },
+        "oidc": null,
+        "owner": null,
+        "pages": {
+          "afterSignIn": "/",
+          "signIn": "/sign-in"
+        },
+        "password": {
+          "maxLength": 128,
+          "minLength": 12
+        },
+        "relax": {},
+        "roles": [
+          {
+            "alerts": false,
+            "label": "Member",
+            "name": "member"
+          }
+        ],
+        "selfInviteMinutes": 60,
+        "signIn": [
+          "password"
+        ],
+        "signUp": [
+          "password"
+        ],
+        "signUpRole": "member",
+        "siteName": "Acme",
+        "twoFactor": null
+      },
+      "ts": {
+        "problems": [],
+        "warnings": [],
+        "routes": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R7",
+          "R9",
+          "R11"
+        ]
+      },
+      "kotlin": {
+        "problems": [],
+        "warnings": [],
+        "routes": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R7",
+          "R9",
+          "R11"
+        ]
+      },
+      "fingerprint": "XffjNNQDVSDywEzqe27a7Ln07taBJ7ennUPia3VUKS4"
+    },
+    {
       "id": "a-prime-owner-totp",
       "description": "Setup (a'): invite-only, TOTP for the owner only, so no invitable role needs TOTP and R8 is off.",
       "input": {
@@ -959,7 +1101,8 @@
             }
           },
           "mailer": false,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "effective": {
@@ -1117,7 +1260,8 @@
             "totp": {}
           },
           "mailer": false,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "effective": {
@@ -1271,7 +1415,8 @@
             }
           },
           "mailer": false,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "effective": {
@@ -1434,7 +1579,8 @@
         "code": {
           "twoFactor": null,
           "mailer": false,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "effective": {
@@ -1573,7 +1719,8 @@
             "totp": {}
           },
           "mailer": false,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "effective": {
@@ -1728,7 +1875,8 @@
             "totp": {}
           },
           "mailer": false,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "effective": {
@@ -1899,7 +2047,8 @@
             "totp": {}
           },
           "mailer": false,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "effective": {
@@ -2055,7 +2204,8 @@
         "code": {
           "twoFactor": null,
           "mailer": false,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "effective": {
@@ -2177,6 +2327,373 @@
       "fingerprint": "f8K-AONXXclHTJ1PIqwv7-dRXFltEPvi0ztEJsc9Sjs"
     },
     {
+      "id": "owner-email-mixed-case",
+      "description": "The today setup with the owner email in mixed case: emails are compared and recorded lowercased, so the fingerprint is today's.",
+      "input": {
+        "file": {
+          "siteName": "Acme"
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "Owner@Acme.Example"
+        },
+        "code": {
+          "twoFactor": {
+            "totp": {}
+          },
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "effective": {
+        "alerts": {
+          "to": null
+        },
+        "basePath": "/api/auth",
+        "baseURL": "https://acme.example",
+        "cookiePrefix": "acme",
+        "copy": {},
+        "google": null,
+        "invites": {
+          "days": 7,
+          "wrongCodes": 5
+        },
+        "limits": {
+          "code": {
+            "perClientPerHour": 15,
+            "perHour": 60,
+            "perMinute": 10
+          },
+          "register": {
+            "perClientPerHour": 8,
+            "perHour": 30,
+            "perMinute": 10
+          },
+          "setup": {
+            "perClientPerHour": 8,
+            "perHour": 30,
+            "perMinute": 10
+          },
+          "signIn": {
+            "perClientPerHour": 10,
+            "perHour": 40,
+            "perMinute": 20
+          },
+          "signUp": {
+            "perClientPerHour": 8,
+            "perHour": 30,
+            "perMinute": 10
+          },
+          "social": {
+            "perClientPerHour": 25,
+            "perHour": 100,
+            "perMinute": 20
+          }
+        },
+        "mail": {
+          "notifyAccount": true
+        },
+        "network": {
+          "allowedHosts": [
+            "acme.example"
+          ],
+          "trustProxyHops": "auto"
+        },
+        "oidc": null,
+        "owner": {
+          "email": "owner@acme.example",
+          "role": "owner"
+        },
+        "pages": {
+          "afterSignIn": "/",
+          "signIn": "/sign-in"
+        },
+        "password": {
+          "maxLength": 128,
+          "minLength": 12
+        },
+        "relax": {},
+        "roles": [
+          {
+            "alerts": false,
+            "label": "Member",
+            "name": "member"
+          },
+          {
+            "alerts": true,
+            "label": "Owner",
+            "name": "owner"
+          }
+        ],
+        "selfInviteMinutes": 60,
+        "signIn": [
+          "password"
+        ],
+        "signUp": [
+          "invite"
+        ],
+        "signUpRole": "member",
+        "siteName": "Acme",
+        "twoFactor": {
+          "totp": {
+            "issuer": "Acme",
+            "requiredFor": null,
+            "setup": "auto"
+          }
+        }
+      },
+      "ts": {
+        "problems": [],
+        "warnings": [],
+        "routes": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R5",
+          "R6",
+          "R7",
+          "R8",
+          "R9"
+        ]
+      },
+      "kotlin": {
+        "problems": [],
+        "warnings": [],
+        "routes": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R5",
+          "R6",
+          "R7",
+          "R8",
+          "R9"
+        ]
+      },
+      "fingerprint": "Kbv2e6OP0EsAxrVGYxsRyyV9CiwihXsNouyRPZtgK-o"
+    },
+    {
+      "id": "non-defaults",
+      "description": "The today routes with many fields away from their defaults: a consumer pool instead of the database URL (left out of the fingerprint), relaxations (sets sorted), pages, basePath, alerts, a role label, the TOTP issuer and roles, lengths, invites, two limits, and hops from the env.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "roles": [
+            "member",
+            {
+              "name": "owner",
+              "label": "Site owner"
+            }
+          ],
+          "basePath": "/auth",
+          "pages": {
+            "signIn": "/login",
+            "afterSignIn": "/app"
+          },
+          "password": {
+            "minLength": 16,
+            "maxLength": 64
+          },
+          "invites": {
+            "days": 3,
+            "wrongCodes": 3
+          },
+          "limits": {
+            "signIn": {
+              "perHour": 30
+            },
+            "code": {
+              "perMinute": 5
+            }
+          },
+          "relax": {
+            "disableBudgets": [
+              "signIn",
+              "code"
+            ],
+            "extraTrustedOrigins": [
+              "https://www.acme.example",
+              "https://admin.acme.example"
+            ],
+            "sessionMaxAgeSeconds": 3600
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example",
+          "LOCKSMITH_SMTP_HOST": "127.0.0.1",
+          "LOCKSMITH_SMTP_PORT": "2525",
+          "LOCKSMITH_SMTP_USER": "locksmith",
+          "LOCKSMITH_SMTP_PASSWORD": "contract-case-smtp-password",
+          "LOCKSMITH_SMTP_SECURE": "false",
+          "LOCKSMITH_MAIL_FROM": "sign-in@acme.example",
+          "LOCKSMITH_ALERT_TO": "alerts@acme.example",
+          "LOCKSMITH_TRUST_PROXY_HOPS": "2"
+        },
+        "code": {
+          "twoFactor": {
+            "totp": {
+              "requiredFor": [
+                "owner",
+                "member"
+              ],
+              "issuer": "Acme Sign-in"
+            }
+          },
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": true
+        }
+      },
+      "effective": {
+        "alerts": {
+          "to": "alerts@acme.example"
+        },
+        "basePath": "/auth",
+        "baseURL": "https://acme.example",
+        "cookiePrefix": "acme",
+        "copy": {},
+        "google": null,
+        "invites": {
+          "days": 3,
+          "wrongCodes": 3
+        },
+        "limits": {
+          "code": {
+            "perClientPerHour": 15,
+            "perHour": 60,
+            "perMinute": 5
+          },
+          "register": {
+            "perClientPerHour": 8,
+            "perHour": 30,
+            "perMinute": 10
+          },
+          "setup": {
+            "perClientPerHour": 8,
+            "perHour": 30,
+            "perMinute": 10
+          },
+          "signIn": {
+            "perClientPerHour": 10,
+            "perHour": 30,
+            "perMinute": 20
+          },
+          "signUp": {
+            "perClientPerHour": 8,
+            "perHour": 30,
+            "perMinute": 10
+          },
+          "social": {
+            "perClientPerHour": 25,
+            "perHour": 100,
+            "perMinute": 20
+          }
+        },
+        "mail": {
+          "notifyAccount": true
+        },
+        "network": {
+          "allowedHosts": [
+            "acme.example"
+          ],
+          "trustProxyHops": 2
+        },
+        "oidc": null,
+        "owner": {
+          "email": "owner@acme.example",
+          "role": "owner"
+        },
+        "pages": {
+          "afterSignIn": "/app",
+          "signIn": "/login"
+        },
+        "password": {
+          "maxLength": 64,
+          "minLength": 16
+        },
+        "relax": {
+          "disableBudgets": [
+            "code",
+            "signIn"
+          ],
+          "extraTrustedOrigins": [
+            "https://admin.acme.example",
+            "https://www.acme.example"
+          ],
+          "sessionMaxAgeSeconds": 3600
+        },
+        "roles": [
+          {
+            "alerts": false,
+            "label": "Member",
+            "name": "member"
+          },
+          {
+            "alerts": true,
+            "label": "Site owner",
+            "name": "owner"
+          }
+        ],
+        "selfInviteMinutes": 60,
+        "signIn": [
+          "password"
+        ],
+        "signUp": [
+          "invite"
+        ],
+        "signUpRole": "member",
+        "siteName": "Acme",
+        "twoFactor": {
+          "totp": {
+            "issuer": "Acme Sign-in",
+            "requiredFor": [
+              "member",
+              "owner"
+            ],
+            "setup": "auto"
+          }
+        }
+      },
+      "ts": {
+        "problems": [],
+        "warnings": [],
+        "routes": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R5",
+          "R6",
+          "R7",
+          "R8",
+          "R9"
+        ]
+      },
+      "kotlin": {
+        "problems": [],
+        "warnings": [],
+        "routes": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R5",
+          "R6",
+          "R7",
+          "R8",
+          "R9"
+        ]
+      },
+      "fingerprint": "lBnUJHajM92g1sWoubnBtHNlnmSEK8v3DNmEVCf0afw"
+    },
+    {
       "id": "v21-hosted-domain-open-password",
       "description": "A hosted domain with open password sign-up starts, with warning V21.",
       "input": {
@@ -2210,7 +2727,8 @@
         "code": {
           "twoFactor": null,
           "mailer": false,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "effective": {
@@ -2356,7 +2874,8 @@
         "code": {
           "twoFactor": null,
           "mailer": false,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "ts": {
@@ -2388,7 +2907,8 @@
         "code": {
           "twoFactor": null,
           "mailer": false,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "ts": {
@@ -2418,7 +2938,8 @@
         "code": {
           "twoFactor": null,
           "mailer": false,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "ts": {
@@ -2450,7 +2971,8 @@
             "totp": {}
           },
           "mailer": false,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "ts": {
@@ -2485,7 +3007,8 @@
             }
           },
           "mailer": false,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "ts": {
@@ -2523,7 +3046,8 @@
             }
           },
           "mailer": false,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "ts": {
@@ -2556,7 +3080,8 @@
         "code": {
           "twoFactor": null,
           "mailer": false,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "ts": {
@@ -2600,7 +3125,8 @@
         "code": {
           "twoFactor": null,
           "mailer": false,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "ts": {
@@ -2631,7 +3157,8 @@
         "code": {
           "twoFactor": null,
           "mailer": false,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "ts": {
@@ -2664,7 +3191,796 @@
         "code": {
           "twoFactor": null,
           "mailer": false,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V23"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V23"
+        ]
+      }
+    },
+    {
+      "id": "v1-empty-sign-in",
+      "description": "No sign-in method.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "signIn": []
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V1"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V1"
+        ]
+      }
+    },
+    {
+      "id": "v3-google-sign-up-only",
+      "description": "Google sign-up without Google sign-in.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "signUp": [
+            "google"
+          ]
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V3"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V3"
+        ]
+      }
+    },
+    {
+      "id": "v5-link-without-password",
+      "description": "Linking on a Google-only site.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "signIn": [
+            "google"
+          ],
+          "signUp": [
+            "google"
+          ],
+          "google": {
+            "link": true
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_GOOGLE_CLIENT_ID": "contract-case-client-id",
+          "LOCKSMITH_GOOGLE_CLIENT_SECRET": "contract-case-google-client-secret"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V5"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V5"
+        ]
+      }
+    },
+    {
+      "id": "v6-alerts-without-mail",
+      "description": "An alert address with no mail.",
+      "input": {
+        "file": {
+          "siteName": "Acme"
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example",
+          "LOCKSMITH_ALERT_TO": "alerts@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V6"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V6"
+        ]
+      }
+    },
+    {
+      "id": "v8-owner-role-unlisted",
+      "description": "owner.role names a role the list doesn't have.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "roles": [
+            "member"
+          ],
+          "owner": {
+            "role": "admin"
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V8"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V8"
+        ]
+      }
+    },
+    {
+      "id": "v9-owner-email-not-ascii",
+      "description": "An owner email that isn't plain ASCII.",
+      "input": {
+        "file": {
+          "siteName": "Acme"
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "ówner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V9"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V9"
+        ]
+      }
+    },
+    {
+      "id": "v9-owner-email-long-local-part",
+      "description": "A 65-character local part: the account email rule takes it, the new-email rule doesn't.",
+      "input": {
+        "file": {
+          "siteName": "Acme"
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V9"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V9"
+        ]
+      }
+    },
+    {
+      "id": "v9-owner-email-255",
+      "description": "A 255-character owner email whose parts each fit.",
+      "input": {
+        "file": {
+          "siteName": "Acme"
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.dddddddddddddddddddddddddddddddddddddddddddddddddddddd.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V9"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V9"
+        ]
+      }
+    },
+    {
+      "id": "v10-http-base-url",
+      "description": "An http baseURL off loopback.",
+      "input": {
+        "file": {
+          "siteName": "Acme"
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "http://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V10"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V10"
+        ]
+      }
+    },
+    {
+      "id": "v10-remote-database-without-tls",
+      "description": "A remote database URL with no sslmode.",
+      "input": {
+        "file": {
+          "siteName": "Acme"
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@db.acme.example:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V10"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V10"
+        ]
+      }
+    },
+    {
+      "id": "v10-smtp-incomplete",
+      "description": "Open password sign-up with only LOCKSMITH_SMTP_HOST: half an SMTP env is refused, not taken as no mail.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "signUp": [
+            "password"
+          ]
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_SMTP_HOST": "127.0.0.1"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V10"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V10"
+        ]
+      }
+    },
+    {
+      "id": "v11-better-auth-secrets",
+      "description": "BETTER_AUTH_SECRETS in the environment.",
+      "input": {
+        "file": {
+          "siteName": "Acme"
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example",
+          "BETTER_AUTH_SECRETS": "1:contract-case-better-auth-secret-0123456789"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V11"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V11"
+        ]
+      }
+    },
+    {
+      "id": "v11-better-auth-trusted-origins",
+      "description": "BETTER_AUTH_TRUSTED_ORIGINS in the environment.",
+      "input": {
+        "file": {
+          "siteName": "Acme"
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example",
+          "BETTER_AUTH_TRUSTED_ORIGINS": "https://other.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V11"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V11"
+        ]
+      }
+    },
+    {
+      "id": "v13-sign-in-under-base-path",
+      "description": "The sign-in page under basePath.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "pages": {
+            "signIn": "/api/auth/sign-in"
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V13"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V13"
+        ]
+      }
+    },
+    {
+      "id": "v13-sign-in-redirects-to-itself",
+      "description": "The sign-in page is also the page after sign-in.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "pages": {
+            "signIn": "/start",
+            "afterSignIn": "/start"
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V13"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V13"
+        ]
+      }
+    },
+    {
+      "id": "v14-out-of-range",
+      "description": "invites.days above 7.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "invites": {
+            "days": 8
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V14"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V14"
+        ]
+      }
+    },
+    {
+      "id": "v14-ten-digit-integer",
+      "description": "A limit with ten digits fails the integer rule.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "limits": {
+            "signIn": {
+              "perHour": 3000000000
+            }
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V14"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V14"
+        ]
+      }
+    },
+    {
+      "id": "v14-integer-with-fraction",
+      "description": "60.0 in the file: the integer rule reads the number's text, given in fileText.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "selfInviteMinutes": 60
+        },
+        "fileText": "{\"siteName\":\"Acme\",\"selfInviteMinutes\":60.0}",
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V14"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V14"
+        ]
+      }
+    },
+    {
+      "id": "v14-integer-with-exponent",
+      "description": "7e0 in the file.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "invites": {
+            "days": 7
+          }
+        },
+        "fileText": "{\"siteName\":\"Acme\",\"invites\":{\"days\":7e0}}",
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V14"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V14"
+        ]
+      }
+    },
+    {
+      "id": "v14-smtp-port",
+      "description": "An SMTP port above 65535.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "signUp": [
+            "password"
+          ]
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_SMTP_HOST": "127.0.0.1",
+          "LOCKSMITH_SMTP_PORT": "70000",
+          "LOCKSMITH_SMTP_USER": "locksmith",
+          "LOCKSMITH_SMTP_PASSWORD": "contract-case-smtp-password",
+          "LOCKSMITH_SMTP_SECURE": "false",
+          "LOCKSMITH_MAIL_FROM": "sign-in@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V14"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V14"
+        ]
+      }
+    },
+    {
+      "id": "v15-hosted-domain-upper-case",
+      "description": "A hosted domain with an upper-case letter.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "signIn": [
+            "password",
+            "google"
+          ],
+          "google": {
+            "hostedDomain": "Acme.example",
+            "link": true
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example",
+          "LOCKSMITH_GOOGLE_CLIENT_ID": "contract-case-client-id",
+          "LOCKSMITH_GOOGLE_CLIENT_SECRET": "contract-case-google-client-secret"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V15"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V15"
+        ]
+      }
+    },
+    {
+      "id": "v18-unknown-relax-key",
+      "description": "A relaxation that doesn't exist.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "relax": {
+            "trustDevice": true
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V18"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V18"
+        ]
+      }
+    },
+    {
+      "id": "v23-smtp-env-and-mailer",
+      "description": "The SMTP env and a Mailer in code: two parts of mail.transport.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "signUp": [
+            "password"
+          ]
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_SMTP_HOST": "127.0.0.1",
+          "LOCKSMITH_SMTP_PORT": "2525",
+          "LOCKSMITH_SMTP_USER": "locksmith",
+          "LOCKSMITH_SMTP_PASSWORD": "contract-case-smtp-password",
+          "LOCKSMITH_SMTP_SECURE": "false",
+          "LOCKSMITH_MAIL_FROM": "sign-in@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": true,
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "ts": {
@@ -2680,7 +3996,7 @@
     },
     {
       "id": "oidc-on",
-      "description": "The oidc block and the Oidc() option. Kotlin starts and records the block's default basePath; TypeScript throws V24.",
+      "description": "The oidc block and the Oidc() option. Kotlin starts with OIDC off (V27: the key is a placeholder) and records the block's default basePath; TypeScript throws V24.",
       "input": {
         "file": {
           "siteName": "Acme",
@@ -2699,7 +4015,8 @@
             "totp": {}
           },
           "mailer": false,
-          "oidc": true
+          "oidc": true,
+          "consumerDatabase": false
         }
       },
       "effective": {
@@ -2821,6 +4138,9 @@
           "R7",
           "R8",
           "R9"
+        ],
+        "oidcOff": [
+          "V27"
         ]
       },
       "fingerprint": "1DaWfbYST6kVRqYR5405YdEhJzvwgdV6otx4YKQazT0"
@@ -2846,7 +4166,8 @@
             "totp": {}
           },
           "mailer": false,
-          "oidc": true
+          "oidc": true,
+          "consumerDatabase": false
         }
       },
       "effective": {
@@ -2968,6 +4289,9 @@
           "R7",
           "R8",
           "R9"
+        ],
+        "oidcOff": [
+          "V27"
         ]
       },
       "fingerprint": "1DaWfbYST6kVRqYR5405YdEhJzvwgdV6otx4YKQazT0"
@@ -2995,7 +4319,8 @@
             "totp": {}
           },
           "mailer": false,
-          "oidc": true
+          "oidc": true,
+          "consumerDatabase": false
         }
       },
       "effective": {
@@ -3117,6 +4442,9 @@
           "R7",
           "R8",
           "R9"
+        ],
+        "oidcOff": [
+          "V27"
         ]
       },
       "fingerprint": "ssXBPa-0IYBcMgNii30EeCg-CA2F0LWwcN55h2vq0Ic"
@@ -3142,7 +4470,8 @@
             "totp": {}
           },
           "mailer": false,
-          "oidc": false
+          "oidc": false,
+          "consumerDatabase": false
         }
       },
       "ts": {
@@ -3177,10 +4506,47 @@
             "totp": {}
           },
           "mailer": false,
-          "oidc": true
+          "oidc": true,
+          "consumerDatabase": false
         }
       },
       "ts": null,
+      "kotlin": {
+        "problems": [
+          "V24"
+        ]
+      }
+    },
+    {
+      "id": "oidc-env-only",
+      "description": "The LOCKSMITH_OIDC_* env names with neither the block nor the option.",
+      "input": {
+        "file": {
+          "siteName": "Acme"
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example",
+          "LOCKSMITH_OIDC_SIGNING_KEY": "contract-case-placeholder-not-a-key",
+          "LOCKSMITH_OIDC_CLIENTS": "[{\"id\":\"notes\",\"redirectUris\":[\"https://notes.example/callback\"],\"secretSha256\":[\"8n69Wf2kNM9XIwNOfShCLNtrVkEj1dDz2QdT9FaoduE\"]}]"
+        },
+        "code": {
+          "twoFactor": {
+            "totp": {}
+          },
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V24"
+        ],
+        "throws": true
+      },
       "kotlin": {
         "problems": [
           "V24"
@@ -3210,7 +4576,8 @@
             "totp": {}
           },
           "mailer": false,
-          "oidc": true
+          "oidc": true,
+          "consumerDatabase": false
         }
       },
       "ts": {
@@ -3223,6 +4590,9 @@
       "kotlin": {
         "problems": [
           "V26"
+        ],
+        "oidcOff": [
+          "V27"
         ]
       }
     },
@@ -3249,7 +4619,8 @@
             "totp": {}
           },
           "mailer": false,
-          "oidc": true
+          "oidc": true,
+          "consumerDatabase": false
         }
       },
       "ts": {
@@ -3262,6 +4633,9 @@
       "kotlin": {
         "problems": [
           "V19"
+        ],
+        "oidcOff": [
+          "V27"
         ]
       }
     }

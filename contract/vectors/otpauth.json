@@ -1,5 +1,5 @@
 {
-  "description": "otpauth://totp/<enc(issuer)>:<enc(email)>?secret=<base32 of the secret's UTF-8, no padding>&issuer=<enc(issuer)>&digits=6&period=30, enc = encodeURIComponent, so a space is %20 in both places (Better Auth's own URL writes + in the query). TOTP: HMAC-SHA1 keyed with the UTF-8 of the stored secret, or with the base32-decoded bytes when it starts with base32:, 6 digits, 30 s steps, step = floor(epoch ms / 30000). The first four codes are RFC 6238's SHA-1 vectors cut to 6 digits.",
+  "description": "otpauth://totp/<enc(issuer)>:<enc(email)>?secret=<base32 of the secret's UTF-8, no padding>&issuer=<enc(issuer)>&digits=6&period=30, enc = encodeURIComponent, so a space is %20 in both places (Better Auth's own URL writes + in the query). TOTP: HMAC-SHA1 keyed with the UTF-8 of the stored secret, or with the bytes RFC 4648 base32 decodes, without padding and in either case, when it starts with base32:, 6 digits, 30 s steps, step = floor(epoch ms / 30000). The first four codes are RFC 6238's SHA-1 vectors cut to 6 digits.",
   "uris": [
     {
       "issuer": "Acme Corp",
@@ -47,6 +47,12 @@
     },
     {
       "stored": "base32:GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+      "time": 59000,
+      "step": 1,
+      "code": "287082"
+    },
+    {
+      "stored": "base32:gezdgnbvgy3tqojqgezdgnbvgy3tqojq",
       "time": 59000,
       "step": 1,
       "code": "287082"

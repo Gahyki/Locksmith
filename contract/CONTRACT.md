@@ -56,13 +56,21 @@ A config is merged from three parts:
 
 Rules:
 - A key given in two parts with different values is V23. Nothing wins silently. Equal values are no conflict.
-- The settings file never holds a secret-class key (V22): `secret`, `database.*` URLs, `google.clientSecret`, the SMTP password, the OIDC secrets.
+- The settings file never holds a secret-class key (V22): `secret`, `database.url`, `database.migrationUrl`, `google.clientSecret`, `oidc.signingKey` and `oidc.clients`, the keys `config/options.json` marks `secret`. Any other key the file holds without the file among its homes is V19, as an unknown key is.
 - Kotlin reads no `locksmith.*` Spring properties. With any present, Locksmith is off with "move locksmith.* settings into locksmith.json". Only `EnumerablePropertySource` names that literally start with `locksmith.` count, and the `systemEnvironment` source is skipped.
-- Value rules: integers `^(0|[1-9][0-9]{0,8})$` in env text; booleans exactly `true` or `false`; lists with no duplicates; nothing trimmed; U+FFFD and unpaired UTF-16 surrogates refused in every string (`vectors/surrogate-refusal.json`); unknown keys refused at any level (V19).
+- Value rules: an integer's text matches `^(0|[1-9][0-9]{0,8})$`, in env text and as the number's own text in the file, so `10.0`, `1e1`, `-1` and ten digits are refused (V14); booleans exactly `true` or `false`; lists with no duplicates; nothing trimmed; U+FFFD and unpaired UTF-16 surrogates refused in every string (`vectors/surrogate-refusal.json`); unknown keys refused at any level (V19).
 
 Every key, its homes, env name, rule and default is in `config/options.json`. The env names are `LOCKSMITH_BASE_URL`, `LOCKSMITH_SECRET`, `LOCKSMITH_DATABASE_URL`, `LOCKSMITH_DATABASE_URL_UNPOOLED`, `LOCKSMITH_OWNER_EMAIL`, `LOCKSMITH_GOOGLE_CLIENT_ID`, `LOCKSMITH_GOOGLE_CLIENT_SECRET`, `LOCKSMITH_SMTP_HOST`, `LOCKSMITH_SMTP_PORT`, `LOCKSMITH_SMTP_USER`, `LOCKSMITH_SMTP_PASSWORD`, `LOCKSMITH_SMTP_SECURE`, `LOCKSMITH_MAIL_FROM`, `LOCKSMITH_ALERT_TO`, `LOCKSMITH_TRUST_PROXY_HOPS`, `LOCKSMITH_ALLOWED_HOSTS`, and on Kotlin with OIDC `LOCKSMITH_OIDC_SIGNING_KEY` and `LOCKSMITH_OIDC_CLIENTS`. There is no `DATABASE_URL` fallback.
 
 The CLI reads the file named by `LOCKSMITH_CONFIG` (else `./locksmith.json`; Kotlin also accepts `classpath:`) plus the env names. Code-only parts reach it only through the site's own CLI entry. On a TTY it asks, hidden, for missing secrets; piped input means no questions.
+
+### Emails
+
+- **The account email rule** is zod 4.6.7's `z.email()` pattern, `^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$`. R4 and Google claim 2 use it.
+- **The new-email rule** is the account email rule plus: at most 254 characters; a local part of at most 64; every domain label before the last matches `[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?`; the last label is 2-63 letters. `owner.email` (V9), `alerts.to`, `LOCKSMITH_MAIL_FROM`, R11 and `invite create` use it.
+- Both rules accept only printable ASCII, so an email that isn't plain ASCII fails both.
+- Emails are stored and compared ASCII-lowercased (`A`-`Z` to `a`-`z`, nothing else): `user.email`, invite emails, `owner.email` (its effective value, so the fingerprint records it lowercased), the R11 slot key, and every comparison between them. Nothing is trimmed, so an email with a space fails both rules.
+- Vectors: `vectors/email.json`.
 
 ### The TOTP module
 
@@ -112,7 +120,7 @@ factorUsable(u,row)= totpOn && u.twoFactorEnabled === true && row exists && row.
 
 ### Startup validation
 
-Any failure turns the instance off: every path under `basePath` answers 503 `NOT_CONFIGURED`; the account check and the guards refuse with `NOT_CONFIGURED`; one log line per problem, `Locksmith is off: <setting>: <reason>`, never a value. With `onInvalid: throw`, startup throws instead, listing every problem. The CLI, tests and conformance use `throw`. Two rules differ: V24 on TypeScript always throws, and V27 on Kotlin turns only OIDC off.
+Any failure turns the instance off: every request Locksmith owns (Wire conventions, Paths) answers 503 `NOT_CONFIGURED`; the account check and the guards refuse with `NOT_CONFIGURED`; one log line per problem, `Locksmith is off: <setting>: <reason>`, never a value. With `onInvalid: throw`, startup throws instead, listing every problem. The CLI, tests and conformance use `throw`. Two rules differ: V24 on TypeScript always throws, and V27 on Kotlin turns only OIDC off.
 
 - **V1** `signIn` is non-empty and holds only `password` and `google`; `signUp` holds only `invite`, `password` and `google`.
 - **V2** `signUp ∋ password` requires `signIn ∋ password` and mail.
@@ -122,43 +130,44 @@ Any failure turns the instance off: every path under `basePath` answers 503 `NOT
 - **V6** `alerts.to` requires mail.
 - **V7** `signUp` empty and no owner: "no way to make an account".
 - **V8** Roles: at least one, unique names, the name pattern. `signUpRole` is listed and isn't `ownerRole`; `owner.role` is listed; `signUp ∋ invite` needs at least one invitable role.
-- **V9** `owner.email` passes the new-email rule, plain ASCII.
-- **V10** The `baseURL`, `secret` and `database.url` rules.
+- **V9** `owner.email` passes the new-email rule (Emails).
+- **V10** The `baseURL`, `secret`, `database.url` and SMTP env rules (`config/options.json`; What counts as mail).
 - **V11** The environment defines `BETTER_AUTH_SECRETS` or `BETTER_AUTH_TRUSTED_ORIGINS`. Better Auth reads both itself: the first switches the cookie key and turns encryption into `$ba$` envelopes, the second widens trusted origins.
 - **V12** The character rules of `siteName`, the TOTP issuer, `cookiePrefix` (an empty slug included) and role labels.
 - **V13** The `basePath` and `pages` rules: sign-in never redirects to itself.
-- **V14** Ranges: password, invites, `selfInviteMinutes`, limits, hops, pool.
-- **V15** `google.hostedDomain` is a lowercase domain.
+- **V14** Ranges: password, invites, `selfInviteMinutes`, limits, hops, pool, the SMTP port (1-65535); and an integer whose text fails the integer rule.
+- **V15** `google.hostedDomain` is a lowercase domain: what follows the `@` of an address the new-email rule accepts, with no upper-case letter.
 - **V16** The TOTP module with `setup: "at-sign-in"` while `totpUsed` is false.
 - **V17** Retired.
 - **V18** An unknown `relax` key, or one failing its own rule.
-- **V19** An unknown config key at any level.
+- **V19** An unknown config key at any level, or a key in the settings file whose homes don't include the file and that isn't secret-class.
 - **V20** `signIn ∋ google` while `googleRoles` is empty and `!linkOn`.
 - **V21 (warning)** `google.hostedDomain` with `signUp ∋ password`.
 - **V22** A secret-class key in the settings file.
-- **V23** A key given in two parts with different values. The SMTP env names and a `Mailer` in code are two parts of `mail`.
-- **V24** TypeScript: any `oidc` key makes `createLocksmith` throw `LocksmithConfigError` with "the OIDC provider is Kotlin-only in this version", whatever `onInvalid` says. Kotlin: off when the file has an `oidc` block and the code passes no `Oidc()` option, or the other way round.
+- **V23** A key given in two parts with different values. The SMTP env names and a `Mailer` in code are two parts of `mail.transport`. `mail.notifyAccount` is another key, so a file `mail` block next to a `Mailer` is no conflict.
+- **V24** TypeScript: any `oidc` part (the file block, or a `LOCKSMITH_OIDC_*` env name) makes `createLocksmith` throw `LocksmithConfigError` with "the OIDC provider is Kotlin-only in this version", whatever `onInvalid` says. Kotlin: off when the file has an `oidc` block and the code passes no `Oidc()` option, the other way round, or a `LOCKSMITH_OIDC_*` env name is set without both.
 - **V25** `requiredFor` empty, or naming a role that isn't listed.
-- **V26** (Kotlin) `oidc.basePath` fails the `basePath` pattern (`^(/[a-z0-9-]+)+$`, at most 64 characters), overlaps `basePath` (equal, or one under the other), or equals or sits under `pages.signIn` or `pages.afterSignIn`.
+- **V26** `oidc.basePath` fails the `basePath` pattern (`^(/[a-z0-9-]+)+$`, at most 64 characters), overlaps `basePath` (equal, or one under the other), or equals or sits under `pages.signIn` or `pages.afterSignIn`. Both readers check it; on TypeScript it comes with V24's throw.
 - **V27** (Kotlin) With the `oidc` block and `Oidc()` both given, a missing, blank or unparsable `LOCKSMITH_OIDC_SIGNING_KEY` or `LOCKSMITH_OIDC_CLIENTS` turns only OIDC off: every path under `oidc.basePath` answers 503 `NOT_CONFIGURED`, one log line says `Locksmith OIDC is off: <setting>: <reason>`, and `check` reports it. The shared routes stay on. With `onInvalid: throw` it throws.
 - On Kotlin, when `basePath` fails V13, the off surface is `/api/auth`.
 
-**What counts as mail** (V2, V6). Mail is given when the code passes a `Mailer`, or when `LOCKSMITH_SMTP_HOST` is set and the branch's SMTP adapter is present:
+**What counts as mail** (V2, V6). Mail is given when the code passes a `Mailer`, or when the SMTP env is set and the branch's SMTP adapter is present:
+- **The SMTP env** is set when any of `LOCKSMITH_SMTP_HOST`, `LOCKSMITH_SMTP_PORT`, `LOCKSMITH_SMTP_USER`, `LOCKSMITH_SMTP_PASSWORD`, `LOCKSMITH_SMTP_SECURE` and `LOCKSMITH_MAIL_FROM` is non-empty. Then all but `LOCKSMITH_SMTP_SECURE` must be non-empty, `LOCKSMITH_MAIL_FROM` must pass the new-email rule and `LOCKSMITH_SMTP_SECURE` be `true` or `false` when set (V10), and the port must be 1-65535 (V14). TLS is on with `LOCKSMITH_SMTP_SECURE=true` or on port 465. A site with half an SMTP env never starts.
 - **TypeScript:** `emailjs`, an optional peer, resolves at startup. Startup only resolves it and never connects; the adapter loads at the first send.
-- **Kotlin:** the `SmtpMailer` class is on the classpath. A consumer's own `Mailer` bean counts; the bean the starter makes when the SMTP env is unset doesn't.
+- **Kotlin:** the `SmtpMailer` class is on the classpath. A `Mailer` bean the consumer defines is a `Mailer` in code. The starter's own beans never are: the one it builds from the SMTP env is the env part, and the one it makes without the env is no mail.
 
-Mail is never sent before a feature that sends it is on, so a site with open sign-up starts on the SMTP env alone. `config/cases.json` assumes the adapter is present; "SMTP env set, adapter missing → V2" is each branch's own test.
+`config/cases.json` assumes the adapter is present; "SMTP env set, adapter missing → V2" is each branch's own test.
 
 ### Relaxations
 
-Each is logged at start as `Locksmith relaxation: <key> (guard N)`:
-- `extraTrustedOrigins` (guard 7; also Better Auth's `trustedOrigins` on TypeScript);
-- `sessionMaxAgeSeconds`, 300-2,592,000 (guard 11);
-- `disableBudgets` (guard 9; per-IP limits stay);
-- `passwordMinLength`, floor 8 (guard 8);
-- `cookieDomain`, a parent host (guard 11);
-- `consumerDatabase` (guard 8; code only);
-- `googleSignUpAnyVerifiedEmail`.
+Each is logged at start as `Locksmith relaxation: <key>`:
+- `extraTrustedOrigins`: more origins for the `Origin` check (also Better Auth's `trustedOrigins` on TypeScript);
+- `sessionMaxAgeSeconds`: a session lifetime of 300-2,592,000 s instead of 86400;
+- `disableBudgets`: budgets switched off by name; per-IP limits stay;
+- `passwordMinLength`: a password floor down to 8;
+- `cookieDomain`: a parent host as the cookies' `Domain`;
+- `consumerDatabase`: the consumer's pool instead of `database.url` (code only);
+- `googleSignUpAnyVerifiedEmail`: open Google sign-up for any verified email (Google claims, rule 5).
 
 Never relaxable: origin or CSRF checks off, or a `Referer` fallback; `trustDevice`; implicit linking; a Google invite redeemed with a different email; stored Google tokens; One Tap or `idToken` sign-in; memory rate limits; session refresh; open sign-up without email proof; adding or resetting a password, unlinking, self-delete; code checks that accept a live session; Better Auth's handler without Locksmith's pre-filter and allowlist in front; Better Auth's two-factor plugin.
 
@@ -171,7 +180,7 @@ Never relaxable: origin or CSRF checks off, or a `Referer` fallback; `trustDevic
 | `siteName`, `baseURL`, `basePath`, `cookiePrefix`, `signUpRole`, `selfInviteMinutes` | as configured |
 | `signIn`, `signUp` | sorted lists |
 | `roles` | the ordered list of `{name, label, alerts}` |
-| `owner` | `{email, role}`, or `null` |
+| `owner` | `{email, role}`, `email` lowercased (Emails), or `null` |
 | `google` | `{clientId, hostedDomain, link}` (`hostedDomain` `null` when unset), or `null` without Google |
 | `mail` | `{notifyAccount}`; the transport is left out |
 | `alerts` | `{to}`, `to` `null` when unset |
@@ -189,12 +198,13 @@ Never relaxable: origin or CSRF checks off, or a `Referer` fallback; `trustDevic
 
 **Left out:** `secret`, `database.*`, `google.clientSecret`, the mail transport, listeners, `relax.consumerDatabase`, `onInvalid`, the OIDC signing key and client list.
 
-`config/cases.json` gives each case's effective settings, written by hand, and the fingerprint `tools/vectors` computes from them. Both readers must reach that value. The OIDC cases expect a Kotlin fingerprint and a TypeScript V24 throw.
+`config/cases.json` gives each case's effective settings, written by hand, and the fingerprint `tools/vectors` computes from them. Both readers must reach that value. The OIDC cases expect a Kotlin fingerprint and a TypeScript V24 throw. Their OIDC secrets are placeholders, so Kotlin reports V27 there under `oidcOff`: OIDC is off, the shared routes start, and the fingerprint is the same.
 
 ## Wire conventions
 
 ### Paths
 
+- Locksmith owns a request whose raw path is `basePath` or starts with `basePath + "/"`, and on Kotlin, with the `oidc` block and `Oidc()` given, the same for `oidc.basePath`. It answers every request it owns, the pre-filter's 404 included, and hands every other request to the consumer untouched: no header, cookie, log line or query. It serves no files. The consumer's own guards (Consumer API) are apart from this. So `/api/auth` and `/api/auth/` are owned and 404, and `/api/authx` is the consumer's.
 - Paths are relative to `basePath`. Matching is exact on the raw path: case-sensitive, no trailing slash, no percent-decoding.
 - A `.`, `..` or `%2e` segment in the raw request-target is 404. On TypeScript the raw target comes from the adapter, since `new Request` collapses dot segments.
 - Kotlin uses the raw `requestURI`, and is off when the effective context path or servlet path is not empty. `%2F`, `%5C`, `%00`, `TRACE` and `OPTIONS *` are framing, under Tomcat 11's defaults.
@@ -203,7 +213,7 @@ Never relaxable: origin or CSRF checks off, or a `Referer` fallback; `trustDevic
 
 - A JSON error body has exactly the keys `code` and `message`, `code` UPPER_SNAKE from `errors.json`. A 429 without a route code is `TOO_MANY_REQUESTS`, and a 500 without one is `INTERNAL_ERROR`; on TypeScript Locksmith adds them where Better Auth answers without a code.
 - R13 answers with a redirect whose fragment carries the outcome (R13), never the query, so it reaches no server log.
-- **Server failures:** a connection-class database error answers 503 `UNAVAILABLE`; any other failure without a route code answers 500 `INTERNAL_ERROR`. This holds on every route, inside Better Auth's own endpoints too, and on R3 (R3).
+- **Server failures:** a connection-class database error answers 503 `UNAVAILABLE`; any other failure without a route code answers 500 `INTERNAL_ERROR`. This holds on every route, inside Better Auth's own endpoints too, and on R3 (R3). A connection-class error is one where the database can't be reached or the connection breaks: it can't be opened, a wait for it or for a pool slot times out, the socket closes or resets, or Postgres answers SQLSTATE class `08`, `53300`, `57P01`, `57P02` or `57P03`.
 
 ### Headers
 
@@ -272,7 +282,7 @@ Both branches, in this order:
 | 4 | POST with a declared body: type not `application/json` (optional `charset=utf-8`), encoding not identity, more than 10240 bytes, or not strict JSON (bad UTF-8, a BOM, a duplicate key, trailing data, depth > 8, not an object) | 415 `UNSUPPORTED_MEDIA_TYPE`, 415 `UNSUPPORTED_MEDIA_TYPE`, 413 `BODY_TOO_LARGE`, 400 `INVALID_JSON` |
 | 5 | POST: `Origin` missing or `null`; not `baseURL`'s origin and not in `extraTrustedOrigins`; or equal to `baseURL`'s with `Sec-Fetch-Site` present and not `same-origin`. `Referer` is never read. | 403 `MISSING_OR_NULL_ORIGIN` / `INVALID_ORIGIN` |
 | 6 | The route's schema (`routes.json`: body keys, or a GET's query) | 400 `VALIDATION_ERROR`; R13: 302 `#error=invalid_request` |
-| 7 | Signature-only early answers: R2, R3 and R14 need a valid `session_token` (else R2 answers `null`, R3 `{success:true}`, R14 401 `SIGNED_OUT`); R5, R6, R15 and R16 need a valid `pending` (else 401 `NO_PENDING_STEP`); R13 needs a valid `state` equal to the query's `state`. A name sent twice counts as no cookie. | the route's cookieless answer; R13: 302 `#error=state_mismatch` |
+| 7 | Signature-only early answers: R2 and R14 need a valid `session_token` (else R2 answers `null`, R14 401 `SIGNED_OUT`); R3 needs a valid `session_token` or a valid `pending` (else `{success:true}`, with R3's cookie set when either name was sent); R5, R6, R15 and R16 need a valid `pending` (else 401 `NO_PENDING_STEP`); R13 needs a valid `state` equal to the query's `state`. A name sent twice counts as no cookie. | the route's cookieless answer; R13: 302 `#error=state_mismatch` |
 | 8 | The route's own steps | per route |
 
 - Steps 0-7 make no database query, write no row and are never logged.
@@ -306,7 +316,7 @@ On Better Auth's paths. TypeScript answers through Better Auth where it has the 
 - `routes.json` is the only source of these numbers. A per-IP key is `<subnet or no-trusted-ip>|<route path>`, the path relative to `basePath`.
 - **R1** answers `{"signIn":[…],"signUp":[…],"twoFactor":[…]}`, each list in a fixed order: `signIn` ⊆ `["password","google"]`, `signUp` ⊆ `["invite","password","google"]`, `twoFactor` is `["totp"]` or `[]`. It says what the site offers, not who must use TOTP. No database, no cookies.
 - **R2** runs the account check (Session and 2FA). It answers `{next:"done", account}` on success; `null`, Better Auth's signed-out shape, on `SIGNED_OUT`, `NOT_ALLOWED`, `TWO_FACTOR_REQUIRED` and `TWO_FACTOR_SETUP_REQUIRED`; and 503 `UNAVAILABLE` when the database can't be reached, so a lost database never looks like a sign-out. R2 has no per-IP limit, so it writes no `rateLimit` row.
-- **R3** deletes the session row named by a valid `session_token` and any pending row named by a valid `pending`, then answers `{success:true}` with the R3 cookie set. A connection-class error answers 503 `UNAVAILABLE`, any other failure 500 `INTERNAL_ERROR`; the session row is never left live behind a 200. With no `session_token` and no `pending` cookie it answers `{success:true}` with no Set-Cookie.
+- **R3** deletes the session row named by a valid `session_token` and the pending row named by a valid `pending`, either one alone included, then answers `{success:true}` with the R3 cookie set. A connection-class error answers 503 `UNAVAILABLE`, any other failure 500 `INTERNAL_ERROR`; neither row is ever left live behind a 200. With no `session_token` and no `pending` cookie it answers `{success:true}` with no Set-Cookie.
 - The today profile (`{"siteName":"Acme"}`, an owner, `totp()`) derives exactly R1-R9.
 - **Never routed** (pre-filter step 2 answers 404 before Better Auth sees the request): Better Auth's `/sign-up/email`, every `/two-factor/*` path other than R5 and R6, `/change-*`, `/update-*`, `/delete-user`, `/revoke-*`, password reset, `/verify-email`, `/send-verification-email`, token routes, `/list-accounts`, `/unlink-account`, `/error`, `/ok`, `POST /callback/*`, `GET /callback/<any provider but google>`, and every other path Better Auth serves (`routes.json`, `neverRouted`).
 
@@ -345,7 +355,7 @@ Every `Location` is `baseURL` + the page + the fragment. Better Auth's own error
 
 **Fragment codes** are lowercase, from one list (`errors.json`, `fragments`): `invalid_request`, `state_mismatch`, `rate_limited`, `server_error`, `access_denied`, `oauth_failed`, `email_not_verified`, `unsupported_email`, `wrong_domain`, `account_not_linked`, `signup_disabled`, `invite_required`, `invite_invalid`, `invite_email_mismatch`, `not_allowed`, `totp_setup_unavailable`, `already_linked`, `email_does_not_match`, `link_session_ended`.
 
-On TypeScript the layer maps Better Auth's callback codes onto that list (`errors.json`, `betterAuthErrors`): its state codes become `state_mismatch`; `invalid_code` and `unable_to_get_user_info` become `oauth_failed`; `account_already_linked_to_different_user` becomes `already_linked`; `unable_to_create_user`, `unable_to_create_session` and `internal_server_error` become `server_error`; `unable_to_link_account` becomes `link_session_ended` on a link and `server_error` on a sign-in; anything else becomes `oauth_failed`.
+On TypeScript the layer turns the `?error=` code Better Auth redirects with into one of these (`errors.json`, `betterAuthErrors`). When the request's own query carried `error`, step 5 decides, so a crafted `error=` can't pick a fragment. Otherwise a code on the list keeps its name: Locksmith's own hooks raise only those, and Better Auth raises `state_mismatch`, `email_does_not_match` and `account_not_linked` itself. The rest map: `state_security_mismatch` → `state_mismatch`; `state_not_found` → `state_mismatch`; `state_invalid` → `state_mismatch`; `invalid_code` → `oauth_failed`; `unable_to_get_user_info` → `oauth_failed`; `email_not_found` → `unsupported_email`; `account_already_linked_to_different_user` → `already_linked`; `unable_to_create_user` → `server_error`; `unable_to_create_session` → `server_error`; `internal_server_error` → `server_error`; `unable_to_link_account` → `link_session_ended` on a link and `server_error` on a sign-in; anything else → `oauth_failed`.
 
 ### The first factor's finish
 
@@ -384,7 +394,7 @@ Who may consume it:
 
 - Body: exactly `{email, password}`; any other key is 400 `VALIDATION_ERROR` at step 6.
 - Order:
-  1. The email rule (zod 4.6.7's `z.email()` pattern) → 400 `INVALID_EMAIL`; then a password longer than `password.maxLength` UTF-16 units → 400 `PASSWORD_TOO_LONG`. No database, no budget spent.
+  1. The account email rule (Emails) → 400 `INVALID_EMAIL`; then a password longer than `password.maxLength` UTF-16 units → 400 `PASSWORD_TOO_LONG`. No database, no budget spent.
   2. Class A: the client share, then the signIn budget, then the per-IP limit.
   3. The password check. A miss (no user, a Google-only user, a credential row with no password) is 401 `INVALID_EMAIL_OR_PASSWORD` after a dummy hash.
 - On a right password a session is minted, and `finishFirstFactor("password")` decides. `next:"code"` only ever follows a correct password.
@@ -400,7 +410,7 @@ Class B, in this order:
 5. Take one of the pending row's 5 tries; none left ends the row (above).
 6. The client share, then the code budget. A refusal here gives the try back, so a budget 429 costs no try.
 7. The account slot (10 wrong codes → a 900 s lock). A slot that can't be taken gives the try, the budget and the share back, then 429 `ACCOUNT_TEMPORARILY_LOCKED`.
-8. Check the code (T−1, T, T+1). A right TOTP code is accepted only through `UPDATE … "lastAcceptedStep" = step, "verified" = true WHERE … ("lastAcceptedStep" IS NULL OR "lastAcceptedStep" < step)`, so a replayed code is refused. A wrong or replayed code is 401 `INVALID_CODE`; a wrong backup code 401 `INVALID_BACKUP_CODE`. A right code gives the budget and share back, consumes the pending row and mints a session with the marker true.
+8. Check the code (T−1, T, T+1); `step` is the latest step it matches. A right TOTP code is accepted only through `UPDATE … "lastAcceptedStep" = step, "verified" = true WHERE … ("lastAcceptedStep" IS NULL OR "lastAcceptedStep" < step)`, so a replayed code is refused. A wrong or replayed code is 401 `INVALID_CODE`; a wrong backup code 401 `INVALID_BACKUP_CODE`. A right code gives the budget and share back, consumes the pending row and mints a session with the marker true.
 
 - R6 compares in constant time against every stored code and writes the rest back by compare-and-swap; a lost race is 409 `BACKUP_CODE_CONFLICT`. It leaves `lastAcceptedStep` alone.
 - `trustDevice` and `disableSession` are unknown keys → 400 `VALIDATION_ERROR`.
@@ -421,7 +431,7 @@ Class B, in this order:
 
 ### R11 `POST /sign-up/request`
 
-Always 200 `{}`, no sooner than 2000 ms after arrival, whatever happened. The per-email slot key is `sign-up|mail|<base64url-nopad HMAC-SHA256(secret, "sign-up:" + email)>|<endMs>`, `endMs` the next 600 s clock boundary. An email that fails the new-email rule or isn't plain ASCII sends nothing. With the slot taken: an existing account gets a "you already have an account" mail with no link; the owner email gets nothing; an open operator or owner invite is never replaced; otherwise a `self` invite (`signUpRole`, `selfInviteMinutes`) is created or replaced and its link mailed.
+Always 200 `{}`, no sooner than 2000 ms after arrival, whatever happened. The per-email slot key is `sign-up|mail|<base64url-nopad HMAC-SHA256(secret, "sign-up:" + email)>|<endMs>`, the email lowercased, `endMs` the next 600 s clock boundary. An email that fails the new-email rule sends nothing. With the slot taken: an existing account gets a "you already have an account" mail with no link; the owner email gets nothing; an open operator or owner invite is never replaced; otherwise a `self` invite (`signUpRole`, `selfInviteMinutes`) is created or replaced and its link mailed.
 
 ### R12 and R14: the Google start
 
@@ -435,7 +445,7 @@ Always 200 `{}`, no sooner than 2000 ms after arrival, whatever happened. The pe
 ### R13 `GET /callback/google`
 
 Always a 302. In order:
-1. **Query** (step 6, before anything parses it). The raw query is read as `vectors/callback-query.json` describes: at most 4096 characters; a listed key (`code`, `state`, `error`, `error_description`, `scope`, `authuser`, `prompt`, `hd`, `iss`) twice, or a listed value that isn't form-encoded UTF-8, is `invalid_request`; unlisted raw keys are ignored, so `co%64e` is unknown; neither `code` nor `error` is `invalid_request`; with both, `error` wins.
+1. **Query** (step 6, before anything parses it). The raw query is read as `vectors/callback-query.json` describes: at most 4096 characters; a listed key (`code`, `state`, `error`, `error_description`, `scope`, `authuser`, `prompt`, `hd`, `iss`) twice, or a listed value that isn't form-encoded UTF-8, is `invalid_request`; unlisted raw keys are ignored, so `co%64e` is unknown; neither `code` nor `error` is `invalid_request`; with both, `error` wins. On TypeScript the request Better Auth sees carries a query rebuilt from the listed keys the reader kept, and nothing else, so Better Auth reads the same `code` and `state`.
 2. **State, signature only** (step 7). The signed `state` cookie must verify and equal the query's `state`, else `state_mismatch`. No database.
 3. **Limits** (class A): the client share, the social budget, then the per-IP limit; else `rate_limited`.
 4. **Claim**: the callback reserves `oauth-callback:<state>` with a first-writer-wins insert on a fixed primary key, so one callback per state is finished. The loser gets `state_mismatch`.
@@ -468,14 +478,14 @@ Always a 302. In order:
 
 No signature check on Google's ID token, on either branch: a token fetched straight from Google's token endpoint over TLS, with the client secret, is trusted. There is no JWKS fetch.
 
-The checks, in this order, on the decoded payload, on every Google path (an already-linked sign-in included); the first that fails names the fragment code (`vectors/google-claims.json`):
+The checks, on the decoded payload, on every Google path (an already-linked sign-in included); the first that fails names the fragment code (`vectors/google-claims.json`). First, an `email` that isn't a non-empty string → `unsupported_email`, before any rule below: on TypeScript Better Auth refuses such a token itself (`email_not_found`). Then, in this order:
 1. `email_verified === true`, a JSON boolean → else `email_not_verified`. The string `"true"` is refused.
-2. The email is plain printable ASCII (`^[\x21-\x7e]+$`) and passes the account email rule → else `unsupported_email`. Plain-ASCII emails are the rule on every path, not only Google's: a Kelvin sign would otherwise lowercase to `k`.
-3. With `google.hostedDomain` set, `hd` equals it → else `wrong_domain`. Locksmith checks `hd` itself and doesn't send one.
+2. The email is plain printable ASCII (`^[\x21-\x7e]+$`) and passes the account email rule → else `unsupported_email`. A Kelvin sign would otherwise lowercase to `k`.
+3. With `google.hostedDomain` set, `hd` is a string equal to it → else `wrong_domain`. Locksmith checks `hd` itself and doesn't send one.
 4. `sub` is 1-255 printable ASCII characters other than space (`^[\x21-\x7e]{1,255}$`) → else `oauth_failed`.
-5. When a user is created without an invite, Google is authoritative for the email (`@gmail.com`, `@googlemail.com`, or a token carrying `hd`) unless `relax.googleSignUpAnyVerifiedEmail` → else `signup_disabled`.
+5. When a user is created without an invite, Google is authoritative for the email (its domain, lowercased, is `gmail.com` or `googlemail.com`, or the token carries `hd` as a non-empty string) unless `relax.googleSignUpAnyVerifiedEmail` → else `signup_disabled`.
 
-An ID token that doesn't decode to a JSON object → `server_error`. A payload with a duplicate key is not shared behaviour.
+An ID token that doesn't decode to a JSON object → `server_error`. Only the payload segment is read: the header and the signature never are. A payload with a duplicate key is not shared behaviour.
 
 ### Google decisions
 
@@ -484,7 +494,7 @@ An ID token that doesn't decode to a JSON object → `server_error`. A payload w
 | Sign-in | `(google, sub)` exists → that user (`roleOf` null → `not_allowed`). The email exists without a Google link → `account_not_linked`, never an implicit link. | `finishFirstFactor` |
 | Invite | Unseal the state's invite, re-read it, compare emails (plain ASCII, so lowercasing is safe), and consume it in the same transaction. Else `invite_invalid` / `invite_email_mismatch`, with nothing written and the invite still open. | a user with `role` = the invite's, then `finishFirstFactor` |
 | Sign-up | `signUp ∋ google`, not the owner email, and claim 5 → `signUpRole`; else `invite_required` (an invite-only site) or `signup_disabled` | a user with `role = signUpRole`, then `finishFirstFactor` |
-| Link | The link's session is live, the state's user and at most 600 s old (else `link_session_ended`); the claim checks; the email equals the session's (else `email_does_not_match`); `(google, sub)` isn't another user's (else `already_linked`); the user has no Google account | `pages.afterSignIn#linked=google` |
+| Link | The link's session is live, the state's user and at most 600 s old (else `link_session_ended`); the claim checks; the email equals the session's (else `email_does_not_match`); `(google, sub)` isn't another user's (else `already_linked`); the user has no Google account yet (else `already_linked`) | `pages.afterSignIn#linked=google` |
 
 Rows written on both branches: `account.providerId = "google"`, `accountId = sub`; **no tokens**: every token column, both expiries and `scope` are null, also after a later sign-in and a repeated link. A new user gets `emailVerified = true`, `name` = the role label and `image` = null, never Google's name or picture.
 
@@ -591,7 +601,7 @@ There are no invite or setup tables: invites are typed `verification` rows, and 
 **Stored formats** (MUST; `vectors/`):
 - **Password:** Better Auth's scrypt (N=16384, r=16, p=1, dkLen 64) over the UTF-8 of NFKC(password), stored `<salt>:<key>`, the salt being the hex text of 16 random bytes, used as UTF-8 text, never decoded (`password.json`). NFKC must match Node 26's (Unicode 17) on every code point (`nfkc-node.txt`).
 - **Encryption:** Better Auth's XChaCha20-Poly1305 under SHA-256(secret), lowercase hex of `nonce ‖ ciphertext ‖ tag`; a `$ba$` envelope is refused (`encryption.json`).
-- **TOTP:** a 32-character secret from `a-z0-9A-Z-_`; HMAC-SHA1 over its UTF-8, 6 digits, 30 s steps, ±1 step. Readers also accept `base32:<secret>`, keyed with the decoded bytes; writers never write it (`otpauth.json`).
+- **TOTP:** a 32-character secret from `a-z0-9A-Z-_`; HMAC-SHA1 over its UTF-8, 6 digits, 30 s steps, ±1 step. Readers also accept `base32:<secret>`, keyed with the bytes RFC 4648 base32 decodes, without padding and in either case; writers never write it (`otpauth.json`).
 - **Backup codes:** 10 codes `xxxxx-xxxxx` of letters and digits, stored as encrypted JSON.
 - **Verification identifiers:** `invite:` and `pending:` identifiers stored as `base64url-nopad(SHA-256(UTF-8 identifier))`, Better Auth's hashed form; other identifiers plain.
 - **Pending and invite values:** the typed JSON of the pending row and of `invite-rows.json`, in that key order.
@@ -603,7 +613,7 @@ There are no invite or setup tables: invites are typed `verification` rows, and 
 - `0001`, `0002`: Better Auth's base and the sign-in log, byte for byte as the TypeScript repo shipped them before the library.
 - `0003`: the `role` column (default `''`, which fails closed under the role check) and `authEvent.account`.
 - `0004`: `twoFactor.lastAcceptedStep`.
-- `0005`: unique `twoFactor("userId")`, `account("providerId","accountId")` and `account("userId","providerId")`: one factor per user, one user per Google account, one Google account per user.
+- `0005`: unique `twoFactor("userId")`, `account("providerId","accountId")` and `account("userId","providerId")`: one factor per user, one user per Google account, one Google account per user. It drops `twoFactor_userId_idx` and `account_userId_idx`, which the first and third cover.
 - `0006`: `locksmithSite`.
 - `0007`: the OIDC tables, shared so the ledger is the same on both branches and a site can switch while OIDC is off.
 - After the files, `migrate` reconciles two objects from config, in one transaction, with the same DDL text on both branches, changing each only when its definition differs: `alter table "user" add constraint "user_role_check" check ("role" in ('<role>', …))`, the roles in config order, and, only with an owner, `create unique index "user_one_owner_idx" on "user" ("role") where "role" = '<ownerRole>'`. It refuses, with counts per role, while rows hold a role the config doesn't list.
@@ -618,8 +628,13 @@ There are no invite or setup tables: invites are typed `verification` rows, and 
 
 ## Log, alerts, events
 
-- **`authEvent`** logs R4-R16: own rows for answers past the budget or a valid cookie or invite, and counted rows for the rest, bucketed `<subnet>|<path>|<status>|<code>|<role>|<hour>`, 50 new counted rows an hour, then shared rows. `account` is a role name or null. It never holds an email, user id, body, code, token, state or claim. `ipAddress` is canonical or null; `userAgent` is cut to 256.
+- **`authEvent`** logs the routes `routes.json` marks `logged` (R4-R16). Steps 0-7 of the pre-filter are never logged. The answer waits for its row; a failed write still answers.
+  - **Own rows** (`bucket` null, `count` 1) for: every R4 answer past the signIn budget but a 429; every R5 and R6 answer that is a 200 or used one of the pending row's tries; every R7, R8 and R9 answer past a valid invite; every R15 and R16 answer past a valid pending row; every R13 outcome once Better Auth's state check has passed.
+  - **Counted rows** for every other logged answer: the bucket is `<subnet or no-trusted-ip>|<path>|<status>|<code>|<role>|<hour>`, `<code>` and `<role>` empty when null and `<hour>` = floor(epoch ms / 3,600,000). A row is made once, with `count` 1, and each later answer in the bucket adds 1. At most 50 new counted rows an hour, through the `sign-in-log|counted-rows|<hourEnd>` slot (`<hourEnd>` the hour's end in epoch ms); past that, the bucket is `*|<path>|<status>|<code>|<role>|<hour>`, with `ipAddress` and `userAgent` null.
+  - `path` is relative to `basePath`. `code` is the answer's code, or null on a 200. For R13 it is the fragment's error code, or `SIGNED_IN`, `SIGNED_UP`, `TOTP_CODE`, `TOTP_SETUP` or `LINKED` (`errors.json`, `logCodes`).
+  - `account` is a role name or null. It never holds an email, user id, body, code, token, state or claim. `ipAddress` is canonical or null; `userAgent` is cut to 256.
 - **Built-in alerts** need mail and `alerts.to`: a sign-in for an alert role, the first wrong code in an hour, a new account, Google linked, Google unlinked by the CLI, TOTP set up, TOTP cleared, TOTP enrolled by the CLI. Subjects are `<subject> — <siteName>`. Each send waits at most 3 s inside the request; a send still running then is cancelled, counts as failed and gives its slot back.
+- **Account mail:** with mail and `mail.notifyAccount` (default true), the account's own address is mailed when Google is linked (R13) and when TOTP is set up in the browser (R16), with or without `alerts.to`, under the same 3 s cap.
 - **Events:**
 
   | `type` | Fields (plus `at`, `ip`, `userAgent`) |
@@ -662,7 +677,7 @@ There are no invite or setup tables: invites are typed `verification` rows, and 
 | `check` | Read-only: V-verdicts, the fingerprint, relaxations, migrations, the column snapshot, the `$ba$` count, unlisted roles, config roles against `user_role_check` and `user_one_owner_idx`, the owner row, the site row against this shell's secret, I4 violations, stuck accounts and their path, the Google-account count, and the TOTP warnings (Config). On Kotlin, an OIDC-only problem (V27). |
 | `owner create` | Password sites: password, TOTP if the owner role needs it, sign out everywhere, backup codes, the live check. Google-only sites: a 7-day owner invite. |
 | `owner reset [--new-secret]`, `owner check`, `owner sign-out` | Sign-out also ends pending steps. |
-| `invite create <email> [--role R] [--send]` | Refused when `signUp ∌ invite`, for the owner email, for existing accounts, for roles that can't be invited, and for an email that isn't plain ASCII. `--send` mails the link and needs mail. |
+| `invite create <email> [--role R] [--send]` | Refused when `signUp ∌ invite`, for the owner email, for existing accounts, for roles that can't be invited, and for an email that fails the new-email rule. `--send` mails the link and needs mail. |
 | `invite list`, `invite cancel <email>` | — |
 | `account role <email> <role>` | Never to or from the owner role. Shows the account's sign-in methods and asks for a typed confirmation. Rewrites `user.name` to the new role's label. Ends sessions and pending steps. |
 | `account sign-out <email>`, `account remove <email>` | Typed confirmation; ends pending steps. |
@@ -680,11 +695,12 @@ There are no invite or setup tables: invites are typed `verification` rows, and 
 
 | File | What it pins |
 |---|---|
-| `nfkc-node.txt` | The runtime that made it (Node, ICU, Unicode) and the SHA-256 over every code point from 0 to 0x10FFFF except the surrogates of: the 4-byte big-endian code point, the 4-byte big-endian length of the UTF-8 of its NFKC form, then that UTF-8. A runtime whose NFKC gives another digest can't hash passwords the same way. |
+| `nfkc-node.txt` | The runtime that made it (Node, ICU, Unicode) and one SHA-256 digest over every code point from 0 to 0x10FFFF but the surrogates, each written as its 4-byte big-endian value, the 4-byte big-endian length of the UTF-8 of its NFKC form, and that UTF-8. A runtime whose NFKC gives another digest can't hash passwords the same way. |
+| `email.json` | the account email rule and the new-email rule, accepted and refused |
 | `ip-normalize.json` | `canonical`, `subnet`, the address `trustProxyHops` picks, and the per-IP key |
 | `callback-query.json` | R13's query reader |
 | `google-claims.json` | the claim checks, and which ID tokens decode |
-| `otpauth.json` | otpauth URIs with a space and a `&` in the issuer, and TOTP codes |
+| `otpauth.json` | otpauth URIs with a space and a `&` in the issuer, and TOTP codes, `base32:` secrets in either case included |
 | `cookie-signature.json` | signed cookie values, and the ones a reader refuses |
 | `pending-rows.json` | pending identifiers, their stored hashes, values, and refused values |
 | `invite-rows.json` | invite tokens, identifiers, hashes, links, values, and refused values |

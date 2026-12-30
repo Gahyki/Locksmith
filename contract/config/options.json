@@ -1,7 +1,7 @@
 {
-  "description": "Every config key, where it may come from, its rule and default, whether it is secret-class (V22: never in the settings file) and whether the fingerprint records it. homes: file is locksmith.json, env the env name given, code a part passed in code. A key in two homes with different values is V23. Any key not listed here, at any level, is V19.",
+  "description": "Every config key, where it may come from, its rule and default, whether it is secret-class (V22: never in the settings file) and whether the fingerprint records it. homes: file is locksmith.json, env the env name given, code a part passed in code. A key in two homes with different values is V23. Any key not listed here, at any level, is V19, and so is a listed key in the settings file without file among its homes, unless it is secret-class (V22).",
   "valueRules": {
-    "integer": "In the file a JSON integer; in env text matching ^(0|[1-9][0-9]{0,8})$. Then the key's range (V14).",
+    "integer": "In the file a JSON number whose text matches ^(0|[1-9][0-9]{0,8})$, so 10.0, 1e1 and -1 are refused; in env text matching the same pattern. Then the key's range. A failure of either is V14.",
     "boolean": "In the file true or false; in env exactly the text true or false.",
     "list": "In the file a JSON array; in env comma-separated with no spaces. No duplicates. A set's order doesn't matter.",
     "string": "Nothing is trimmed. A value holding U+FFFD or an unpaired UTF-16 surrogate is refused (vectors/surrogate-refusal.json).",
@@ -146,7 +146,7 @@
       ],
       "env": "LOCKSMITH_OWNER_EMAIL",
       "type": "string",
-      "rule": "the new-email rule, plain ASCII (V9)",
+      "rule": "the new-email rule (V9); recorded and compared ASCII-lowercased",
       "default": null,
       "fingerprint": true
     },
@@ -229,7 +229,7 @@
         "file"
       ],
       "type": "string",
-      "rule": "a lowercase domain (V15)",
+      "rule": "a lowercase domain: what follows the @ of an address the new-email rule accepts, with no upper-case letter (V15)",
       "default": null,
       "fingerprint": true
     },
@@ -244,7 +244,7 @@
       "fingerprint": true
     },
     {
-      "key": "mail",
+      "key": "mail.transport",
       "homes": [
         "env",
         "code"
@@ -258,7 +258,7 @@
         "LOCKSMITH_MAIL_FROM"
       ],
       "type": "transport",
-      "rule": "the SMTP env names, or a Mailer in code, not both (V23). What counts as given is in CONTRACT.md (Config, V2). LOCKSMITH_SMTP_PASSWORD is secret-class.",
+      "rule": "the SMTP env names, or a Mailer in code, not both (V23). Set when any of its env names is non-empty: then LOCKSMITH_SMTP_HOST, LOCKSMITH_SMTP_PORT, LOCKSMITH_SMTP_USER, LOCKSMITH_SMTP_PASSWORD and LOCKSMITH_MAIL_FROM are all non-empty, LOCKSMITH_MAIL_FROM passes the new-email rule and LOCKSMITH_SMTP_SECURE is true or false when set (V10); LOCKSMITH_SMTP_PORT is 1-65535 (V14). TLS is on with LOCKSMITH_SMTP_SECURE=true or on port 465. What counts as mail is in CONTRACT.md (Config, What counts as mail). LOCKSMITH_SMTP_PASSWORD is secret-class.",
       "default": null,
       "secret": [
         "LOCKSMITH_SMTP_PASSWORD"
@@ -271,6 +271,7 @@
         "file"
       ],
       "type": "boolean",
+      "rule": "with mail, also mails the account's own address when Google is linked and when TOTP is set up in the browser (R16)",
       "default": true,
       "fingerprint": true
     },
@@ -282,7 +283,7 @@
       ],
       "env": "LOCKSMITH_ALERT_TO",
       "type": "string",
-      "rule": "one address; needs mail (V6)",
+      "rule": "one address, which passes the new-email rule; needs mail (V6)",
       "default": null,
       "fingerprint": true
     },
@@ -456,7 +457,7 @@
         "file"
       ],
       "type": "object",
-      "rule": "Kotlin only. On TypeScript any oidc key is V24 and throws. On Kotlin it needs the Oidc() option too (V24).",
+      "rule": "Kotlin only. On TypeScript any oidc part, the LOCKSMITH_OIDC_* env names included, is V24 and throws. On Kotlin the block and the Oidc() option come together, and the env names need both (V24).",
       "default": null,
       "fingerprint": "{basePath, option}, see CONTRACT.md (Fingerprint)"
     },
@@ -501,7 +502,7 @@
         "file"
       ],
       "type": "set",
-      "rule": "bare https origins (guard 7)",
+      "rule": "bare https origins, trusted next to baseURL's",
       "fingerprint": true
     },
     {
@@ -514,7 +515,7 @@
         300,
         2592000
       ],
-      "rule": "guard 11",
+      "rule": "a session lifetime other than 86400 s",
       "fingerprint": true
     },
     {
@@ -531,7 +532,7 @@
         "signUp",
         "social"
       ],
-      "rule": "guard 9; per-IP limits stay",
+      "rule": "the budgets of routes.json to switch off; per-IP limits stay",
       "fingerprint": true
     },
     {
@@ -544,7 +545,7 @@
         8,
         128
       ],
-      "rule": "guard 8",
+      "rule": "the password minimum, with a floor of 8 where password.minLength's is 12",
       "fingerprint": true
     },
     {
@@ -553,7 +554,7 @@
         "file"
       ],
       "type": "string",
-      "rule": "baseURL's host or a parent of it (guard 11)",
+      "rule": "baseURL's host or a parent of it, written as the cookies' Domain",
       "fingerprint": true
     },
     {
@@ -562,7 +563,7 @@
         "code"
       ],
       "type": "pool",
-      "rule": "the consumer's pool or DataSource instead of database.url (guard 8)",
+      "rule": "the consumer's pool or DataSource instead of database.url",
       "fingerprint": false
     },
     {
@@ -650,22 +651,22 @@
     "V7": "signUp empty and no owner: no way to make an account",
     "V8": "the role rules",
     "V9": "owner.email passes the new-email rule",
-    "V10": "the baseURL, secret and database.url rules",
+    "V10": "the baseURL, secret, database.url and SMTP env rules",
     "V11": "BETTER_AUTH_SECRETS or BETTER_AUTH_TRUSTED_ORIGINS is defined in the environment",
     "V12": "the character rules of siteName, the TOTP issuer, cookiePrefix and role labels",
     "V13": "the basePath and pages rules",
-    "V14": "a value out of its range",
+    "V14": "a value out of its range, or an integer that fails the integer rule",
     "V15": "google.hostedDomain is a lowercase domain",
     "V16": "the TOTP module with setup at-sign-in while no role needs TOTP",
     "V18": "an unknown relax key, or one failing its own rule",
-    "V19": "an unknown key at any level",
+    "V19": "an unknown key at any level, or a listed key in the settings file that has no file home and isn't secret-class",
     "V20": "signIn ∋ google while googleRoles is empty and linking is off",
     "V21": "warning: google.hostedDomain with signUp ∋ password",
     "V22": "a secret-class key in the settings file",
     "V23": "a key given in two parts with different values",
-    "V24": "TypeScript: any oidc key, a throw whatever onInvalid says. Kotlin: the oidc block without the Oidc() option, or the option without the block",
+    "V24": "TypeScript: any oidc part, the LOCKSMITH_OIDC_* env names included, a throw whatever onInvalid says. Kotlin: the oidc block without the Oidc() option, the option without the block, or the LOCKSMITH_OIDC_* env names without both",
     "V25": "requiredFor empty, or naming a role that isn't listed",
-    "V26": "Kotlin: oidc.basePath fails its pattern, overlaps basePath, or is or sits under a page",
+    "V26": "oidc.basePath fails its pattern, overlaps basePath, or is or sits under a page",
     "V27": "Kotlin: with the block and the option, a missing, blank or unparsable OIDC secret turns only OIDC off"
   },
   "readers": {

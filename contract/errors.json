@@ -206,16 +206,15 @@
     ]
   },
   "betterAuthErrors": {
-    "description": "On TypeScript: Better Auth 1.7.30's callback error codes and the fragment code each becomes. unable_to_link_account depends on the flow. Any code not listed becomes oauth_failed.",
+    "description": "On TypeScript: what the next-step layer makes of the ?error= code Better Auth 1.7.30 redirects R13 with. When the request's own query carried error (Google's), R13 step 5 decides, whatever Better Auth redirects with. Otherwise a code on the fragment list keeps its name: Locksmith's own hooks raise only those, and Better Auth raises state_mismatch, email_does_not_match and account_not_linked itself. A code in map becomes its value (unable_to_link_account by the flow), and any other code becomes oauth_failed.",
     "map": {
-      "state_mismatch": "state_mismatch",
       "state_security_mismatch": "state_mismatch",
       "state_not_found": "state_mismatch",
       "state_invalid": "state_mismatch",
       "invalid_code": "oauth_failed",
       "unable_to_get_user_info": "oauth_failed",
+      "email_not_found": "unsupported_email",
       "account_already_linked_to_different_user": "already_linked",
-      "email_does_not_match": "email_does_not_match",
       "unable_to_create_user": "server_error",
       "unable_to_create_session": "server_error",
       "internal_server_error": "server_error",
@@ -225,5 +224,15 @@
       }
     },
     "otherwise": "oauth_failed"
+  },
+  "logCodes": {
+    "description": "The other UPPER_SNAKE values authEvent.code holds: R13's outcomes that aren't errors (CONTRACT.md, Log, alerts, events). They are never an answer's code.",
+    "list": [
+      "SIGNED_IN",
+      "SIGNED_UP",
+      "TOTP_CODE",
+      "TOTP_SETUP",
+      "LINKED"
+    ]
   }
 }

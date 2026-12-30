@@ -1,5 +1,5 @@
 {
-  "description": "better-call 1.4.6's signed cookies, as Better Auth 1.7.30 sets them. The Set-Cookie value is encodeURIComponent(value + \".\" + base64(HMAC-SHA256(UTF-8 secret, UTF-8 value))). A reader decodes it, splits at the last dot, needs a value of at least one character and a signature of exactly 44 characters ending in =, and compares the HMAC in constant time. The signature covers the value only, never the cookie name.",
+  "description": "Signed cookies as Better Auth 1.7.30's endpoints set them (better-call 1.4.6's setSignedCookie). The Set-Cookie value is encodeURIComponent(value + \".\" + base64(HMAC-SHA256(UTF-8 secret, UTF-8 value))). A reader decodes it, splits at the last dot, needs a value of at least one character and a signature of exactly 44 characters ending in =, and compares the HMAC in constant time. The signature covers the value only, never the cookie name.",
   "secret": "contract-vector-secret-0123456789-abcdef",
   "accepted": [
     {

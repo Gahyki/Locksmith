@@ -5,20 +5,31 @@ import { isIP } from "node:net";
 import { test } from "node:test";
 import { isValidIP, normalizeIP } from "@better-auth/core/utils/ip";
 import { base32 } from "@better-auth/utils/base32";
+import { base64Url } from "@better-auth/utils/base64";
+import { createHash as betterAuthHash } from "@better-auth/utils/hash";
+import { createAuthEndpoint } from "better-auth/api";
 import { symmetricDecrypt, verifyPassword } from "better-auth/crypto";
-import { createInternalContext } from "better-call";
-import { decodeJwt } from "jose";
+import { google } from "better-auth/social-providers";
 import * as z from "zod";
 
 const vector = (name: string) => JSON.parse(readFileSync(new URL(`../../../contract/vectors/${name}`, import.meta.url), "utf8"));
 
-/** Better Auth's stored form of a hashed verification identifier, written out again. */
-const hashed = (identifier: string) => createHash("sha256").update(identifier, "utf8").digest("base64url");
+/** Better Auth's hashed verification identifier, as its default key hasher makes it. */
+async function hashed(identifier: string) {
+  const digest = await betterAuthHash("SHA-256").digest(new TextEncoder().encode(identifier));
+  return base64Url.encode(new Uint8Array(digest), { padding: false });
+}
 
-/** A signed cookie's value as better-call reads it, or null / false when refused. */
+/** A signed cookie's value as a Better Auth endpoint reads it, or null when refused. */
 async function readSigned(cookie: string, secret: string) {
-  const context = await createInternalContext({ headers: new Headers({ cookie: `c=${cookie}` }) }, { options: { method: "GET" }, path: "/" });
-  return context.getSignedCookie("c", secret);
+  const endpoint = createAuthEndpoint("/read", { method: "GET" }, async (ctx) => ({ value: await ctx.getSignedCookie("c", secret) }));
+  return (await endpoint({ headers: new Headers({ cookie: `c=${cookie}` }), context: {} })).value;
+}
+
+/** The ID-token payload Better Auth's Google provider reads; it throws when the token doesn't decode. */
+async function googlePayload(idToken: string) {
+  const info = await google({ clientId: "contract", clientSecret: "contract" }).getUserInfo({ idToken });
+  return info?.data;
 }
 
 /** RFC 4226's HOTP, for checking the TOTP codes without Better Auth. */
@@ -63,7 +74,7 @@ test("encryption: Better Auth decrypts each case, the layout is nonce, ciphertex
   for (const { stored } of refused) await assert.rejects(symmetricDecrypt({ key: secret, data: stored }));
 });
 
-test("cookie signature: better-call reads every accepted value and refuses the rest", async () => {
+test("cookie signature: a Better Auth endpoint reads every accepted value and refuses the rest", async () => {
   const { secret, accepted, refused } = vector("cookie-signature.json");
   for (const { value, cookie, signature } of accepted) {
     assert.equal(await readSigned(cookie, secret), value);
@@ -99,7 +110,7 @@ test("pending rows: Better Auth's identifier hash, values a reader accepts, setu
   const pattern = new RegExp(identifierPattern);
   for (const { identifier, storedIdentifier, value } of rows) {
     assert.match(identifier, pattern);
-    assert.equal(storedIdentifier, hashed(identifier));
+    assert.equal(storedIdentifier, await hashed(identifier));
     assert.ok(pendingValue(value), value);
     const row = JSON.parse(value);
     if (row.setup) {
@@ -139,7 +150,7 @@ test("invite rows: tokens, Better Auth's identifier hash, links, values a reader
   for (const { token, identifier, storedIdentifier, link, value } of rows) {
     assert.match(token, new RegExp(tokenPattern));
     assert.equal(identifier, `invite:${token}`);
-    assert.equal(storedIdentifier, hashed(identifier));
+    assert.equal(storedIdentifier, await hashed(identifier));
     assert.equal(link, `https://acme.example/sign-in#invite=${token}`);
     assert.ok(inviteValue(value), value);
     assert.ok(value.startsWith('{"kind":"invite",'));
@@ -164,7 +175,7 @@ test("otpauth: both issuer parts percent-encoded, the secret's base32, and TOTP 
   }
   assert.ok(uris.some(({ issuer }: { issuer: string }) => issuer.includes(" ")) && uris.some(({ issuer }: { issuer: string }) => issuer.includes("&")));
   for (const { stored, time, step, code } of codes) {
-    const key = stored.startsWith("base32:") ? Buffer.from(base32.decode(stored.slice(7))) : Buffer.from(stored, "utf8");
+    const key = stored.startsWith("base32:") ? Buffer.from(base32.decode(stored.slice(7).toUpperCase())) : Buffer.from(stored, "utf8");
     assert.equal(step, Math.floor(time / 30_000));
     assert.equal(code, hotp(key, step), `${stored} at ${time}`);
   }
@@ -172,6 +183,8 @@ test("otpauth: both issuer parts percent-encoded, the secret's base32, and TOTP 
     codes.slice(0, 4).map(({ code }: { code: string }) => code),
     ["287082", "081804", "005924", "279037"],
   );
+  const base32Codes = codes.filter(({ stored }: { stored: string }) => stored.startsWith("base32:"));
+  assert.ok(base32Codes.some(({ stored }: { stored: string }) => /[a-z]/.test(stored.slice(7))) && base32Codes.every(({ code }: { code: string }) => code === codes[0].code));
 });
 
 test("ip-normalize: Better Auth's normalizeIP agrees on every address it accepts, and forwarded picks the hops-th from the right", () => {
@@ -243,29 +256,50 @@ test("callback query: the rule, written again, gives every case, and URLSearchPa
 
 type Context = { flow: string; invite: boolean; hostedDomain: string | null; anyVerifiedEmail: boolean };
 
-/** The five claim checks, written again from their rule. */
+/** The claim checks, written again from their rule. */
 function checkClaims(claims: Record<string, unknown>, context: Context) {
-  if (claims.email_verified !== true) return "email_not_verified";
   const email = claims.email;
-  if (typeof email !== "string" || !/^[\x21-\x7e]+$/.test(email) || !z.email().safeParse(email).success) return "unsupported_email";
+  if (typeof email !== "string" || email === "") return "unsupported_email";
+  if (claims.email_verified !== true) return "email_not_verified";
+  if (!/^[\x21-\x7e]+$/.test(email) || !z.email().safeParse(email).success) return "unsupported_email";
   if (context.hostedDomain !== null && claims.hd !== context.hostedDomain) return "wrong_domain";
   if (typeof claims.sub !== "string" || !/^[\x21-\x7e]{1,255}$/.test(claims.sub)) return "oauth_failed";
   if (context.flow === "create-user" && !context.invite && !context.anyVerifiedEmail) {
     const domain = email.slice(email.lastIndexOf("@") + 1).toLowerCase();
-    if (domain !== "gmail.com" && domain !== "googlemail.com" && typeof claims.hd !== "string") return "signup_disabled";
+    const carriesHd = typeof claims.hd === "string" && claims.hd !== "";
+    if (domain !== "gmail.com" && domain !== "googlemail.com" && !carriesHd) return "signup_disabled";
   }
   return "ok";
 }
 
-test("google claims: the checks, written again, give every case; jose decodes exactly the ID tokens that aren't server_error", () => {
+test("google claims: the checks, written again, give every case; Better Auth's Google provider decodes exactly the ID tokens that aren't server_error", async () => {
   const { claims, idTokens } = vector("google-claims.json");
   for (const { name, claims: payload, context, result } of claims) assert.equal(checkClaims(payload, context), result, name);
   const results = new Set(claims.map(({ result }: { result: string }) => result));
   for (const code of ["ok", "email_not_verified", "unsupported_email", "wrong_domain", "oauth_failed", "signup_disabled"]) assert.ok(results.has(code), code);
   for (const { name, idToken, result, claims: payload } of idTokens) {
-    if (result === "server_error") assert.throws(() => decodeJwt(idToken), name);
-    else assert.deepEqual(decodeJwt(idToken), payload, name);
+    if (result === "server_error") await assert.rejects(googlePayload(idToken), name);
+    else assert.deepEqual(await googlePayload(idToken), payload, name);
   }
+});
+
+/** The new-email rule, written again from its words. */
+function isNewEmail(email: string) {
+  if (email.length > 254 || !z.email().safeParse(email).success) return false;
+  const at = email.indexOf("@");
+  const labels = email.slice(at + 1).split(".");
+  return at <= 64 && labels.slice(0, -1).every((label) => /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(label)) && /^[A-Za-z]{2,63}$/.test(labels.at(-1) ?? "");
+}
+
+test("email: zod gives every account-rule result, the new-email rule written again gives the rest, and only plain ASCII passes", () => {
+  const { cases } = vector("email.json");
+  for (const { email, account, newEmail, why } of cases) {
+    assert.equal(z.email().safeParse(email).success, account, why);
+    assert.equal(isNewEmail(email), newEmail, why);
+    if (account) assert.match(email, /^[\x21-\x7e]+$/, why);
+  }
+  assert.ok(cases.some(({ account, newEmail }: { account: boolean; newEmail: boolean }) => account && !newEmail));
+  assert.ok(cases.some(({ email, newEmail }: { email: string; newEmail: boolean }) => newEmail && email.length === 254));
 });
 
 test("surrogate refusal: refused exactly when the string holds U+FFFD or doesn't survive UTF-8", () => {

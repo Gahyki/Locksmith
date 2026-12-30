@@ -3,8 +3,9 @@
 import { createHash, scryptSync } from "node:crypto";
 import { base32 } from "@better-auth/utils/base32";
 import { createOTP } from "@better-auth/utils/otp";
+import { createAuthEndpoint } from "better-auth/api";
 import { symmetricEncrypt } from "better-auth/crypto";
-import { serializeSignedCookie } from "better-call";
+import * as z from "zod";
 import { base64url, sha256 } from "./canonical.mjs";
 import { canonical as canonicalIp, clientAddress, subnet } from "./ip.mjs";
 import { withPinnedRandom } from "./pinnedRandom.mjs";
@@ -81,8 +82,13 @@ const BACKUP_CODES = [
 export async function cookieSignatureVectors() {
   /** @param {string} value @param {string} secret */
   const signed = async (value, secret) => {
-    const header = await serializeSignedCookie("c", value, secret);
-    return header.slice(2).split(";")[0];
+    // An endpoint of Better Auth's own, so the cookie is signed the way its routes sign theirs.
+    const endpoint = createAuthEndpoint("/sign", { method: "GET" }, async (ctx) => {
+      await ctx.setSignedCookie("c", value, secret);
+      return null;
+    });
+    const { headers } = await endpoint({ returnHeaders: true, context: {} });
+    return (headers.get("set-cookie") ?? "").slice(2).split(";")[0];
   };
   const values = ["S3ss10nT0kenAbCdEfGhIjKlMnOpQrSt", "pending:Pq7Rs8Tu9Vw0Xy1Za2Bc", "St4te-Value_0123456789abcdefghij", "with.a.dot"];
   const accepted = [];
@@ -106,7 +112,7 @@ export async function cookieSignatureVectors() {
   ];
   return {
     description:
-      "better-call 1.4.6's signed cookies, as Better Auth 1.7.30 sets them. The Set-Cookie value is encodeURIComponent(value + \".\" + base64(HMAC-SHA256(UTF-8 secret, UTF-8 value))). A reader decodes it, splits at the last dot, needs a value of at least one character and a signature of exactly 44 characters ending in =, and compares the HMAC in constant time. The signature covers the value only, never the cookie name.",
+      "Signed cookies as Better Auth 1.7.30's endpoints set them (better-call 1.4.6's setSignedCookie). The Set-Cookie value is encodeURIComponent(value + \".\" + base64(HMAC-SHA256(UTF-8 secret, UTF-8 value))). A reader decodes it, splits at the last dot, needs a value of at least one character and a signature of exactly 44 characters ending in =, and compares the HMAC in constant time. The signature covers the value only, never the cookie name.",
     secret: SECRET,
     accepted,
     refused,
@@ -205,19 +211,20 @@ export async function otpauthVectors() {
     { stored: rfc, time: 1_234_567_890_000 },
     { stored: rfc, time: 2_000_000_000_000 },
     { stored: `base32:${base32.encode(rfc, { padding: false })}`, time: 59_000 },
+    { stored: `base32:${base32.encode(rfc, { padding: false }).toLowerCase()}`, time: 59_000 },
     { stored: TOTP_SECRET, time: Date.UTC(2026, 0, 1) },
     { stored: TOTP_SECRET, time: Date.UTC(2026, 0, 1) + 29_999 },
     { stored: TOTP_SECRET, time: Date.UTC(2026, 0, 1) + 30_000 },
   ];
   const codes = [];
   for (const { stored, time } of codeCases) {
-    const key = stored.startsWith("base32:") ? base32.decode(stored.slice("base32:".length)) : stored;
+    const key = stored.startsWith("base32:") ? base32.decode(stored.slice("base32:".length).toUpperCase()) : stored;
     const step = Math.floor(time / 30_000);
     codes.push({ stored, time, step, code: await createOTP(key).hotp(step) });
   }
   return {
     description:
-      "otpauth://totp/<enc(issuer)>:<enc(email)>?secret=<base32 of the secret's UTF-8, no padding>&issuer=<enc(issuer)>&digits=6&period=30, enc = encodeURIComponent, so a space is %20 in both places (Better Auth's own URL writes + in the query). TOTP: HMAC-SHA1 keyed with the UTF-8 of the stored secret, or with the base32-decoded bytes when it starts with base32:, 6 digits, 30 s steps, step = floor(epoch ms / 30000). The first four codes are RFC 6238's SHA-1 vectors cut to 6 digits.",
+      "otpauth://totp/<enc(issuer)>:<enc(email)>?secret=<base32 of the secret's UTF-8, no padding>&issuer=<enc(issuer)>&digits=6&period=30, enc = encodeURIComponent, so a space is %20 in both places (Better Auth's own URL writes + in the query). TOTP: HMAC-SHA1 keyed with the UTF-8 of the stored secret, or with the bytes RFC 4648 base32 decodes, without padding and in either case, when it starts with base32:, 6 digits, 30 s steps, step = floor(epoch ms / 30000). The first four codes are RFC 6238's SHA-1 vectors cut to 6 digits.",
     uris,
     codes,
   };
@@ -357,7 +364,7 @@ export function googleClaimVectors() {
       .join(".");
   return {
     description:
-      "The Google claim checks, on the decoded ID-token payload, in this order; the first that fails names the fragment code. 1: email_verified is the JSON boolean true, else email_not_verified. 2: email is a string of printable ASCII (^[\\x21-\\x7e]+$) that passes the account email rule (zod 4.6.7's z.email()), else unsupported_email. 3: with google.hostedDomain set, hd equals it, else wrong_domain. 4: sub is a string of 1-255 printable ASCII characters other than space (^[\\x21-\\x7e]{1,255}$), else oauth_failed. 5: when a user is created without an invite (flow create-user, invite false) and relax.googleSignUpAnyVerifiedEmail is off, Google is authoritative for the email: its domain, ASCII-lowercased, is gmail.com or googlemail.com, or the token carries hd; else signup_disabled. The signature is never checked. An ID token that doesn't decode to a JSON object is server_error; the signature segment is never read.",
+      "The Google claim checks, on the decoded ID-token payload; the first that fails names the fragment code. First, an email that isn't a non-empty string is unsupported_email. Then, in this order, 1: email_verified is the JSON boolean true, else email_not_verified. 2: email is a string of printable ASCII (^[\\x21-\\x7e]+$) that passes the account email rule (zod 4.6.7's z.email()), else unsupported_email. 3: with google.hostedDomain set, hd is a string equal to it, else wrong_domain. 4: sub is a string of 1-255 printable ASCII characters other than space (^[\\x21-\\x7e]{1,255}$), else oauth_failed. 5: when a user is created without an invite (flow create-user, invite false) and relax.googleSignUpAnyVerifiedEmail is off, Google is authoritative for the email: its domain, ASCII-lowercased, is gmail.com or googlemail.com, or the token carries hd as a non-empty string; else signup_disabled. The signature is never checked. An ID token that doesn't decode to a JSON object is server_error; only the payload segment is read, never the header or the signature.",
     claims: [
       item("a Gmail sign-in", base, signIn, "ok"),
       item("email_verified false", { ...base, email_verified: false }, signIn, "email_not_verified"),
@@ -371,6 +378,11 @@ export function googleClaimVectors() {
       item("a space", { ...base, email: "ana @gmail.com" }, signIn, "unsupported_email"),
       item("no top-level domain", { ...base, email: "ana@localhost" }, signIn, "unsupported_email"),
       item("email missing", { sub: base.sub, email_verified: true }, signIn, "unsupported_email"),
+      item("email missing before rule 1", { sub: base.sub, email_verified: false }, signIn, "unsupported_email"),
+      item("email empty before rule 1", { ...base, email: "", email_verified: false }, signIn, "unsupported_email"),
+      item("email null before rule 1", { ...base, email: null, email_verified: "true" }, { ...signIn, flow: "link" }, "unsupported_email"),
+      item("email not a string before rule 1", { ...base, email: ["ana@gmail.com"], email_verified: false }, signIn, "unsupported_email"),
+      item("email 0 before rule 1", { ...base, email: 0, email_verified: false }, signIn, "unsupported_email"),
       item("email not a string", { ...base, email: ["ana@gmail.com"] }, signIn, "unsupported_email"),
       item("upper case is ASCII", { ...base, email: "Ana.Lee@Gmail.com" }, signIn, "ok"),
       item("the hosted domain", { ...base, email: "ana@acme.example", hd: "acme.example" }, { ...signIn, hostedDomain: "acme.example" }, "ok"),
@@ -379,6 +391,9 @@ export function googleClaimVectors() {
       item("hd in another case", { ...base, email: "ana@acme.example", hd: "Acme.example" }, { ...signIn, hostedDomain: "acme.example" }, "wrong_domain"),
       item("rule 2 before rule 3", { ...base, email: "änne@acme.example" }, { ...signIn, hostedDomain: "acme.example" }, "unsupported_email"),
       item("hd without a hosted domain", { ...base, email: "ana@acme.example", hd: "acme.example" }, signIn, "ok"),
+      item("hd null with a hosted domain", { ...base, email: "ana@acme.example", hd: null }, { ...signIn, hostedDomain: "acme.example" }, "wrong_domain"),
+      item("hd a number with a hosted domain", { ...base, email: "ana@acme.example", hd: 1 }, { ...signIn, hostedDomain: "acme.example" }, "wrong_domain"),
+      item("hd empty with a hosted domain", { ...base, email: "ana@acme.example", hd: "" }, { ...signIn, hostedDomain: "acme.example" }, "wrong_domain"),
       item("sub empty", { ...base, sub: "" }, signIn, "oauth_failed"),
       item("sub 255 characters", { ...base, sub: "1".repeat(255) }, signIn, "ok"),
       item("sub 256 characters", { ...base, sub: "1".repeat(256) }, signIn, "oauth_failed"),
@@ -391,6 +406,9 @@ export function googleClaimVectors() {
       item("open sign-up with Gmail in upper case", { ...base, email: "Ana@GMAIL.COM" }, signUp, "ok"),
       item("open sign-up with hd", { ...base, email: "ana@acme.example", hd: "acme.example" }, signUp, "ok"),
       item("open sign-up, not authoritative", { ...base, email: "ana@acme.example" }, signUp, "signup_disabled"),
+      item("open sign-up, hd empty", { ...base, email: "ana@acme.example", hd: "" }, signUp, "signup_disabled"),
+      item("open sign-up, hd null", { ...base, email: "ana@acme.example", hd: null }, signUp, "signup_disabled"),
+      item("open sign-up, hd a number", { ...base, email: "ana@acme.example", hd: 1 }, signUp, "signup_disabled"),
       item("open sign-up, a Gmail look-alike domain", { ...base, email: "ana@gmail.com.example" }, signUp, "signup_disabled"),
       item("open sign-up with any verified email", { ...base, email: "ana@acme.example" }, { ...signUp, anyVerifiedEmail: true }, "ok"),
       item("an invite needs no authoritative email", { ...base, email: "ana@acme.example" }, { ...signUp, invite: true }, "ok"),
@@ -400,6 +418,13 @@ export function googleClaimVectors() {
     ],
     idTokens: [
       { name: "three base64url segments with a JSON object", idToken: token(base), result: "claims", claims: base },
+      {
+        name: "a header that isn't JSON",
+        idToken: [Buffer.from("not json"), Buffer.from(JSON.stringify(base)), Buffer.from("x")].map((part) => part.toString("base64url")).join("."),
+        result: "claims",
+        claims: base,
+      },
+      { name: "an empty header", idToken: `.${Buffer.from(JSON.stringify(base)).toString("base64url")}.x`, result: "claims", claims: base },
       { name: "no dots", idToken: "eyJhbGciOiJSUzI1NiJ9", result: "server_error" },
       { name: "two segments", idToken: token(base).split(".").slice(0, 2).join("."), result: "server_error" },
       {
@@ -412,6 +437,48 @@ export function googleClaimVectors() {
         idToken: [Buffer.from('{"alg":"RS256"}'), Buffer.from("[1]"), Buffer.from("x")].map((part) => part.toString("base64url")).join("."),
         result: "server_error",
       },
+    ],
+  };
+}
+
+/** The two email rules. `account` comes from zod 4.6.7's z.email(); `newEmail` is written by hand. */
+export function emailVectors() {
+  const label63 = "b".repeat(63);
+  /** @param {string} email @param {boolean} newEmail @param {string} why */
+  const item = (email, newEmail, why) => ({ email, account: z.email().safeParse(email).success, newEmail, why });
+  return {
+    description:
+      "The account email rule is zod 4.6.7's z.email() pattern, ^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$. The new-email rule is the account email rule plus: at most 254 characters, a local part of at most 64, every domain label before the last matching [A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?, and a last label of 2-63 letters. Both accept only printable ASCII. Emails are stored and compared ASCII-lowercased; nothing is trimmed.",
+    cases: [
+      item("ana@acme.example", true, "plain"),
+      item("Ana.Lee@Acme.Example", true, "upper case is kept here and lowercased where it is stored"),
+      item("ana+tag_1@sub.acme.example", true, "+ and _ in the local part, a subdomain"),
+      item("o'brien@acme.example", true, "an apostrophe inside the local part"),
+      item("o'@acme.example", false, "an apostrophe at the end of the local part"),
+      item(".ana@acme.example", false, "a leading dot"),
+      item("ana..lee@acme.example", false, "two dots"),
+      item("ana@localhost", false, "no dot in the domain"),
+      item("ana@acme.c", false, "a one-letter last label"),
+      item("ana@acme.123", false, "a last label of digits"),
+      item("ana@-acme.example", false, "a label that starts with a hyphen"),
+      item("ana@acme-.example", false, "a label that ends with a hyphen: the account rule takes it"),
+      item("ana@acme_x.example", false, "an underscore in the domain"),
+      item("ana@xn--bcher-kva.example", true, "an internationalized domain written in ASCII"),
+      item(`${"a".repeat(64)}@acme.example`, true, "a 64-character local part"),
+      item(`${"a".repeat(65)}@acme.example`, false, "a 65-character local part: the account rule takes it"),
+      item(`ana@${"b".repeat(64)}.example`, false, "a 64-character label: the account rule takes it"),
+      item(`ana@acme.${"c".repeat(63)}`, true, "a 63-letter last label"),
+      item(`ana@acme.${"c".repeat(64)}`, false, "a 64-letter last label: the account rule takes it"),
+      item(`${"a".repeat(64)}@${label63}.${label63}.${"d".repeat(53)}.example`, true, "254 characters"),
+      item(`${"a".repeat(64)}@${label63}.${label63}.${"d".repeat(54)}.example`, false, "255 characters: the account rule takes it"),
+      item("\u00e4nne@acme.example", false, "a non-ASCII local part"),
+      item("\u212Aim@acme.example", false, "a Kelvin sign, which lowercases to k"),
+      item("ana@b\u00fccher.example", false, "a non-ASCII domain"),
+      item("ana @acme.example", false, "a space"),
+      item(" ana@acme.example", false, "a leading space: nothing is trimmed"),
+      item("ana@acme.example.", false, "a trailing dot"),
+      item("ana@@acme.example", false, "two @"),
+      item("", false, "empty"),
     ],
   };
 }

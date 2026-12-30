@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
-import { betterAuthSchema, migratedSchema } from "../../../tools/vectors/schema.mjs";
+import { betterAuthSchema, loopbackServer, migratedSchema } from "../../../tools/vectors/schema.mjs";
 
 const serverUrl = process.env.TEST_DATABASE_URL;
 /** Skip without TEST_DATABASE_URL, except in CI, where it must be set. */
@@ -17,6 +17,19 @@ describe("contract/migrations on an empty Postgres", { skip: skipPostgres }, () 
     if (!serverUrl) throw new Error("TEST_DATABASE_URL must be set.");
     assert.deepEqual(await migratedSchema(serverUrl), committed("migrated.json"));
   });
+});
+
+test("schema.mjs takes only a loopback server, and no query that could send pg elsewhere", () => {
+  assert.deepEqual(loopbackServer("postgres://u:p%40ss@127.0.0.1:5433/db"), { host: "127.0.0.1", port: 5433, user: "u", password: "p@ss", database: "db" });
+  assert.equal(loopbackServer("postgresql://u:p@[::1]/").host, "::1");
+  for (const url of [
+    "postgres://u:p@localhost:5432/db?host=db.example.net",
+    "postgres://u:p@localhost/db?sslmode=disable",
+    "postgres://u:p@db.example.net/db",
+    "mysql://u:p@127.0.0.1/db",
+  ]) {
+    assert.throws(() => loopbackServer(url), /loopback/, url);
+  }
 });
 
 describe("the committed snapshots", () => {
@@ -59,6 +72,8 @@ describe("the committed snapshots", () => {
     assert.match(indexes.twoFactor.indexes.twoFactor_userId_key, /^CREATE UNIQUE INDEX .* \("userId"\)$/);
     assert.match(indexes.account.indexes.account_providerId_accountId_key, /^CREATE UNIQUE INDEX .* \("providerId", "accountId"\)$/);
     assert.match(indexes.account.indexes.account_userId_providerId_key, /^CREATE UNIQUE INDEX .* \("userId", "providerId"\)$/);
+    assert.deepEqual(Object.keys(indexes.twoFactor.indexes).sort(), ["twoFactor_pkey", "twoFactor_secret_idx", "twoFactor_userId_key"]);
+    assert.ok(!("account_userId_idx" in indexes.account.indexes));
     assert.equal(committed("migrated.json").postgres, 17);
   });
 });

@@ -13,8 +13,8 @@ const out = mkdtempSync(join(tmpdir(), "vectors-"));
 after(() => rmSync(out, { recursive: true, force: true }));
 
 /** The generator as a fresh process, with only the env it is given. */
-const generate = (env: Record<string, string>, dir: string) =>
-  spawnSync(process.execPath, [script, dir], { cwd: root, env: { PATH: process.env.PATH ?? "", ...env }, encoding: "utf8" });
+const generate = (env: Record<string, string>, dir: string, nodeArgs: string[] = []) =>
+  spawnSync(process.execPath, [...nodeArgs, script, dir], { cwd: root, env: { PATH: process.env.PATH ?? "", ...env }, encoding: "utf8" });
 
 const files = (dir: string) => readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((file) => /\.(json|txt)$|SHA256SUMS$/.test(file));
 
@@ -28,6 +28,7 @@ test("a fresh run writes every generated file byte for byte as committed", () =>
     "schema/better-auth-1.7.30.json",
     "vectors/callback-query.json",
     "vectors/cookie-signature.json",
+    "vectors/email.json",
     "vectors/encryption.json",
     "vectors/google-claims.json",
     "vectors/invite-rows.json",
@@ -62,7 +63,7 @@ test("contract/vectors holds only generated files", () => {
   );
 });
 
-test("the generator refuses to run without NODE_ENV=production", () => {
+test("the generator refuses to run without NODE_ENV=production, or on a Node other than 26", () => {
   const scratch = mkdtempSync(join(tmpdir(), "vectors-dev-"));
   try {
     const envs: Record<string, string>[] = [{}, { NODE_ENV: "development" }, { NODE_ENV: "test" }];
@@ -71,6 +72,9 @@ test("the generator refuses to run without NODE_ENV=production", () => {
       assert.equal(run.status, 2, JSON.stringify(env));
       assert.match(run.stderr, /NODE_ENV=production/);
     }
+    const otherNode = generate({ NODE_ENV: "production" }, scratch, ["--import", 'data:text/javascript,Object.defineProperty(process.versions,"node",{value:"24.15.0"})']);
+    assert.equal(otherNode.status, 2, otherNode.stderr);
+    assert.match(otherNode.stderr, /Run with Node 26, not 24\.15\.0\./);
     assert.deepEqual(readdirSync(scratch), []);
   } finally {
     rmSync(scratch, { recursive: true, force: true });

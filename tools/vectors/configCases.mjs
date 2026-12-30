@@ -22,7 +22,8 @@ const GOOGLE_ENV = {
   LOCKSMITH_GOOGLE_CLIENT_ID: "contract-case-client-id",
   LOCKSMITH_GOOGLE_CLIENT_SECRET: "contract-case-google-client-secret",
 };
-// The key is a placeholder and the client hashes are of "contract-case-client-secret-1" and "-2": no case here asserts V27.
+// The key is a placeholder, so Kotlin reports V27 (OIDC off, the rest on) wherever the block and the option are both given.
+// The client hashes are of "contract-case-client-secret-1" and "-2".
 const OIDC_ENV = {
   LOCKSMITH_OIDC_SIGNING_KEY: "contract-case-placeholder-not-a-key",
   LOCKSMITH_OIDC_CLIENTS:
@@ -84,11 +85,12 @@ const ALL_ROUTES = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R11",
 const span = (from, to) => ALL_ROUTES.slice(ALL_ROUTES.indexOf(from), ALL_ROUTES.indexOf(to) + 1);
 
 /**
- * @typedef {{ problems: string[], warnings?: string[], routes?: string[], throws?: boolean } | null} Expect
+ * @typedef {{ problems: string[], oidcOff?: string[], warnings?: string[], routes?: string[], throws?: boolean } | null} Expect
+ * @typedef {{ twoFactor: unknown, mailer: boolean, oidc: boolean, consumerDatabase: boolean }} Code
  * @typedef {{
  *   id: string,
  *   description: string,
- *   input: { file: Record<string, unknown>, env: Record<string, string>, code: { twoFactor: unknown, mailer: boolean, oidc: boolean } },
+ *   input: { file: Record<string, unknown>, fileText?: string, env: Record<string, string>, code: Code },
  *   effective?: Record<string, unknown>,
  *   ts: Expect,
  *   kotlin: Expect,
@@ -98,19 +100,23 @@ const span = (from, to) => ALL_ROUTES.slice(ALL_ROUTES.indexOf(from), ALL_ROUTES
 /**
  * @param {string} id
  * @param {string} description
- * @param {{ file: Record<string, unknown>, env?: Record<string, string>, twoFactor?: unknown, mailer?: boolean, oidc?: boolean }} input
+ * @param {{ file: Record<string, unknown>, fileText?: string, env?: Record<string, string>, withoutEnv?: string[], twoFactor?: unknown, mailer?: boolean, oidc?: boolean, consumerDatabase?: boolean }} input
  * @param {{ effective?: Record<string, unknown>, ts?: Expect, kotlin?: Expect, both?: Expect }} expect
  * @returns {ConfigCase}
  */
 function configCase(id, description, input, expect) {
   const both = expect.both;
+  /** @type {Record<string, string>} */
+  const env = { ...ENV, ...input.env };
+  for (const name of input.withoutEnv ?? []) delete env[name];
   return {
     id,
     description,
     input: {
       file: input.file,
-      env: { ...ENV, ...input.env },
-      code: { twoFactor: input.twoFactor ?? null, mailer: input.mailer ?? false, oidc: input.oidc ?? false },
+      ...(input.fileText === undefined ? {} : { fileText: input.fileText }),
+      env,
+      code: { twoFactor: input.twoFactor ?? null, mailer: input.mailer ?? false, oidc: input.oidc ?? false, consumerDatabase: input.consumerDatabase ?? false },
     },
     ...(expect.effective ? { effective: expect.effective } : {}),
     ts: expect.ts === undefined ? (both ?? null) : expect.ts,
@@ -124,6 +130,8 @@ const on = (routes, warnings = []) => ({ problems: [], warnings, routes });
 const off = (...problems) => ({ problems });
 /** @param {string[]} problems */
 const tsThrows = (...problems) => ({ problems, throws: true });
+/** Kotlin with the block, the option and the placeholder key: V27 turns only OIDC off. @param {NonNullable<Expect>} expect */
+const oidcOff = (expect) => ({ ...expect, oidcOff: ["V27"] });
 
 const TODAY_ROUTES = span("R1", "R9");
 const TODAY = effective(WITH_OWNER, { twoFactor: totp() });
@@ -196,6 +204,12 @@ export const CONFIG_CASES = [
     { effective: OPEN_PASSWORD, both: on(["R1", "R2", "R3", "R4", "R7", "R9", "R11"]) },
   ),
   configCase(
+    "mail-block-and-mailer",
+    "A file mail block next to a Mailer in code: mail.notifyAccount and mail.transport are two keys, so no V23.",
+    { file: { siteName: "Acme", signUp: ["password"], mail: { notifyAccount: false } }, mailer: true },
+    { effective: effective({ mail: { notifyAccount: false }, signUp: ["password"] }), both: on(["R1", "R2", "R3", "R4", "R7", "R9", "R11"]) },
+  ),
+  configCase(
     "a-prime-owner-totp",
     "Setup (a'): invite-only, TOTP for the owner only, so no invitable role needs TOTP and R8 is off.",
     { file: { siteName: "Acme" }, env: OWNER_ENV, twoFactor: { totp: { requiredFor: ["owner"] } } },
@@ -262,6 +276,51 @@ export const CONFIG_CASES = [
     },
   ),
   configCase(
+    "owner-email-mixed-case",
+    "The today setup with the owner email in mixed case: emails are compared and recorded lowercased, so the fingerprint is today's.",
+    { file: { siteName: "Acme" }, env: { LOCKSMITH_OWNER_EMAIL: "Owner@Acme.Example" }, twoFactor: { totp: {} } },
+    { effective: TODAY, both: on(TODAY_ROUTES) },
+  ),
+  configCase(
+    "non-defaults",
+    "The today routes with many fields away from their defaults: a consumer pool instead of the database URL (left out of the fingerprint), relaxations (sets sorted), pages, basePath, alerts, a role label, the TOTP issuer and roles, lengths, invites, two limits, and hops from the env.",
+    {
+      file: {
+        siteName: "Acme",
+        roles: ["member", { name: "owner", label: "Site owner" }],
+        basePath: "/auth",
+        pages: { signIn: "/login", afterSignIn: "/app" },
+        password: { minLength: 16, maxLength: 64 },
+        invites: { days: 3, wrongCodes: 3 },
+        limits: { signIn: { perHour: 30 }, code: { perMinute: 5 } },
+        relax: { disableBudgets: ["signIn", "code"], extraTrustedOrigins: ["https://www.acme.example", "https://admin.acme.example"], sessionMaxAgeSeconds: 3600 },
+      },
+      env: { ...OWNER_ENV, ...SMTP_ENV, LOCKSMITH_ALERT_TO: "alerts@acme.example", LOCKSMITH_TRUST_PROXY_HOPS: "2" },
+      withoutEnv: ["LOCKSMITH_DATABASE_URL"],
+      consumerDatabase: true,
+      twoFactor: { totp: { requiredFor: ["owner", "member"], issuer: "Acme Sign-in" } },
+    },
+    {
+      effective: effective(WITH_OWNER, {
+        alerts: { to: "alerts@acme.example" },
+        basePath: "/auth",
+        invites: { days: 3, wrongCodes: 3 },
+        limits: {
+          ...LIMITS,
+          code: { perClientPerHour: 15, perHour: 60, perMinute: 5 },
+          signIn: { perClientPerHour: 10, perHour: 30, perMinute: 20 },
+        },
+        network: { allowedHosts: ["acme.example"], trustProxyHops: 2 },
+        pages: { afterSignIn: "/app", signIn: "/login" },
+        password: { maxLength: 64, minLength: 16 },
+        relax: { disableBudgets: ["code", "signIn"], extraTrustedOrigins: ["https://admin.acme.example", "https://www.acme.example"], sessionMaxAgeSeconds: 3600 },
+        roles: [MEMBER, { alerts: true, label: "Site owner", name: "owner" }],
+        twoFactor: totp({ requiredFor: ["member", "owner"], issuer: "Acme Sign-in" }),
+      }),
+      both: on(TODAY_ROUTES),
+    },
+  ),
+  configCase(
     "v21-hosted-domain-open-password",
     "A hosted domain with open password sign-up starts, with warning V21.",
     {
@@ -323,11 +382,134 @@ export const CONFIG_CASES = [
     { file: { siteName: "Acme", owner: { email: "boss@acme.example" } }, env: OWNER_ENV },
     { both: off("V23") },
   ),
+  configCase("v1-empty-sign-in", "No sign-in method.", { file: { siteName: "Acme", signIn: [] }, env: OWNER_ENV }, { both: off("V1") }),
+  configCase("v3-google-sign-up-only", "Google sign-up without Google sign-in.", { file: { siteName: "Acme", signUp: ["google"] } }, { both: off("V3") }),
+  configCase(
+    "v5-link-without-password",
+    "Linking on a Google-only site.",
+    { file: { siteName: "Acme", signIn: ["google"], signUp: ["google"], google: { link: true } }, env: GOOGLE_ENV },
+    { both: off("V5") },
+  ),
+  configCase(
+    "v6-alerts-without-mail",
+    "An alert address with no mail.",
+    { file: { siteName: "Acme" }, env: { ...OWNER_ENV, LOCKSMITH_ALERT_TO: "alerts@acme.example" } },
+    { both: off("V6") },
+  ),
+  configCase(
+    "v8-owner-role-unlisted",
+    "owner.role names a role the list doesn't have.",
+    { file: { siteName: "Acme", roles: ["member"], owner: { role: "admin" } }, env: OWNER_ENV },
+    { both: off("V8") },
+  ),
+  configCase(
+    "v9-owner-email-not-ascii",
+    "An owner email that isn't plain ASCII.",
+    { file: { siteName: "Acme" }, env: { LOCKSMITH_OWNER_EMAIL: "\u00f3wner@acme.example" } },
+    { both: off("V9") },
+  ),
+  configCase(
+    "v9-owner-email-long-local-part",
+    "A 65-character local part: the account email rule takes it, the new-email rule doesn't.",
+    { file: { siteName: "Acme" }, env: { LOCKSMITH_OWNER_EMAIL: `${"a".repeat(65)}@acme.example` } },
+    { both: off("V9") },
+  ),
+  configCase(
+    "v9-owner-email-255",
+    "A 255-character owner email whose parts each fit.",
+    { file: { siteName: "Acme" }, env: { LOCKSMITH_OWNER_EMAIL: `${"a".repeat(64)}@${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(54)}.example` } },
+    { both: off("V9") },
+  ),
+  configCase(
+    "v10-http-base-url",
+    "An http baseURL off loopback.",
+    { file: { siteName: "Acme" }, env: { ...OWNER_ENV, LOCKSMITH_BASE_URL: "http://acme.example" } },
+    { both: off("V10") },
+  ),
+  configCase(
+    "v10-remote-database-without-tls",
+    "A remote database URL with no sslmode.",
+    { file: { siteName: "Acme" }, env: { ...OWNER_ENV, LOCKSMITH_DATABASE_URL: "postgres://locksmith:contract-case@db.acme.example:5432/locksmith" } },
+    { both: off("V10") },
+  ),
+  configCase(
+    "v10-smtp-incomplete",
+    "Open password sign-up with only LOCKSMITH_SMTP_HOST: half an SMTP env is refused, not taken as no mail.",
+    { file: { siteName: "Acme", signUp: ["password"] }, env: { LOCKSMITH_SMTP_HOST: "127.0.0.1" } },
+    { both: off("V10") },
+  ),
+  configCase(
+    "v11-better-auth-secrets",
+    "BETTER_AUTH_SECRETS in the environment.",
+    { file: { siteName: "Acme" }, env: { ...OWNER_ENV, BETTER_AUTH_SECRETS: "1:contract-case-better-auth-secret-0123456789" } },
+    { both: off("V11") },
+  ),
+  configCase(
+    "v11-better-auth-trusted-origins",
+    "BETTER_AUTH_TRUSTED_ORIGINS in the environment.",
+    { file: { siteName: "Acme" }, env: { ...OWNER_ENV, BETTER_AUTH_TRUSTED_ORIGINS: "https://other.example" } },
+    { both: off("V11") },
+  ),
+  configCase(
+    "v13-sign-in-under-base-path",
+    "The sign-in page under basePath.",
+    { file: { siteName: "Acme", pages: { signIn: "/api/auth/sign-in" } }, env: OWNER_ENV },
+    { both: off("V13") },
+  ),
+  configCase(
+    "v13-sign-in-redirects-to-itself",
+    "The sign-in page is also the page after sign-in.",
+    { file: { siteName: "Acme", pages: { signIn: "/start", afterSignIn: "/start" } }, env: OWNER_ENV },
+    { both: off("V13") },
+  ),
+  configCase("v14-out-of-range", "invites.days above 7.", { file: { siteName: "Acme", invites: { days: 8 } }, env: OWNER_ENV }, { both: off("V14") }),
+  configCase(
+    "v14-ten-digit-integer",
+    "A limit with ten digits fails the integer rule.",
+    { file: { siteName: "Acme", limits: { signIn: { perHour: 3000000000 } } }, env: OWNER_ENV },
+    { both: off("V14") },
+  ),
+  configCase(
+    "v14-integer-with-fraction",
+    "60.0 in the file: the integer rule reads the number's text, given in fileText.",
+    { file: { siteName: "Acme", selfInviteMinutes: 60 }, fileText: '{"siteName":"Acme","selfInviteMinutes":60.0}', env: OWNER_ENV },
+    { both: off("V14") },
+  ),
+  configCase(
+    "v14-integer-with-exponent",
+    "7e0 in the file.",
+    { file: { siteName: "Acme", invites: { days: 7 } }, fileText: '{"siteName":"Acme","invites":{"days":7e0}}', env: OWNER_ENV },
+    { both: off("V14") },
+  ),
+  configCase(
+    "v14-smtp-port",
+    "An SMTP port above 65535.",
+    { file: { siteName: "Acme", signUp: ["password"] }, env: { ...SMTP_ENV, LOCKSMITH_SMTP_PORT: "70000" } },
+    { both: off("V14") },
+  ),
+  configCase(
+    "v15-hosted-domain-upper-case",
+    "A hosted domain with an upper-case letter.",
+    { file: { siteName: "Acme", signIn: ["password", "google"], google: { hostedDomain: "Acme.example", link: true } }, env: { ...OWNER_ENV, ...GOOGLE_ENV } },
+    { both: off("V15") },
+  ),
+  configCase(
+    "v18-unknown-relax-key",
+    "A relaxation that doesn't exist.",
+    { file: { siteName: "Acme", relax: { trustDevice: true } }, env: OWNER_ENV },
+    { both: off("V18") },
+  ),
+  configCase(
+    "v23-smtp-env-and-mailer",
+    "The SMTP env and a Mailer in code: two parts of mail.transport.",
+    { file: { siteName: "Acme", signUp: ["password"] }, env: SMTP_ENV, mailer: true },
+    { both: off("V23") },
+  ),
   configCase(
     "oidc-on",
-    "The oidc block and the Oidc() option. Kotlin starts and records the block's default basePath; TypeScript throws V24.",
+    "The oidc block and the Oidc() option. Kotlin starts with OIDC off (V27: the key is a placeholder) and records the block's default basePath; TypeScript throws V24.",
     { file: { siteName: "Acme", oidc: {} }, env: { ...OWNER_ENV, ...OIDC_ENV }, twoFactor: { totp: {} }, oidc: true },
-    { effective: OIDC_DEFAULT, kotlin: on(TODAY_ROUTES), ts: tsThrows("V24") },
+    { effective: OIDC_DEFAULT, kotlin: oidcOff(on(TODAY_ROUTES)), ts: tsThrows("V24") },
   ),
   configCase(
     "oidc-other-clients",
@@ -338,7 +520,7 @@ export const CONFIG_CASES = [
       twoFactor: { totp: {} },
       oidc: true,
     },
-    { effective: OIDC_DEFAULT, kotlin: on(TODAY_ROUTES), ts: tsThrows("V24") },
+    { effective: OIDC_DEFAULT, kotlin: oidcOff(on(TODAY_ROUTES)), ts: tsThrows("V24") },
   ),
   configCase(
     "oidc-base-path",
@@ -346,7 +528,7 @@ export const CONFIG_CASES = [
     { file: { siteName: "Acme", oidc: { basePath: "/oauth" } }, env: { ...OWNER_ENV, ...OIDC_ENV }, twoFactor: { totp: {} }, oidc: true },
     {
       effective: effective(WITH_OWNER, { oidc: { basePath: "/oauth", option: true }, twoFactor: totp() }),
-      kotlin: on(TODAY_ROUTES),
+      kotlin: oidcOff(on(TODAY_ROUTES)),
       ts: tsThrows("V24"),
     },
   ),
@@ -363,15 +545,21 @@ export const CONFIG_CASES = [
     { kotlin: off("V24"), ts: null },
   ),
   configCase(
+    "oidc-env-only",
+    "The LOCKSMITH_OIDC_* env names with neither the block nor the option.",
+    { file: { siteName: "Acme" }, env: { ...OWNER_ENV, ...OIDC_ENV }, twoFactor: { totp: {} } },
+    { kotlin: off("V24"), ts: tsThrows("V24") },
+  ),
+  configCase(
     "oidc-base-path-overlap",
     "oidc.basePath under basePath.",
     { file: { siteName: "Acme", oidc: { basePath: "/api/auth/oauth2" } }, env: { ...OWNER_ENV, ...OIDC_ENV }, twoFactor: { totp: {} }, oidc: true },
-    { kotlin: off("V26"), ts: tsThrows("V24", "V26") },
+    { kotlin: oidcOff(off("V26")), ts: tsThrows("V24", "V26") },
   ),
   configCase(
     "oidc-unknown-key",
     "An unknown key inside the oidc block.",
     { file: { siteName: "Acme", oidc: { issuer: BASE_URL } }, env: { ...OWNER_ENV, ...OIDC_ENV }, twoFactor: { totp: {} }, oidc: true },
-    { kotlin: off("V19"), ts: tsThrows("V19", "V24") },
+    { kotlin: oidcOff(off("V19")), ts: tsThrows("V19", "V24") },
   ),
 ];

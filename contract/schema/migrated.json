@@ -86,7 +86,6 @@
       "indexes": {
         "account_pkey": "CREATE UNIQUE INDEX account_pkey ON public.account USING btree (id)",
         "account_providerId_accountId_key": "CREATE UNIQUE INDEX \"account_providerId_accountId_key\" ON public.account USING btree (\"providerId\", \"accountId\")",
-        "account_userId_idx": "CREATE INDEX \"account_userId_idx\" ON public.account USING btree (\"userId\")",
         "account_userId_providerId_key": "CREATE UNIQUE INDEX \"account_userId_providerId_key\" ON public.account USING btree (\"userId\", \"providerId\")"
       },
       "constraints": {
@@ -623,7 +622,6 @@
       "indexes": {
         "twoFactor_pkey": "CREATE UNIQUE INDEX \"twoFactor_pkey\" ON public.\"twoFactor\" USING btree (id)",
         "twoFactor_secret_idx": "CREATE INDEX \"twoFactor_secret_idx\" ON public.\"twoFactor\" USING btree (secret)",
-        "twoFactor_userId_idx": "CREATE INDEX \"twoFactor_userId_idx\" ON public.\"twoFactor\" USING btree (\"userId\")",
         "twoFactor_userId_key": "CREATE UNIQUE INDEX \"twoFactor_userId_key\" ON public.\"twoFactor\" USING btree (\"userId\")"
       },
       "constraints": {

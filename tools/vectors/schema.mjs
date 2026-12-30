@@ -144,20 +144,37 @@ export async function snapshot(client) {
 }
 
 /**
+ * The pg settings of a loopback Postgres URL. pg would follow a `host` query parameter, so the URL may have
+ * no query at all, and pg gets each part on its own rather than the URL.
+ * @param {string} serverUrl
+ */
+export function loopbackServer(serverUrl) {
+  const url = new URL(serverUrl);
+  if (!["postgres:", "postgresql:"].includes(url.protocol) || !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || url.search !== "") {
+    throw new Error("the Postgres server must be a postgres: URL on loopback, with no query");
+  }
+  return {
+    host: url.hostname.replace(/^\[|\]$/g, ""),
+    port: Number(url.port || 5432),
+    user: decodeURIComponent(url.username),
+    password: decodeURIComponent(url.password),
+    database: decodeURIComponent(url.pathname.slice(1)) || "postgres",
+  };
+}
+
+/**
  * Applies every migration, each in its own transaction with the contract's lock timeout, to a new database
  * on the loopback server at `serverUrl`, and returns its snapshot. The database is dropped after.
  * @param {string} serverUrl
  * @param {string} [contract]
  */
 export async function migratedSchema(serverUrl, contract = CONTRACT) {
-  const url = new URL(serverUrl);
-  if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) throw new Error("the Postgres server must be on loopback");
+  const server = loopbackServer(serverUrl);
   const name = `contract_${randomBytes(6).toString("hex")}`;
-  const admin = new pg.Client({ connectionString: serverUrl });
+  const admin = new pg.Client(server);
   await admin.connect();
   await admin.query(`create database "${name}"`);
-  url.pathname = `/${name}`;
-  const client = new pg.Client({ connectionString: url.href });
+  const client = new pg.Client({ ...server, database: name });
   try {
     await client.connect();
     for (const file of migrationFiles(contract)) {
