@@ -8,7 +8,7 @@ Both implementations of Locksmith build to this contract: the TypeScript library
 |---|---|
 | `VERSION` | `major.minor.patch` (Versions) |
 | `CONTRACT.md` | this text |
-| `errors.json` | the code registry, the fragment codes, and Better Auth's callback codes mapped onto them |
+| `errors.json` | the codes, every case with its status, message, field and next, the same-answer groups, the fragment codes and their cases, and Better Auth's callback codes mapped onto those cases |
 | `routes.json` | the routes, their schemas, limits, budgets and classes, the cookies, the per-outcome Set-Cookie sets, and the answer shapes |
 | `config/options.json` | every config key, its homes, env name, rule, default, secret class and fingerprint rule; the V-rules |
 | `config/cases.json` | config inputs mapped to each reader's V-verdicts, routes and fingerprint |
@@ -23,8 +23,8 @@ MUST, MUST NOT, SHOULD and MAY are normative. Where this text and a JSON file di
 **Shared** (MUST be equal on both branches):
 - routes and methods, on Better Auth's paths;
 - the pre-filter order;
-- statuses, codes and JSON key sets, the four next-step shapes included;
-- `Location` shapes and the fragment codes of R13's redirects;
+- statuses, codes, messages and JSON key sets, the error body and the four next-step shapes included;
+- `Location` shapes and the fragments of R13's redirects, their messages included;
 - cookie names, attributes, signing, and the per-outcome Set-Cookie sets (their order is not shared);
 - stored rows, the typed pending and invite rows included, the migrations and the ledger;
 - the settings file, the env names, and the module choices (TOTP, OIDC) as the fingerprint records them;
@@ -37,12 +37,11 @@ MUST, MUST NOT, SHOULD and MAY are normative. Where this text and a JSON file di
 **Not shared:**
 - header order and case;
 - framing below routing, where Tomcat and Node differ (Kotlin supports embedded Tomcat only);
-- `message` text;
 - timing beyond the stated floors;
 - log text, so the conformance runner never checks a log line;
-- the OAuth state row's payload, so a switch of implementation in the middle of a Google sign-in fails that one round trip with `state_mismatch`;
+- the OAuth state row's payload, so a switch of implementation in the middle of a Google sign-in fails that one round trip with `sign_in_failed` (`state_mismatch`);
 - Google URL parameter order;
-- which code a race's loser gets, within the set this contract allows (R13, Races);
+- which case a race's loser gets, within the set this contract allows (R13, Races);
 - the OIDC provider, which is Kotlin-only.
 
 ## Config
@@ -123,7 +122,7 @@ In answers (R1, R7 and `Account`), a list of sign-in methods is in the order `pa
 
 ### Startup validation
 
-Any failure turns the instance off: every request Locksmith owns (Wire conventions, Paths) answers 503 `NOT_CONFIGURED`; the account check and the guards refuse with `NOT_CONFIGURED`; one log line per problem, `Locksmith is off: <setting>: <reason>`, never a value. With `onInvalid: throw`, startup throws instead, listing every problem. The CLI, tests and conformance use `throw`. Two rules differ: V24 on TypeScript always throws, and V27 on Kotlin turns only OIDC off.
+Any failure turns the instance off: every request Locksmith owns (Wire conventions, Paths) answers 503 `UNAVAILABLE` (`NOT_CONFIGURED`); the account check and the guards refuse with `NOT_CONFIGURED`; one log line per problem, `Locksmith is off: <setting>: <reason>`, never a value. With `onInvalid: throw`, startup throws instead, listing every problem. The CLI, tests and conformance use `throw`. Two rules differ: V24 on TypeScript always throws, and V27 on Kotlin turns only OIDC off.
 
 - **V1** `signIn` is non-empty and holds only `password` and `google`; `signUp` holds only `invite`, `password` and `google`.
 - **V2** `signUp ∋ password` requires `signIn ∋ password` and mail.
@@ -151,7 +150,7 @@ Any failure turns the instance off: every request Locksmith owns (Wire conventio
 - **V24** TypeScript: any `oidc` part (the file block, or a non-empty `LOCKSMITH_OIDC_*` env name) makes `createLocksmith` throw `LocksmithConfigError` with "the OIDC provider is Kotlin-only in this version", whatever `onInvalid` says. Kotlin: off when the file has an `oidc` block and the code passes no `Oidc()` option, the other way round, or a non-empty `LOCKSMITH_OIDC_*` env name without both. An empty one counts as unset.
 - **V25** `requiredFor` empty, or naming a role that isn't listed.
 - **V26** `oidc.basePath` fails the `basePath` pattern (`^(/[a-z0-9-]+)+$`, at most 64 characters), or overlaps `basePath`, `pages.signIn` or `pages.afterSignIn`: one is within the other (Paths). So a page within `oidc.basePath` is refused, and the default `pages.afterSignIn` of `/` overlaps nothing. Both readers check it; on TypeScript it comes with V24's throw.
-- **V27** (Kotlin) With the `oidc` block and `Oidc()` both given, a missing, blank or unparsable `LOCKSMITH_OIDC_SIGNING_KEY` or `LOCKSMITH_OIDC_CLIENTS` turns only OIDC off: every path under `oidc.basePath` answers 503 `NOT_CONFIGURED`, one log line says `Locksmith OIDC is off: <setting>: <reason>`, and `check` reports it. The shared routes stay on. With `onInvalid: throw` it throws.
+- **V27** (Kotlin) With the `oidc` block and `Oidc()` both given, a missing, blank or unparsable `LOCKSMITH_OIDC_SIGNING_KEY` or `LOCKSMITH_OIDC_CLIENTS` turns only OIDC off: every path under `oidc.basePath` answers 503 `UNAVAILABLE` (`NOT_CONFIGURED`), one log line says `Locksmith OIDC is off: <setting>: <reason>`, and `check` reports it. The shared routes stay on. With `onInvalid: throw` it throws.
 - **V28** The settings file's text isn't strict JSON (Sources and value rules). V28 is then the only problem reported: no other rule runs, not even one that reads only env or code.
 - On Kotlin, when `basePath` fails V13, the off surface is `/api/auth`.
 
@@ -219,9 +218,42 @@ Never relaxable: origin or CSRF checks off, or a `Referer` fallback; `trustDevic
 
 ### Errors
 
-- A JSON error body has exactly the keys `code` and `message`, `code` UPPER_SNAKE from `errors.json`. A 429 without a route code is `TOO_MANY_REQUESTS`, and a 500 without one is `INTERNAL_ERROR`; on TypeScript Locksmith adds them where Better Auth answers without a code.
+A JSON error body is `{code, message, field?, next?}`: `code` and `message` always, `field` and `next` only where the answer's case has them, and no other key.
+
+A **case** is one reason for a refusal. `errors.json` gives each case its code, status and message, and its field and next where it has them: the code says what kind of refusal it is, the message what happened. This text writes an answer as its status, code and case, as in 403 `FORBIDDEN` (`NOT_ALLOWED`), or as the code alone where the case has the code's name, and an R13 outcome as its fragment code and case, as in `not_allowed` (`wrong_domain`). A case's name never goes on the wire; the sign-in log records it (Log, alerts, events).
+
+| Code | Status | Cases |
+|---|---|---|
+| `BAD_REQUEST` | 400, 413, 415 | `VALIDATION_ERROR`, `INVALID_JSON`, `BODY_NOT_ALLOWED`, `UNSUPPORTED_MEDIA_TYPE` (415), `BODY_TOO_LARGE` (413), `INVALID_EMAIL`, `PASSWORD_TOO_SHORT`, `PASSWORD_TOO_LONG`, `CODE_REQUIRED`, `CODE_NOT_ALLOWED`, `SETUP_NOT_STARTED`, `TOTP_NOT_ENABLED`, `BACKUP_CODES_NOT_ENABLED` |
+| `INVALID_CREDENTIALS` | 401 | `INVALID_EMAIL_OR_PASSWORD`, `INVALID_CODE`, `INVALID_BACKUP_CODE`, `INVALID_SETUP_CODE`, `INVALID_INVITE` |
+| `SIGNED_OUT` | 401 | `SIGNED_OUT`, `NO_PENDING_STEP`, `TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE` |
+| `SIGN_IN_INCOMPLETE` | 403 | `TWO_FACTOR_REQUIRED`, `TWO_FACTOR_SETUP_REQUIRED`, `SIGN_IN_INCOMPLETE`, `SESSION_NOT_FRESH` |
+| `FORBIDDEN` | 403 | `NOT_ALLOWED`, `ROLE_TOO_LOW`, `METHOD_NOT_ALLOWED`, `TOTP_NOT_REQUIRED`, `TOTP_SETUP_UNAVAILABLE`, `MISSING_OR_NULL_ORIGIN`, `INVALID_ORIGIN` |
+| `NOT_FOUND` | 404 | `NOT_FOUND` |
+| `CONFLICT` | 409 | `TOTP_ALREADY_ENABLED`, `BACKUP_CODE_CONFLICT`, `INVITE_BUSY`, `GOOGLE_ALREADY_LINKED` |
+| `RATE_LIMITED` | 429 | `TOO_MANY_REQUESTS`, `ACCOUNT_TEMPORARILY_LOCKED`, `TOO_MANY_SETUP_CODES` |
+| `INTERNAL_ERROR` | 500 | `INTERNAL_ERROR` |
+| `UNAVAILABLE` | 503 | `UNAVAILABLE`, `NOT_CONFIGURED` |
+
+- **Messages** are shared: both branches send each case's message as `errors.json` writes it, byte for byte. A message may hold a placeholder `{<key>}`, `<key>` a path into the effective settings (Fingerprint) whose value is an integer, written in decimal: `{password.minLength}` and `{password.maxLength}`. A `{` opens a placeholder and nothing else does. A message has no other parameter, so it never carries an email, a token or anything else from the request. On TypeScript Locksmith writes every error body itself, Better Auth's endpoints included, so Better Auth's own codes and messages never reach a client.
+- **`field`** names the input an input error is about, so a page can highlight it: `email`, `password` or `code`, body keys of `routes.json`. Only the cases `errors.json` gives a field have one. The server never sees a repeated password, so no case names one.
+- **`next`** comes only with `SIGN_IN_INCOMPLETE` and says what the sign-in still owes: `code` (`TWO_FACTOR_REQUIRED`), `setup` (`TWO_FACTOR_SETUP_REQUIRED`) or `sign-in` (`SIGN_IN_INCOMPLETE`, `SESSION_NOT_FRESH`). No refusal sets a pending cookie, so for each of them the page's way on is a new sign-in (R4 or R12), whose answer then leads to the code or setup step.
+- **Telling refusals apart.** A page acts on the code. Where one code covers cases that a page handles differently on the same route, the `field` or `next` tells them apart: on R9, `INVALID_CREDENTIALS` with `"field":"code"` is a wrong setup code, to try again, and without a field a dead invite. Two pairs on R9 differ only in their message: `RATE_LIMITED` (`TOO_MANY_SETUP_CODES`) has ended the invite, so no wait helps, while `TOO_MANY_REQUESTS` asks for a wait; and `CODE_REQUIRED` and `CODE_NOT_ALLOWED`, which a page that follows R7's `totp` never gets.
+- **Same answer.** Conditions whose answers would show whether an account, an invite, a session, a Google link or a route exists share one case, so one code, status and message, and one fragment on R13. That case names no field that singles out one of its inputs: `INVALID_EMAIL_OR_PASSWORD` names neither `email` nor `password`. R2's `null` and R11's always-200 keep the same rule without an error body. The groups (`errors.json`, `sameAnswer`):
+  - `INVALID_EMAIL_OR_PASSWORD` (R4): no account has the email; a wrong password; an account with no password, a Google-only one included.
+  - `INVALID_INVITE` (R7, R8, R9, R12): an unknown, expired, used or cancelled invite; an account already exists for its email; its role is no longer listed; its kind fails `kindAllowed`; a lost unique-email race at R9.
+  - `INVALID_CODE` (R5, R16): a wrong code; a replayed code.
+  - `NO_PENDING_STEP` (R5, R6, R15, R16): no valid `pending` cookie; a row that is missing, expired, of the wrong kind or unreadable; a removed user; a lost consume.
+  - `SIGNED_OUT` (the account check, R14): no valid `session_token`; a session row that is missing or expired.
+  - `SIGN_IN_INCOMPLETE` (R14): an account `roleOf` refuses; a session that owes a code; an account that owes a TOTP setup.
+  - `NOT_FOUND` (pre-filter steps 1 and 2): a `Host` not in `allowedHosts`; a method or path off the table; a route whose feature is off.
+  - `invite_invalid` (R13): an unknown, expired, used or cancelled invite; an invite race's loser.
+  - `state_mismatch` (R13): no valid `state` cookie, or one that doesn't equal the query's `state`; a lost callback claim; a failed state check in Better Auth.
+  - `link_session_ended` (R13): the link's session ended; it belongs to another user; it expired; it is older than 600 s.
+  - `already_linked` (R13): the Google account is another user's; the account already has a Google account.
+- A 429 without a route case is `RATE_LIMITED` (`TOO_MANY_REQUESTS`), and a 500 without one is `INTERNAL_ERROR`; on TypeScript Locksmith adds them where Better Auth answers without a code.
 - R13 answers with a redirect whose fragment carries the outcome (R13), never the query, so it reaches no server log.
-- **Server failures:** a connection-class database error answers 503 `UNAVAILABLE`; any other failure without a route code answers 500 `INTERNAL_ERROR`. This holds on every route, inside Better Auth's own endpoints too, and on R3 (R3). A connection-class error is one where the database can't be reached or the connection breaks: it can't be opened, a wait for it or for a pool slot times out, the socket closes or resets, or Postgres answers SQLSTATE class `08`, `53300`, `57P01`, `57P02` or `57P03`.
+- **Server failures:** a connection-class database error answers 503 `UNAVAILABLE`; any other failure without a route case answers 500 `INTERNAL_ERROR`. This holds on every route, inside Better Auth's own endpoints too, and on R3 (R3). A connection-class error is one where the database can't be reached or the connection breaks: it can't be opened, a wait for it or for a pool slot times out, the socket closes or resets, or Postgres answers SQLSTATE class `08`, `53300`, `57P01`, `57P02` or `57P03`.
 
 ### Headers
 
@@ -268,12 +300,12 @@ Times in answers are written as JavaScript's `Date.toJSON` writes them: UTC with
 |---|---|---|
 | Session minted (R4 or R13 `done`; R5, R6, R9, R16 success) | `session_token` | `pending`, `session_data`, `dont_remember` |
 | Pending step made (R4, R13) | `pending` | `session_token`, `session_data`, `dont_remember` |
-| First factor refused after it passed (`NOT_ALLOWED`, `TOTP_SETUP_UNAVAILABLE`) | — | `session_token`, `session_data`, `dont_remember` |
+| First factor refused after it passed (the cases `NOT_ALLOWED` and `TOTP_SETUP_UNAVAILABLE`) | — | `session_token`, `session_data`, `dont_remember` |
 | Pending step ended (tries used up, a lost consume) | — | `pending` |
 | R3 with a cookie | — | `session_token`, `session_data`, `dont_remember`, and `pending` when one was sent |
 | R12, R14 success | `state` | — |
 | R13 once Better Auth's state check has passed | — | `state`, together with the outcome's own set |
-| R13 before Better Auth's state check has passed (`invalid_request`, `rate_limited`, every `state_mismatch`, a database failure in the check), and the wrapper's `server_error` | — | — (no Set-Cookie at all) |
+| R13 before Better Auth's state check has passed (the cases `invalid_request`, `rate_limited`, every `state_mismatch`, and `server_error` for a database failure in the check), and the wrapper's `server_error` | — | — (no Set-Cookie at all) |
 
 No other answer writes a Set-Cookie. The request Better Auth sees never carries `dont_remember` or `session_data`.
 
@@ -283,14 +315,14 @@ Both branches, in this order:
 
 | # | Check | Answer |
 |---|---|---|
-| 0 | The instance is off | 503 `NOT_CONFIGURED` |
+| 0 | The instance is off | 503 `UNAVAILABLE` (`NOT_CONFIGURED`) |
 | 1 | `Host` not in `allowedHosts` (every method) | 404 `NOT_FOUND`; a log line at most once a minute |
 | 2 | (method, path) not on the derived table: HEAD, OPTIONS, case, trailing slash, encoding, dot segments, a feature that is off | 404 `NOT_FOUND` |
-| 3 | GET with `Content-Length > 0` or any `Transfer-Encoding` | 400 `BODY_NOT_ALLOWED` |
-| 4 | POST with a declared body: type not `application/json` (optional `charset=utf-8`), encoding not identity, more than 10240 bytes, or not strict JSON (bad UTF-8, a BOM, a duplicate key, trailing data, depth > 8, not an object) | 415 `UNSUPPORTED_MEDIA_TYPE`, 415 `UNSUPPORTED_MEDIA_TYPE`, 413 `BODY_TOO_LARGE`, 400 `INVALID_JSON` |
-| 5 | POST: `Origin` missing or `null`; not `baseURL`'s origin and not in `extraTrustedOrigins`; or equal to `baseURL`'s origin with `Sec-Fetch-Site` present and not `same-origin`. `Referer` is never read. | 403 `MISSING_OR_NULL_ORIGIN` / `INVALID_ORIGIN` |
-| 6 | The route's schema (`routes.json`: body keys, or a GET's query) | 400 `VALIDATION_ERROR`; R13: 302 `#error=invalid_request` |
-| 7 | Signature-only early answers: R2 and R14 need a valid `session_token` (else R2 answers `null`, R14 401 `SIGNED_OUT`); R3 needs a valid `session_token` or a valid `pending` (else `{success:true}`, with R3's cookie set when either name was sent); R5, R6, R15 and R16 need a valid `pending` (else 401 `NO_PENDING_STEP`); R13 needs a valid `state` equal to the query's `state`. A name sent twice counts as no cookie. | the route's cookieless answer; R13: 302 `#error=state_mismatch` |
+| 3 | GET with `Content-Length > 0` or any `Transfer-Encoding` | 400 `BAD_REQUEST` (`BODY_NOT_ALLOWED`) |
+| 4 | POST with a declared body: type not `application/json` (optional `charset=utf-8`), encoding not identity, more than 10240 bytes, or not strict JSON (bad UTF-8, a BOM, a duplicate key, trailing data, depth > 8, not an object) | 415 `BAD_REQUEST` (`UNSUPPORTED_MEDIA_TYPE`), 415 `BAD_REQUEST` (`UNSUPPORTED_MEDIA_TYPE`), 413 `BAD_REQUEST` (`BODY_TOO_LARGE`), 400 `BAD_REQUEST` (`INVALID_JSON`) |
+| 5 | POST: `Origin` missing or `null`; not `baseURL`'s origin and not in `extraTrustedOrigins`; or equal to `baseURL`'s origin with `Sec-Fetch-Site` present and not `same-origin`. `Referer` is never read. | 403 `FORBIDDEN` (`MISSING_OR_NULL_ORIGIN` / `INVALID_ORIGIN`) |
+| 6 | The route's schema (`routes.json`: body keys, or a GET's query) | 400 `BAD_REQUEST` (`VALIDATION_ERROR`); R13: 302 `#error=sign_in_failed` (`invalid_request`) |
+| 7 | Signature-only early answers: R2 and R14 need a valid `session_token` (else R2 answers `null`, R14 401 `SIGNED_OUT`); R3 needs a valid `session_token` or a valid `pending` (else `{success:true}`, with R3's cookie set when either name was sent); R5, R6, R15 and R16 need a valid `pending` (else 401 `SIGNED_OUT` (`NO_PENDING_STEP`)); R13 needs a valid `state` equal to the query's `state`. A name sent twice counts as no cookie. | the route's cookieless answer; R13: 302 `#error=sign_in_failed` (`state_mismatch`) |
 | 8 | The route's own steps | per route |
 
 - Steps 0-7 make no database query, write no row and are never written to the sign-in log.
@@ -323,7 +355,7 @@ On Better Auth's paths. TypeScript answers through Better Auth where it has the 
 
 - `routes.json` is the only source of these numbers. A per-IP key is `<subnet or no-trusted-ip>|<route path>`, the path relative to `basePath`.
 - **R1** answers `{"signIn":[…],"signUp":[…],"twoFactor":[…]}`, each list in a fixed order: `signIn` ⊆ `["password","google"]`, `signUp` ⊆ `["invite","password","google"]`, `twoFactor` is `["totp"]` or `[]`. It says what the site offers, not who must use TOTP. No database, no cookies.
-- **R2** runs the account check (Session and 2FA). It answers `{next:"done", account}` on success; `null`, Better Auth's signed-out shape, on `SIGNED_OUT`, `NOT_ALLOWED`, `TWO_FACTOR_REQUIRED` and `TWO_FACTOR_SETUP_REQUIRED`; and 503 `UNAVAILABLE` when the database can't be reached, so a lost database never looks like a sign-out. R2 has no per-IP limit, so it writes no `rateLimit` row.
+- **R2** runs the account check (Session and 2FA). It answers `{next:"done", account}` on success; `null`, Better Auth's signed-out shape, on the account check's cases `SIGNED_OUT`, `NOT_ALLOWED`, `TWO_FACTOR_REQUIRED` and `TWO_FACTOR_SETUP_REQUIRED`; and 503 `UNAVAILABLE` when the database can't be reached, so a lost database never looks like a sign-out. R2 has no per-IP limit, so it writes no `rateLimit` row.
 - **R3** deletes the session row named by a valid `session_token` and the pending row named by a valid `pending`, either one alone included, then answers `{success:true}` with the R3 cookie set. A connection-class error answers 503 `UNAVAILABLE`, any other failure 500 `INTERNAL_ERROR`; neither row is ever left live behind a 200. With no `session_token` and no `pending` cookie it answers `{success:true}` with no Set-Cookie.
 - The today profile (`{"siteName":"Acme"}`, an owner, `totp()`) derives exactly R1-R9.
 - **Never routed** (pre-filter step 2 answers 404 before Better Auth sees the request): Better Auth's `/sign-up/email`, every `/two-factor/*` path other than R5 and R6, `/change-*`, `/update-*`, `/delete-user`, `/revoke-*`, password reset, `/verify-email`, `/send-verification-email`, token routes, `/list-accounts`, `/unlink-account`, `/error`, `/ok`, `POST /callback/*`, `GET /callback/<any provider but google>`, and every other path Better Auth serves (`routes.json`, `neverRouted`).
@@ -354,16 +386,29 @@ R13 always answers a 302 carrying the same outcome:
 |---|---|
 | done | `pages.afterSignIn` |
 | code, setup | `pages.signIn#next=code`, `pages.signIn#next=setup`. For setup the page calls R15 for `qr` and `key`. |
-| error | `pages.signIn#error=<code>` |
+| error | `pages.signIn#error=<code>&message=<enc(message)>` |
 | link done | `pages.afterSignIn#linked=google` |
-| link error, the flow known to be a link | `pages.afterSignIn#error=<code>`, except that on TypeScript a link race's loser lands on `pages.signIn#error=server_error` (Races) |
-| state unknown, link or not | `pages.signIn#error=state_mismatch` |
+| link error, the flow known to be a link | `pages.afterSignIn#error=<code>&message=<enc(message)>`, except that on TypeScript a link race's loser lands on `pages.signIn#error=server_error` (Races) |
+| state unknown, link or not | `pages.signIn#error=sign_in_failed` (`state_mismatch`) |
 
 Every `Location` is `baseURL`'s origin + the page + the fragment. Better Auth's own error page is never used.
 
-**Fragment codes** are lowercase, from one list (`errors.json`, `fragments`): `invalid_request`, `state_mismatch`, `rate_limited`, `server_error`, `access_denied`, `oauth_failed`, `email_not_verified`, `unsupported_email`, `wrong_domain`, `account_not_linked`, `signup_disabled`, `invite_required`, `invite_invalid`, `invite_email_mismatch`, `not_allowed`, `totp_setup_unavailable`, `already_linked`, `email_does_not_match`, `link_session_ended`.
+**Fragment codes** are lowercase, from one list (`errors.json`, `fragments`): `access_denied`, `not_allowed`, `link_failed`, `rate_limited`, `server_error`, `sign_in_failed`. Each error outcome is a case, which gives the code and the message:
 
-On TypeScript the layer turns the `?error=` code Better Auth redirects with into one of these (`errors.json`, `betterAuthErrors`). When the request's own query carried `error`, Better Auth sees neither `error` nor `code` (step 1), so it runs only its state check: a code from that check is mapped as below, and its `no_code` means the check passed and step 5's rule for Google's error decides. So a crafted `error=` can't pick a fragment. Otherwise a code on the list keeps its name: Locksmith's own hooks raise only those, and Better Auth raises `state_mismatch`, `email_does_not_match` and `account_not_linked` itself. The rest map: `state_security_mismatch` → `state_mismatch`; `state_not_found` → `state_mismatch`; `state_invalid` → `state_mismatch`; `invalid_code` → `oauth_failed`; `unable_to_get_user_info` → `oauth_failed`; `email_not_found` → `unsupported_email`; `account_already_linked_to_different_user` → `already_linked`; `unable_to_create_user` → `server_error`; `unable_to_create_session` → `server_error`; `internal_server_error` → `server_error`; `unable_to_link_account` → `link_session_ended` on a link and `server_error` on a sign-in; anything else → `oauth_failed`.
+| Code | Cases |
+|---|---|
+| `access_denied` | `access_denied` |
+| `not_allowed` | `signup_disabled`, `invite_required`, `invite_invalid`, `invite_email_mismatch`, `email_not_verified`, `unsupported_email`, `wrong_domain`, `account_not_linked`, `not_allowed`, `totp_setup_unavailable` |
+| `link_failed` | `already_linked`, `email_does_not_match`, `link_session_ended` |
+| `rate_limited` | `rate_limited` |
+| `server_error` | `server_error` |
+| `sign_in_failed` | `invalid_request`, `state_mismatch`, `oauth_failed` |
+
+An error fragment is `error=<code>&message=<enc(message)>`, in that order, with its case's message and `enc` = `encodeURIComponent`: each UTF-8 byte as `%XX` in upper-case hex, except `A`-`Z`, `a`-`z`, `0`-`9` and `-_.!~*'()`. `errors.json` writes each case's fragment in full. A fragment message has no placeholder, so a fragment never carries an email or a token. Where this text writes `#error=<code>`, the message comes with it.
+
+Anyone can write a link with any fragment. So a page shows a fragment's message only when it is one `errors.json` pins for that code, and only as text; otherwise it ignores the message.
+
+On TypeScript the layer turns the `?error=` code Better Auth redirects with into one of these cases (`errors.json`, `betterAuthErrors`). When the request's own query carried `error`, Better Auth sees neither `error` nor `code` (step 1), so it runs only its state check: a code from that check is mapped as below, and its `no_code` means the check passed and step 5's rule for Google's error decides. So a crafted `error=` can't pick a fragment. Otherwise a code that is a case is that case: Locksmith's own hooks raise only cases, and Better Auth raises `state_mismatch`, `email_does_not_match` and `account_not_linked` itself. The rest map onto cases, and so onto the codes above: `state_security_mismatch` → `state_mismatch`; `state_not_found` → `state_mismatch`; `state_invalid` → `state_mismatch`; `invalid_code` → `oauth_failed`; `unable_to_get_user_info` → `oauth_failed`; `email_not_found` → `unsupported_email`; `account_already_linked_to_different_user` → `already_linked`; `unable_to_create_user` → `server_error`; `unable_to_create_session` → `server_error`; `internal_server_error` → `server_error`; `unable_to_link_account` → `link_session_ended` on a link and `server_error` on a sign-in; anything else → `oauth_failed`.
 
 ### The first factor's finish
 
@@ -375,11 +420,11 @@ On TypeScript the layer turns the `?error=` code Better Auth redirects with into
 
 | Case | Answer |
 |---|---|
-| `roleOf` null | end the new session → 403 `NOT_ALLOWED` / `#error=not_allowed` |
+| `roleOf` null | end the new session → 403 `FORBIDDEN` (`NOT_ALLOWED`) / `#error=not_allowed` |
 | the TOTP module off | keep the session, marker false → `done` |
 | `hasFactor` | end the new session, make a pending row of kind `code` → `{next:"code"}` |
 | no factor, `totpRequired(role)`, `offerSetup(firstFactor)` | end the new session, make a pending row of kind `setup` with a new encrypted secret and backup codes → `{next:"setup", qr, key}` |
-| no factor, `totpRequired(role)`, no setup | end the new session → 403 `TOTP_SETUP_UNAVAILABLE` / `#error=totp_setup_unavailable` (the operator's fix: `locksmith totp enroll`) |
+| no factor, `totpRequired(role)`, no setup | end the new session → 403 `FORBIDDEN` (`TOTP_SETUP_UNAVAILABLE`) / `#error=not_allowed` (`totp_setup_unavailable`); the operator's fix is `locksmith totp enroll` |
 | otherwise | keep the session, marker false → `done` |
 
 "End the new session" deletes its row and expires its cookie (the first-factor-refused or pending-made set). Its token never leaves the server.
@@ -394,17 +439,17 @@ One `verification` row per pending step (`vectors/pending-rows.json`):
 
 Who may consume it:
 - R5 and R6 accept only `kind: "code"`; R15 and R16 only `kind: "setup"`. Each also checks the `pending:` prefix and that the user still exists.
-- R15 and R16 re-read `twoFactorEnabled` and the `twoFactor` row inside their transaction and refuse with 409 `TOTP_ALREADY_ENABLED` when a factor exists. A pending row never lets a TOTP account enroll a new key.
-- `tries` is updated by compare-and-swap on `value`. A request that finds all five used ends the row: it is deleted, `pending` expired, and the answer is 400 `TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE`. So on R5, R6 and R16 alike the fifth wrong code is still 401, and the next request gets the 400.
-- A cookie whose row is missing, expired, of the wrong kind, unreadable, or for a removed user: 401 `NO_PENDING_STEP`.
+- R15 and R16 re-read `twoFactorEnabled` and the `twoFactor` row inside their transaction and refuse with 409 `CONFLICT` (`TOTP_ALREADY_ENABLED`) when a factor exists. A pending row never lets a TOTP account enroll a new key.
+- `tries` is updated by compare-and-swap on `value`. A request that finds all five used ends the row: it is deleted, `pending` expired, and the answer is 401 `SIGNED_OUT` (`TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE`). So on R5, R6 and R16 alike the fifth wrong code still answers `INVALID_CREDENTIALS`, and the next request `SIGNED_OUT`.
+- A cookie whose row is missing, expired, of the wrong kind, unreadable, or for a removed user: 401 `SIGNED_OUT` (`NO_PENDING_STEP`).
 
 ### R4 `POST /sign-in/email`
 
-- Body: exactly `{email, password}`; any other key is 400 `VALIDATION_ERROR` at step 6.
+- Body: exactly `{email, password}`; any other key is 400 `BAD_REQUEST` (`VALIDATION_ERROR`) at step 6.
 - Order:
-  1. The account email rule (Emails) → 400 `INVALID_EMAIL`; then a password longer than `password.maxLength` UTF-16 units → 400 `PASSWORD_TOO_LONG`. No database, no budget spent.
+  1. The account email rule (Emails) → 400 `BAD_REQUEST` (`INVALID_EMAIL`); then a password longer than `password.maxLength` UTF-16 units → 400 `BAD_REQUEST` (`PASSWORD_TOO_LONG`). No database, no budget spent.
   2. Class A: the client share, then the signIn budget, then the per-IP limit.
-  3. The password check. A miss (no user, a Google-only user, a credential row with no password) is 401 `INVALID_EMAIL_OR_PASSWORD` after a dummy hash.
+  3. The password check. A miss (no user, a Google-only user, a credential row with no password) is 401 `INVALID_CREDENTIALS` (`INVALID_EMAIL_OR_PASSWORD`) after a dummy hash.
 - On a right password a session is minted, and `finishFirstFactor("password")` decides. `next:"code"` only ever follows a correct password.
 - **Log account:** `owner` when the body email, ASCII-lowercased and not trimmed (Emails), is `owner.email`, on every logged R4 answer; otherwise the role on success, else null.
 
@@ -412,29 +457,29 @@ Who may consume it:
 
 Class B, in this order:
 1. The `pending` cookie's signature (step 7), then the per-IP limit, then the pending row (`kind: "code"`) and its user.
-2. `factorUsable`, else 400 `TOTP_NOT_ENABLED` / `BACKUP_CODES_NOT_ENABLED`. R6 refuses `verified = false` rows too.
+2. `factorUsable`, else 400 `BAD_REQUEST` (`TOTP_NOT_ENABLED` / `BACKUP_CODES_NOT_ENABLED`). R6 refuses `verified = false` rows too.
 3. The account's lock, which always applies, whatever the route or cookie.
 4. Decrypt the stored secret or codes. On failure: 500 `INTERNAL_ERROR`, nothing counted, one value-free log line by role.
 5. Take one of the pending row's 5 tries; none left ends the row (above).
 6. The client share, then the code budget. A refusal here gives the try back, so a budget 429 costs no try.
-7. The account slot (10 wrong codes → a 900 s lock). A slot that can't be taken gives the try, the budget and the share back, then 429 `ACCOUNT_TEMPORARILY_LOCKED`.
-8. Check the code (T−1, T, T+1); `step` is the latest step it matches. A right TOTP code is accepted only through `UPDATE … "lastAcceptedStep" = step, "verified" = true WHERE … ("lastAcceptedStep" IS NULL OR "lastAcceptedStep" < step)`, so a replayed code is refused. A wrong or replayed code is 401 `INVALID_CODE`; a wrong backup code 401 `INVALID_BACKUP_CODE`. A right code gives the budget and share back, consumes the pending row and mints a session with the marker true. Two right codes on one row (a TOTP code and a backup code) both pass their checks, but only one consume wins: the loser answers 401 `NO_PENDING_STEP` with `pending` expired and mints nothing.
+7. The account slot (10 wrong codes → a 900 s lock). A slot that can't be taken gives the try, the budget and the share back, then 429 `RATE_LIMITED` (`ACCOUNT_TEMPORARILY_LOCKED`).
+8. Check the code (T−1, T, T+1); `step` is the latest step it matches. A right TOTP code is accepted only through `UPDATE … "lastAcceptedStep" = step, "verified" = true WHERE … ("lastAcceptedStep" IS NULL OR "lastAcceptedStep" < step)`, so a replayed code is refused. A wrong or replayed code is 401 `INVALID_CREDENTIALS` (`INVALID_CODE`); a wrong backup code 401 `INVALID_CREDENTIALS` (`INVALID_BACKUP_CODE`). A right code gives the budget and share back, consumes the pending row and mints a session with the marker true. Two right codes on one row (a TOTP code and a backup code) both pass their checks, but only one consume wins: the loser answers 401 `SIGNED_OUT` (`NO_PENDING_STEP`) with `pending` expired and mints nothing.
 
-- R6 compares in constant time against every stored code and writes the rest back by compare-and-swap; a lost race is 409 `BACKUP_CODE_CONFLICT`. It leaves `lastAcceptedStep` alone.
-- `trustDevice` and `disableSession` are unknown keys → 400 `VALIDATION_ERROR`.
+- R6 compares in constant time against every stored code and writes the rest back by compare-and-swap; a lost race is 409 `CONFLICT` (`BACKUP_CODE_CONFLICT`). It leaves `lastAcceptedStep` alone.
+- `trustDevice` and `disableSession` are unknown keys → 400 `BAD_REQUEST` (`VALIDATION_ERROR`).
 - A live session cookie on the request changes nothing.
 
 ### R7, R8, R9: invites
 
-- 401 `INVALID_INVITE` covers every failure of the invite itself: unknown, expired, used or cancelled; an account already exists for its email; its role is no longer listed; its kind fails `kindAllowed`.
+- 401 `INVALID_CREDENTIALS` (`INVALID_INVITE`) covers every failure of the invite itself: unknown, expired, used or cancelled; an account already exists for its email; its role is no longer listed; its kind fails `kindAllowed`.
 - **R7** answers `{email, methods: methods(kind), totp}`, where `totp` = `totpRequired(invite.role)`: it tells the page whether a password redemption goes through R8 first.
-- **R8** answers `{next:"setup", qr, key}` and stores the encrypted setup in the invite row. For an invite whose role needs no TOTP it answers 403 `TOTP_NOT_REQUIRED` and stores nothing. A concurrent write is 409 `INVITE_BUSY`.
-- **R9** `{token, password, code?}`; `code` is optional in the schema (6 digits when sent), because the schema step can't know the invite's role. It needs `password ∈ methods(kind)`, else 403 `METHOD_NOT_ALLOWED`. After the invite is read, in this order:
-  - the role needs TOTP and R8 never ran → 400 `SETUP_NOT_STARTED`;
-  - the role needs TOTP and `code` is missing → 400 `CODE_REQUIRED`;
-  - the role needs no TOTP and `code` is sent → 400 `CODE_NOT_ALLOWED`.
+- **R8** answers `{next:"setup", qr, key}` and stores the encrypted setup in the invite row. For an invite whose role needs no TOTP it answers 403 `FORBIDDEN` (`TOTP_NOT_REQUIRED`) and stores nothing. A concurrent write is 409 `CONFLICT` (`INVITE_BUSY`).
+- **R9** `{token, password, code?}`; `code` is optional in the schema (6 digits when sent), because the schema step can't know the invite's role. It needs `password ∈ methods(kind)`, else 403 `FORBIDDEN` (`METHOD_NOT_ALLOWED`). After the invite is read, in this order:
+  - the role needs TOTP and R8 never ran → 400 `BAD_REQUEST` (`SETUP_NOT_STARTED`);
+  - the role needs TOTP and `code` is missing → 400 `BAD_REQUEST` (`CODE_REQUIRED`);
+  - the role needs no TOTP and `code` is sent → 400 `BAD_REQUEST` (`CODE_NOT_ALLOWED`).
 
-  None of these uses up the invite or counts a wrong code. Then the password rules (400 `PASSWORD_TOO_SHORT`, `PASSWORD_TOO_LONG`), and one transaction that consumes the invite (else 409 `INVITE_BUSY`), checks the code (a wrong one writes `wrongCodes + 1` and answers 401 `INVALID_SETUP_CODE`; the one that reaches `invites.wrongCodes` ends the invite with 403 `TOO_MANY_SETUP_CODES`), and creates the account: `role` = the invite's, `emailVerified = true`, `name` = the role label, and, when the role needs TOTP, the verified factor with `lastAcceptedStep`. A unique-email race is 401 `INVALID_INVITE`. R9 then mints a session, marker true with TOTP, and answers `{next:"backup-codes", codes}`; without TOTP it answers `{next:"done", account}` with a marker-false session.
+  None of these uses up the invite or counts a wrong code. Then the password rules, 400 `BAD_REQUEST` (`PASSWORD_TOO_SHORT`, `PASSWORD_TOO_LONG`), and one transaction that consumes the invite (else 409 `CONFLICT` (`INVITE_BUSY`)), checks the code (a wrong one writes `wrongCodes + 1` and answers 401 `INVALID_CREDENTIALS` (`INVALID_SETUP_CODE`); the one that reaches `invites.wrongCodes` ends the invite with 429 `RATE_LIMITED` (`TOO_MANY_SETUP_CODES`)), and creates the account: `role` = the invite's, `emailVerified = true`, `name` = the role label, and, when the role needs TOTP, the verified factor with `lastAcceptedStep`. A unique-email race is 401 `INVALID_CREDENTIALS` (`INVALID_INVITE`). R9 then mints a session, marker true with TOTP, and answers `{next:"backup-codes", codes}`; without TOTP it answers `{next:"done", account}` with a marker-false session.
 - Invite rows: `vectors/invite-rows.json`. An invite link is `baseURL`'s origin + `pages.signIn` + `#invite=` + the token; the token travels only in the fragment and in POST bodies.
 
 ### R11 `POST /sign-up/request`
@@ -443,9 +488,9 @@ Always 200 `{}`, no sooner than 2000 ms after arrival, whatever happened. The pe
 
 ### R12 and R14: the Google start
 
-- **Bodies** (step 6): R12 exactly `{provider:"google"}` or `{provider:"google", additionalData:{invite:<32 letters and digits>}}`; R14 exactly `{provider:"google"}`. Any other key, `callbackURL`, `errorCallbackURL`, `newUserCallbackURL`, `disableRedirect`, `idToken`, `scopes`, `loginHint` and `requestSignUp` included, is 400 `VALIDATION_ERROR`, and so is an `additionalData` that isn't a plain object.
-- **R12 with an invite:** the invite must be open and `kindAllowed(kind)` (else 401 `INVALID_INVITE`), with `google ∈ methods(kind)` (else 403 `METHOD_NOT_ALLOWED`). The owner's email comes in only through an owner invite. The raw invite token never reaches the state row: only a sealed copy does.
-- **R14:** the account check must pass with the marker true where the module and a factor apply. `SIGNED_OUT` and `UNAVAILABLE` answer as themselves; any other refusal is 403 `SIGN_IN_INCOMPLETE`. Then the session must be at most 600 s old (else 403 `SESSION_NOT_FRESH`), and the account must have no Google account yet (else 409 `GOOGLE_ALREADY_LINKED`).
+- **Bodies** (step 6): R12 exactly `{provider:"google"}` or `{provider:"google", additionalData:{invite:<32 letters and digits>}}`; R14 exactly `{provider:"google"}`. Any other key, `callbackURL`, `errorCallbackURL`, `newUserCallbackURL`, `disableRedirect`, `idToken`, `scopes`, `loginHint` and `requestSignUp` included, is 400 `BAD_REQUEST` (`VALIDATION_ERROR`), and so is an `additionalData` that isn't a plain object.
+- **R12 with an invite:** the invite must be open and `kindAllowed(kind)` (else 401 `INVALID_CREDENTIALS` (`INVALID_INVITE`)), with `google ∈ methods(kind)` (else 403 `FORBIDDEN` (`METHOD_NOT_ALLOWED`)). The owner's email comes in only through an owner invite. The raw invite token never reaches the state row: only a sealed copy does.
+- **R14:** the account check must pass with the marker true where the module and a factor apply. Its cases `SIGNED_OUT` and `UNAVAILABLE` answer as themselves; any other refusal is 403 `SIGN_IN_INCOMPLETE`. Then the session must be at most 600 s old (else 403 `SIGN_IN_INCOMPLETE` (`SESSION_NOT_FRESH`)), and the account must have no Google account yet (else 409 `CONFLICT` (`GOOGLE_ALREADY_LINKED`)).
 - **The authorization URL** is `https://accounts.google.com/o/oauth2/v2/auth` with `response_type=code`, `client_id`, `state`, `scope=email profile openid`, `redirect_uri`, `login_hint` (the invite's or the session's email), `prompt=select_account`, `code_challenge_method=S256`, `code_challenge` and `include_granted_scopes=true`; no `nonce` and no `hd`. `redirect_uri` = `baseURL`'s origin + `basePath` + `/callback/google`, so one Google console entry serves either branch.
 - **State:** a `verification` row for 600 s and the signed `state` cookie for 300 s. Each branch keeps its own row payload.
 - Every callback target is set by the server from `pages.*`; client values are refused.
@@ -453,31 +498,31 @@ Always 200 `{}`, no sooner than 2000 ms after arrival, whatever happened. The pe
 ### R13 `GET /callback/google`
 
 Always a 302. In order:
-1. **Query** (step 6, before anything parses it). The raw query is read as `vectors/callback-query.json` describes: at most 4096 characters; a listed key (`code`, `state`, `error`, `error_description`, `scope`, `authuser`, `prompt`, `hd`, `iss`) twice, or a listed value that isn't form-encoded UTF-8, is `invalid_request`; unlisted raw keys are ignored, so `co%64e` is unknown; neither `code` nor `error` is `invalid_request`; with both, `error` wins. On TypeScript the request Better Auth sees carries a query rebuilt from the listed keys the reader kept, and nothing else, so Better Auth reads the same `code` and `state`; when the query carried `error`, it also drops `error`, `error_description` and `code` (R13's redirects and fragment codes).
-2. **State, signature only** (step 7). The signed `state` cookie must verify and equal the query's `state`, else `state_mismatch`. No database.
+1. **Query** (step 6, before anything parses it). The raw query is read as `vectors/callback-query.json` describes: at most 4096 characters; a listed key (`code`, `state`, `error`, `error_description`, `scope`, `authuser`, `prompt`, `hd`, `iss`) twice, or a listed value that isn't form-encoded UTF-8, is `sign_in_failed` (`invalid_request`); unlisted raw keys are ignored, so `co%64e` is unknown; neither `code` nor `error` is `sign_in_failed` (`invalid_request`); with both, `error` wins. On TypeScript the request Better Auth sees carries a query rebuilt from the listed keys the reader kept, and nothing else, so Better Auth reads the same `code` and `state`; when the query carried `error`, it also drops `error`, `error_description` and `code` (R13's redirects and fragment codes).
+2. **State, signature only** (step 7). The signed `state` cookie must verify and equal the query's `state`, else `sign_in_failed` (`state_mismatch`). No database.
 3. **Limits** (class A): the client share, the social budget, then the per-IP limit; else `rate_limited`.
-4. **Claim**: the callback reserves `oauth-callback:<state>` with a first-writer-wins insert on a fixed primary key, so one callback per state is finished. The loser gets `state_mismatch`.
-5. **Better Auth's state check, Google's error, the exchange,** in that order. A failed state check is `state_mismatch` whatever the query's `error` says, and a database failure in it is `server_error`. Past it, `access_denied` → `access_denied`; any other Google error → `oauth_failed`; an exchange error → `oauth_failed`. One 10 s deadline bounds the whole callback.
+4. **Claim**: the callback reserves `oauth-callback:<state>` with a first-writer-wins insert on a fixed primary key, so one callback per state is finished. The loser gets `sign_in_failed` (`state_mismatch`).
+5. **Better Auth's state check, Google's error, the exchange,** in that order. A failed state check is `sign_in_failed` (`state_mismatch`) whatever the query's `error` says, and a database failure in it is `server_error`. Past it, Google's `access_denied` → `access_denied`; any other Google error → `sign_in_failed` (`oauth_failed`); an exchange error → `sign_in_failed` (`oauth_failed`). One 10 s deadline bounds the whole callback.
 6. **ID-token claims** (Google claims). No signature check.
 7. **Decide** (Google decisions), for a new user inside the user-and-account transaction.
 8. **Finish:** `finishFirstFactor("google")` for sign-in, sign-up and invite; the link outcome for links.
 9. **The wrapper** turns any 5xx, any unexpected throw and the 10 s deadline into `pages.signIn#error=server_error`, and a 429 into `#error=rate_limited`, with no Set-Cookie.
 
-**Races.** One Google row per `(providerId, accountId)` and per `(userId, providerId)`, by migration 0005's unique indexes, and one user per email. A race's loser answers the settled outcome, `server_error`, or, in an invite race only, `invite_invalid`. A link race's loser may land on `pages.afterSignIn` or on `pages.signIn#error=server_error`. The contract pins the rows: exactly one. A retry gets the settled answer.
+**Races.** One Google row per `(providerId, accountId)` and per `(userId, providerId)`, by migration 0005's unique indexes, and one user per email. A race's loser answers the settled outcome, `server_error`, or, in an invite race only, `not_allowed` (`invite_invalid`). A link race's loser may land on `pages.afterSignIn` or on `pages.signIn#error=server_error`. The contract pins the rows: exactly one. A retry gets the settled answer.
 
 **Accepted:** if session creation fails after the user is made, the user exists, the invite is spent and the browser sees `server_error`; signing in with Google again reaches the normal next step.
 
-**Link freshness.** Freshness (`now − session.createdAt ≤ 600 s`) is checked at R14 and again at the callback. A session that ended, belongs to another user, has expired or is older than 600 s at the callback → `link_session_ended`, and no Google row.
+**Link freshness.** Freshness (`now − session.createdAt ≤ 600 s`) is checked at R14 and again at the callback. A session that ended, belongs to another user, has expired or is older than 600 s at the callback → `link_failed` (`link_session_ended`), and no Google row.
 
 ### R15 and R16: setup
 
 - **R15** (cookie, per-IP limit, then the pending row of kind `setup`) answers `{next:"setup", qr, key}` from the row. It makes no new secret, so a reload shows the same key.
 - **R16**, class C:
   1. the cookie, the per-IP limit, the client share, then the setup budget;
-  2. the pending row (kind `setup`) and its user, else 401 `NO_PENDING_STEP`;
+  2. the pending row (kind `setup`) and its user, else 401 `SIGNED_OUT` (`NO_PENDING_STEP`);
   3. take one of the row's 5 tries by compare-and-swap, which commits on its own; none left ends the row;
-  4. check the code against the row's secret: a wrong code is 401 `INVALID_CODE`, and only the try count changed;
-  5. only on a right code, one transaction: consume the row (a lost consume → 401 `NO_PENDING_STEP`, `pending` expired, as on R5 and R6); re-check that no factor exists (else 409 `TOTP_ALREADY_ENABLED`); insert the verified row with `lastAcceptedStep`; set `twoFactorEnabled = true`; delete every other session of the user;
+  4. check the code against the row's secret: a wrong code is 401 `INVALID_CREDENTIALS` (`INVALID_CODE`), and only the try count changed;
+  5. only on a right code, one transaction: consume the row (a lost consume → 401 `SIGNED_OUT` (`NO_PENDING_STEP`), `pending` expired, as on R5 and R6); re-check that no factor exists (else 409 `CONFLICT` (`TOTP_ALREADY_ENABLED`)); insert the verified row with `lastAcceptedStep`; set `twoFactorEnabled = true`; delete every other session of the user;
   6. give the budget and share back.
 
   R16 then mints one session, marker true, and answers `{next:"backup-codes", codes}`.
@@ -486,12 +531,12 @@ Always a 302. In order:
 
 No signature check on Google's ID token, on either branch: a token fetched straight from Google's token endpoint over TLS, with the client secret, is trusted. There is no JWKS fetch.
 
-The checks, on the decoded payload, on every Google path (an already-linked sign-in included); the first that fails names the fragment code (`vectors/google-claims.json`). First, an `email` that isn't a non-empty string → `unsupported_email`, before any rule below. On TypeScript Locksmith checks this before Better Auth uses the user info; `email_not_found` → `unsupported_email` is only a fallback. Then, in this order:
-1. `email_verified === true`, a JSON boolean → else `email_not_verified`. The string `"true"` is refused.
-2. The email is plain printable ASCII (`^[\x21-\x7e]+$`) and passes the account email rule → else `unsupported_email`. A Kelvin sign would otherwise lowercase to `k`.
-3. With `google.hostedDomain` set, `hd` is a string equal to it → else `wrong_domain`. Locksmith checks `hd` itself and doesn't send one.
-4. `sub` is 1-255 printable ASCII characters other than space (`^[\x21-\x7e]{1,255}$`) → else `oauth_failed`.
-5. When a user is created without an invite, Google is authoritative for the email (its domain, lowercased, is `gmail.com` or `googlemail.com`, or the token carries `hd` as a non-empty string) unless `relax.googleSignUpAnyVerifiedEmail` → else `signup_disabled`.
+The checks, on the decoded payload, on every Google path (an already-linked sign-in included); the first that fails names the case, and so the fragment code (`vectors/google-claims.json`). First, an `email` that isn't a non-empty string → `not_allowed` (`unsupported_email`), before any rule below. On TypeScript Locksmith checks this before Better Auth uses the user info; `email_not_found` → `unsupported_email` is only a fallback. Then, in this order:
+1. `email_verified === true`, a JSON boolean → else `not_allowed` (`email_not_verified`). The string `"true"` is refused.
+2. The email is plain printable ASCII (`^[\x21-\x7e]+$`) and passes the account email rule → else `not_allowed` (`unsupported_email`). A Kelvin sign would otherwise lowercase to `k`.
+3. With `google.hostedDomain` set, `hd` is a string equal to it → else `not_allowed` (`wrong_domain`). Locksmith checks `hd` itself and doesn't send one.
+4. `sub` is 1-255 printable ASCII characters other than space (`^[\x21-\x7e]{1,255}$`) → else `sign_in_failed` (`oauth_failed`).
+5. When a user is created without an invite, Google is authoritative for the email (its domain, lowercased, is `gmail.com` or `googlemail.com`, or the token carries `hd` as a non-empty string) unless `relax.googleSignUpAnyVerifiedEmail` → else `not_allowed` (`signup_disabled`).
 
 Each pattern matches the whole string, so a line break at the end fails it. An ID token that doesn't decode to a JSON object → `server_error`. Only the payload segment is read: the header and the signature never are. A payload with a duplicate key is not shared behaviour.
 
@@ -499,10 +544,10 @@ Each pattern matches the whole string, so a line break at the end fails it. An I
 
 | Branch | Rule | Outcome |
 |---|---|---|
-| Sign-in | `(google, sub)` exists → that user (`roleOf` null → `not_allowed`). The email exists without a Google link → `account_not_linked`, never an implicit link. | `finishFirstFactor` |
-| Invite | Unseal the state's invite, re-read it, compare emails (plain ASCII, so lowercasing is safe), and consume it in the same transaction. Else `invite_invalid` / `invite_email_mismatch`, with nothing written and the invite still open. | a user with `role` = the invite's, then `finishFirstFactor` |
-| Sign-up | `signUp ∋ google`, not the owner email, and claim 5 → `signUpRole`; else `invite_required` (an invite-only site) or `signup_disabled` | a user with `role = signUpRole`, then `finishFirstFactor` |
-| Link | The link's session is live, the state's user and at most 600 s old (else `link_session_ended`); the claim checks; the email equals the session's (else `email_does_not_match`); `(google, sub)` isn't another user's (else `already_linked`); the user has no Google account yet (else `already_linked`) | `pages.afterSignIn#linked=google` |
+| Sign-in | `(google, sub)` exists → that user (`roleOf` null → `not_allowed`). The email exists without a Google link → `not_allowed` (`account_not_linked`), never an implicit link. | `finishFirstFactor` |
+| Invite | Unseal the state's invite, re-read it, compare emails (plain ASCII, so lowercasing is safe), and consume it in the same transaction. Else `not_allowed` (`invite_invalid` / `invite_email_mismatch`), with nothing written and the invite still open. | a user with `role` = the invite's, then `finishFirstFactor` |
+| Sign-up | `signUp ∋ google`, not the owner email, and claim 5 → `signUpRole`; else `not_allowed` (`invite_required` on an invite-only site, else `signup_disabled`) | a user with `role = signUpRole`, then `finishFirstFactor` |
+| Link | The link's session is live, the state's user and at most 600 s old (else `link_failed` (`link_session_ended`)); the claim checks; the email equals the session's (else `link_failed` (`email_does_not_match`)); `(google, sub)` isn't another user's (else `link_failed` (`already_linked`)); the user has no Google account yet (else `link_failed` (`already_linked`)) | `pages.afterSignIn#linked=google` |
 
 Rows written on both branches: `account.providerId = "google"`, `accountId = sub`; **no tokens**: every token column, both expiries and `scope` are null, also after a later sign-in and a repeated link. A new user gets `emailVerified = true`, `name` = the role label and `image` = null, never Google's name or picture.
 
@@ -551,10 +596,10 @@ Windows are clock minutes and hours, UTC.
 **The account check** (R2, R14, the consumer API, the live check), in this order:
 
 ```
-off → NOT_CONFIGURED 503 · no valid signed session_token (or a duplicate) → SIGNED_OUT 401, no database
-database error → UNAVAILABLE 503 · missing, now > expiresAt or now > createdAt + lifetime → SIGNED_OUT 401
-roleOf null → NOT_ALLOWED 403 · hasFactor && !marker → TWO_FACTOR_REQUIRED 403
-!hasFactor && totpRequired(role) → TWO_FACTOR_SETUP_REQUIRED 403 · rank < minRole → ROLE_TOO_LOW 403
+off → 503 UNAVAILABLE (NOT_CONFIGURED) · no valid signed session_token (or a duplicate) → 401 SIGNED_OUT, no database
+database error → 503 UNAVAILABLE · missing, now > expiresAt or now > createdAt + lifetime → 401 SIGNED_OUT
+roleOf null → 403 FORBIDDEN (NOT_ALLOWED) · hasFactor && !marker → 403 SIGN_IN_INCOMPLETE (TWO_FACTOR_REQUIRED)
+!hasFactor && totpRequired(role) → 403 SIGN_IN_INCOMPLETE (TWO_FACTOR_SETUP_REQUIRED) · rank < minRole → 403 FORBIDDEN (ROLE_TOO_LOW)
 → { id, email, emailVerified, role, roleLabel, rank, twoFactorEnabled, methods, session: {id, createdAt, expiresAt, twoFactorVerified} }
 ```
 
@@ -632,14 +677,14 @@ There are no invite or setup tables: invites are typed `verification` rows, and 
 **Gates** (a soft memo per instance):
 - On the first database use, one query checks the ledger and the site row, and reads `user_role_check` (`pg_get_constraintdef`) and `user_one_owner_idx` (`pg_get_indexdef`), comparing them as text with what `migrate` would write.
 - A failure turns the instance off and is re-checked at most once a minute; a success is kept; a connection error is only `UNAVAILABLE`.
-- On TypeScript, Better Auth's own schema check runs too. Its mismatch turns the gate off (503 `NOT_CONFIGURED`), and each re-check of a failing gate first clears Better Auth's kept verdict, so a fixed schema is seen without a restart.
+- On TypeScript, Better Auth's own schema check runs too. Its mismatch turns the gate off (503 `UNAVAILABLE` (`NOT_CONFIGURED`)), and each re-check of a failing gate first clears Better Auth's kept verdict, so a fixed schema is seen without a restart.
 
 ## Log, alerts, events
 
 - **`authEvent`** logs the routes `routes.json` marks `logged` (R4-R16). Steps 0-7 of the pre-filter are never written to it. The answer waits for its row; a failed write still answers.
   - **Own rows** (`bucket` null, `count` 1) for: every R4 answer past the signIn budget but a 429; every R5 and R6 answer that is a 200 or used one of the pending row's tries; every R7, R8 and R9 answer past a valid invite; every R15 and R16 answer past a valid pending row; every R13 outcome once Better Auth's state check has passed.
   - **Counted rows** for every other logged answer: the bucket is `<subnet or no-trusted-ip>|<path>|<status>|<code>|<role>|<hour>`, `<code>` and `<role>` empty when null and `<hour>` = floor(epoch ms / 3,600,000). A row is made once, with `count` 1, and each later answer in the bucket adds 1. At most 50 new counted rows an hour, through the `sign-in-log|counted-rows|<hourEnd>` slot (`<hourEnd>` the hour's end in epoch ms); past that, the bucket is `*|<path>|<status>|<code>|<role>|<hour>`, with `ipAddress` and `userAgent` null.
-  - `path` is relative to `basePath`. `code` is the answer's code, or null on a 200. For R13 it is the fragment's error code, or `SIGNED_IN`, `SIGNED_UP`, `TOTP_CODE`, `TOTP_SETUP` or `LINKED` (`errors.json`, `logCodes`).
+  - `path` is relative to `basePath`. `code` is the answer's case, or null on a 200, so the log keeps the reason the generic code leaves to the message. For R13 it is the fragment's case, or `SIGNED_IN`, `SIGNED_UP`, `TOTP_CODE`, `TOTP_SETUP` or `LINKED` (`errors.json`, `logCodes`).
   - `account` is a role name or null. It never holds an email, user id, body, code, token, state or claim. `ipAddress` is canonical or null; `userAgent` is cut to 256.
 - **Built-in alerts** need mail and `alerts.to`: a sign-in for an alert role, the first wrong code in an hour, a new account, Google linked, Google unlinked by the CLI, TOTP set up, TOTP cleared, TOTP enrolled by the CLI. Subjects are `<subject> — <siteName>`. Each send waits at most 3 s inside the request; a send still running then is cancelled, counts as failed and gives its slot back.
 - **Account mail:** with mail and `mail.notifyAccount` (default true), the account's own address is mailed when Google is linked (R13) and when TOTP is set up in the browser (R16), with or without `alerts.to`, under the same 3 s cap.
@@ -670,7 +715,7 @@ There are no invite or setup tables: invites are typed `verification` rows, and 
 | Mail | a `Mailer` object | a `Mailer` bean |
 | Admin | `locksmith.admin.*` | the `LocksmithAdmin` bean |
 
-- **Refusals:** `NOT_CONFIGURED` and `UNAVAILABLE` → 503. `SIGNED_OUT` and the 2FA refusals → JSON 401/403, or in page mode a 302 to `pages.signIn`. `NOT_ALLOWED` and `ROLE_TOO_LOW` → JSON 403, or in page mode 404.
+- **Refusals** go by code: `UNAVAILABLE` → 503. `SIGNED_OUT` and `SIGN_IN_INCOMPLETE` → the JSON body, or in page mode a 302 to `pages.signIn`. `FORBIDDEN` → the JSON body, or in page mode 404.
 - **Origin:** unsafe methods need `Origin` = the site's origin unless `allowCrossOrigin`.
 - **The area guard** checks the account for every path under its prefix before the consumer's routing. Page mode answers GET and HEAD only; other methods are 404. Every signed-out path gets the same 302. A role too low is 404. Every answer is `no-store`, and every answer under the prefix carries `X-Robots-Tag: noindex`. `pages.signIn` must not fall under the prefix: mounting such an area is a startup problem. It matches the decoded, normalized path, and answers 404 to any non-canonical raw path whose normalized form falls under the prefix: a `;`, a `%`, `//`, a `.` or `..` segment, or the prefix in another ASCII case.
 - Kotlin's starter is servlet-only and sets no Spring Security `Authentication`. A TypeScript consumer running its own Better Auth in the same process must never call Locksmith from inside its own Better Auth endpoints or transactions.

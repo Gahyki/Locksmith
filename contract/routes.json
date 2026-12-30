@@ -325,14 +325,14 @@
           "pendingMade",
           "stateEnded"
         ],
-        "not_allowed or totp_setup_unavailable": [
+        "the cases not_allowed and totp_setup_unavailable": [
           "firstFactorEnded",
           "stateEnded"
         ],
         "any other error once Better Auth's state check has passed": [
           "stateEnded"
         ],
-        "before Better Auth's state check has passed (invalid_request, rate_limited, every state_mismatch, a database failure in the check), and the wrapper's server_error": "none"
+        "before Better Auth's state check has passed (the cases invalid_request, rate_limited, every state_mismatch, and server_error for a database failure in the check), and the wrapper's server_error": "none"
       },
       "logged": true
     },

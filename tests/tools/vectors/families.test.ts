@@ -284,8 +284,12 @@ function checkClaims(claims: Record<string, unknown>, context: Context) {
 test("google claims: the checks, written again, give every case; Better Auth's Google provider decodes exactly the ID tokens that aren't server_error", async () => {
   const { claims, idTokens } = vector("google-claims.json");
   for (const { name, claims: payload, context, result } of claims) assert.equal(checkClaims(payload, context), result, name);
-  const results = new Set(claims.map(({ result }: { result: string }) => result));
+  const results = new Set<string>(claims.map(({ result }: { result: string }) => result));
   for (const code of ["ok", "email_not_verified", "unsupported_email", "wrong_domain", "oauth_failed", "signup_disabled"]) assert.ok(results.has(code), code);
+  // Every refusal is a fragment case of errors.json, so it has a fragment code and a message.
+  const fragmentCases = JSON.parse(readFileSync(new URL("../../../contract/errors.json", import.meta.url), "utf8")).fragments.cases;
+  for (const result of results) assert.ok(result === "ok" || result in fragmentCases, result);
+  for (const { result } of idTokens as { result: string }[]) assert.ok(result === "claims" || result in fragmentCases, result);
   for (const { name, idToken, result, claims: payload } of idTokens) {
     if (result === "server_error") await assert.rejects(googlePayload(idToken), name);
     else assert.deepEqual(await googlePayload(idToken), payload, name);

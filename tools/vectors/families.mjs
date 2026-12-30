@@ -358,7 +358,7 @@ export function callbackQueryVectors() {
   };
 }
 
-/** Google ID-token claims and the fragment code each check gives. Expected values are written by hand. */
+/** Google ID-token claims and the fragment case each check gives. Expected values are written by hand. */
 export function googleClaimVectors() {
   const signIn = { flow: "sign-in", invite: false, hostedDomain: null, anyVerifiedEmail: false };
   const signUp = { ...signIn, flow: "create-user" };
@@ -372,7 +372,7 @@ export function googleClaimVectors() {
       .join(".");
   return {
     description:
-      "The Google claim checks, on the decoded ID-token payload; the first that fails names the fragment code. First, an email that isn't a non-empty string is unsupported_email. Then, in this order, 1: email_verified is the JSON boolean true, else email_not_verified. 2: email is a string of printable ASCII (^[\\x21-\\x7e]+$) that passes the account email rule (zod 4.6.7's z.email()), else unsupported_email. 3: with google.hostedDomain set, hd is a string equal to it, else wrong_domain. 4: sub is a string of 1-255 printable ASCII characters other than space (^[\\x21-\\x7e]{1,255}$), else oauth_failed. 5: when a user is created without an invite (flow create-user, invite false) and relax.googleSignUpAnyVerifiedEmail is off, Google is authoritative for the email: its domain, ASCII-lowercased, is gmail.com or googlemail.com, or the token carries hd as a non-empty string; else signup_disabled. Each pattern matches the whole string, so a line break at the end fails it. The signature is never checked. An ID token that doesn't decode to a JSON object is server_error; only the payload segment is read, never the header or the signature.",
+      "The Google claim checks, on the decoded ID-token payload; the first that fails names the fragment case, which gives the fragment code and message (errors.json, fragments.cases). First, an email that isn't a non-empty string is unsupported_email. Then, in this order, 1: email_verified is the JSON boolean true, else email_not_verified. 2: email is a string of printable ASCII (^[\\x21-\\x7e]+$) that passes the account email rule (zod 4.6.7's z.email()), else unsupported_email. 3: with google.hostedDomain set, hd is a string equal to it, else wrong_domain. 4: sub is a string of 1-255 printable ASCII characters other than space (^[\\x21-\\x7e]{1,255}$), else oauth_failed. 5: when a user is created without an invite (flow create-user, invite false) and relax.googleSignUpAnyVerifiedEmail is off, Google is authoritative for the email: its domain, ASCII-lowercased, is gmail.com or googlemail.com, or the token carries hd as a non-empty string; else signup_disabled. Each pattern matches the whole string, so a line break at the end fails it. The signature is never checked. An ID token that doesn't decode to a JSON object is server_error; only the payload segment is read, never the header or the signature.",
     claims: [
       item("a Gmail sign-in", base, signIn, "ok"),
       item("email_verified false", { ...base, email_verified: false }, signIn, "email_not_verified"),

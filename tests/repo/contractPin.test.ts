@@ -116,22 +116,185 @@ test("every contract JSON file is written in one form, which also rules out dupl
   }
 });
 
-test("errors.json: UPPER_SNAKE codes with HTTP statuses, lowercase fragment codes, and a map onto them", () => {
-  const codes = Object.entries(errors.codes) as [string, { status: number }][];
-  for (const [code, { status }] of codes) {
-    assert.match(code, /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$/);
-    assert.ok([400, 401, 403, 404, 409, 413, 415, 429, 500, 503].includes(status), code);
+type ErrorCase = { code: string; status: number; message: string; field?: string; next?: string };
+type FragmentCase = { error: string; message: string; fragment: string };
+const errorCases: Record<string, ErrorCase> = errors.cases;
+const fragmentCases: Record<string, FragmentCase> = errors.fragments.cases;
+const upperSnake = /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$/;
+const lowerSnake = /^[a-z]+(_[a-z]+)*$/;
+
+test("errors.json: generic codes with their statuses, each case under one, fragment cases under the fragment codes, Better Auth's map onto those cases", () => {
+  const codes = Object.entries(errors.codes) as [string, { status: number; otherStatuses?: number[] }][];
+  for (const [code, { status, otherStatuses = [] }] of codes) {
+    assert.match(code, upperSnake);
+    for (const each of [status, ...otherStatuses]) assert.ok([400, 401, 403, 404, 409, 413, 415, 429, 500, 503].includes(each), code);
+    const own = Object.values(errorCases).filter((item) => item.code === code);
+    assert.ok(own.length > 0, `${code} has a case`);
+    for (const other of otherStatuses) assert.ok(own.some((item) => item.status === other), `${code} ${other}`);
+  }
+  for (const [name, item] of Object.entries(errorCases)) {
+    assert.match(name, upperSnake);
+    const code = errors.codes[item.code];
+    assert.ok(code, `${name}: ${item.code}`);
+    assert.ok([code.status, ...(code.otherStatuses ?? [])].includes(item.status), `${name}: ${item.status}`);
+    // A case named like a code is that code's.
+    if (name in errors.codes) assert.equal(item.code, name, name);
   }
   const fragments: string[] = errors.fragments.errors;
   assert.equal(new Set(fragments).size, fragments.length);
-  for (const code of fragments) assert.match(code, /^[a-z]+(_[a-z]+)*$/);
+  for (const code of fragments) {
+    assert.match(code, lowerSnake);
+    assert.ok(Object.values(fragmentCases).some((item) => item.error === code), `${code} has a case`);
+  }
+  for (const [name, item] of Object.entries(fragmentCases)) {
+    assert.match(name, lowerSnake);
+    assert.ok(fragments.includes(item.error), `${name}: ${item.error}`);
+    if (fragments.includes(name)) assert.equal(item.error, name, name);
+  }
   const mapped = Object.values(errors.betterAuthErrors.map).flatMap((value) => (typeof value === "string" ? [value] : Object.values(value as object)));
-  for (const code of [...mapped, errors.betterAuthErrors.otherwise]) assert.ok(fragments.includes(code), code);
-  // A fragment code keeps its name, so the map holds only codes that change.
-  for (const code of Object.keys(errors.betterAuthErrors.map)) assert.ok(!fragments.includes(code), code);
+  for (const name of [...mapped, errors.betterAuthErrors.otherwise]) assert.ok(name in fragmentCases, name);
+  // A code that is a fragment case is that case, so the map holds only codes that change.
+  for (const code of Object.keys(errors.betterAuthErrors.map)) assert.ok(!(code in fragmentCases), code);
   for (const code of errors.logCodes.list) {
     assert.match(code, /^[A-Z]+(_[A-Z]+)*$/);
-    assert.ok(!(code in errors.codes), code);
+    assert.ok(!(code in errors.codes) && !(code in errorCases), code);
+  }
+  const callback = Object.keys(routeList.find((route) => route.id === "R13")?.cookies ?? {});
+  for (const outcome of callback) for (const [word] of outcome.matchAll(/\b[a-z]+(?:_[a-z]+)+\b/g)) assert.ok(word in fragmentCases, `R13's cookies: ${word}`);
+});
+
+test("an error body is {code, message, field?, next?}: field only where a case names an input, next exactly with SIGN_IN_INCOMPLETE", () => {
+  const body = text.match(/^A JSON error body is `(\{[^`]+\})`: `code` and `message` always, `field` and `next` only where the answer's case has them, and no other key\.$/m)?.[1];
+  assert.ok(body, "the body sentence");
+  const keys = body.slice(1, -1).split(", ");
+  assert.deepEqual(keys.map((key) => key.replace(/\?$/, "")), errors.body.keys);
+  assert.deepEqual(keys.filter((key) => key.endsWith("?")).map((key) => key.slice(0, -1)), errors.body.optional);
+  const required: string[] = errors.body.keys.filter((key: string) => !errors.body.optional.includes(key));
+  for (const [name, item] of Object.entries(errorCases)) {
+    // The body is the case without its status.
+    const sent = Object.keys(item).filter((key) => key !== "status");
+    for (const key of required) assert.ok(sent.includes(key), `${name}: ${key}`);
+    for (const key of sent) assert.ok(errors.body.keys.includes(key), `${name}: ${key}`);
+    if (item.field !== undefined) assert.ok(errors.fields.list.includes(item.field), `${name}: ${item.field}`);
+    assert.equal(item.next !== undefined, item.code === "SIGN_IN_INCOMPLETE", `${name}: next exactly with SIGN_IN_INCOMPLETE`);
+    if (item.next !== undefined) assert.ok(errors.next.list.includes(item.next), `${name}: ${item.next}`);
+  }
+  const bodyKeys = new Set(routeList.flatMap((route) => Object.keys(route.body ?? {})));
+  for (const field of errors.fields.list) {
+    assert.ok(bodyKeys.has(field), `${field} is a body key`);
+    assert.ok(Object.values(errorCases).some((item) => item.field === field), `a case names ${field}`);
+  }
+  const rules = section("### Errors");
+  const fields = rules.match(/^- \*\*`field`\*\* names .+?: (.+?), body keys of `routes\.json`\./m)?.[1];
+  assert.ok(fields, "the field list");
+  assert.deepEqual(ticks(fields), errors.fields.list);
+  const next = rules.match(/^- \*\*`next`\*\* comes only with `SIGN_IN_INCOMPLETE` and says what the sign-in still owes: (.+?)\. /m)?.[1];
+  assert.ok(next, "the next list");
+  assert.deepEqual(
+    Object.fromEntries([...next.matchAll(/`([a-z-]+)` \(([^)]+)\)/g)].map(([, value, names]) => [value, ticks(names)])),
+    Object.fromEntries(errors.next.list.map((value: string) => [value, Object.keys(errorCases).filter((name) => errorCases[name].next === value)])),
+  );
+});
+
+/** The value at a dotted path of an object. */
+const at = (value: unknown, path: string) => path.split(".").reduce<unknown>((inner, key) => (inner as Record<string, unknown> | undefined)?.[key], value);
+
+test("messages are short plain sentences, filled only from integer settings", () => {
+  const placeholders = new Set<string>();
+  for (const [name, { message }] of [...Object.entries(errorCases), ...Object.entries(fragmentCases)]) {
+    assert.match(message, /^[A-Z][\x20-\x7e]{0,78}\.$/, name);
+    assert.doesNotMatch(message, / {2}|[@`_<>]/, name);
+    // A { opens a placeholder and nothing else does.
+    assert.equal(message.replace(/\{[a-zA-Z]+(\.[a-zA-Z]+)*\}/g, "").search(/[{}]/), -1, name);
+    for (const [, key] of message.matchAll(/\{([^}]+)\}/g)) placeholders.add(key);
+  }
+  for (const item of Object.values(fragmentCases)) assert.doesNotMatch(item.message, /[{}]/, item.message);
+  const named = section("### Errors").match(/whose value is an integer, written in decimal: (.+?)\. A `\{` opens a placeholder and nothing else does\./)?.[1];
+  assert.ok(named, "the placeholders CONTRACT.md names");
+  assert.deepEqual(ticks(named).map((key) => key.slice(1, -1)), [...placeholders]);
+  let filled = 0;
+  for (const item of cases) {
+    if (!item.effective) continue;
+    for (const key of placeholders) assert.ok(Number.isInteger(at(item.effective, key)), `${item.id}: ${key}`);
+    filled += 1;
+  }
+  assert.ok(filled >= 25, String(filled));
+});
+
+test("a fragment is error=<code>&message=<message> as encodeURIComponent writes it, which keeps exactly the characters CONTRACT.md names", () => {
+  const redirects = section("### R13's redirects and fragment codes");
+  const kept = redirects.match(/except `A`-`Z`, `a`-`z`, `0`-`9` and `([^`]+)`\./)?.[1];
+  assert.ok(kept, "the characters enc keeps");
+  for (let code = 0x20; code < 0x7f; code += 1) {
+    const char = String.fromCharCode(code);
+    assert.equal(encodeURIComponent(char) === char, /[A-Za-z0-9]/.test(char) || kept.includes(char), JSON.stringify(char));
+  }
+  assert.match(redirects, /^An error fragment is `error=<code>&message=<enc\(message\)>`, in that order,/m);
+  assert.match(redirects, /^Anyone can write a link with any fragment\. So a page shows a fragment's message only when it is one `errors\.json` pins for that code, and only as text; otherwise it ignores the message\.$/m);
+  for (const [name, item] of Object.entries(fragmentCases)) {
+    assert.deepEqual(Object.keys(item), ["error", "message", "fragment"], name);
+    assert.equal(item.fragment, `error=${item.error}&message=${encodeURIComponent(item.message)}`, name);
+  }
+});
+
+test("CONTRACT.md's code table and fragment table are errors.json's codes, statuses and cases", () => {
+  const under = (code: string) => Object.keys(errorCases).filter((name) => errorCases[name].code === code);
+  const rows = tableRows("| Code | Status | Cases |");
+  assert.deepEqual(
+    rows.map(([code, statuses, names]) => [ticks(code), statuses, ticks(names)]),
+    Object.keys(errors.codes).map((code) => [[code], [...new Set(under(code).map((name) => errorCases[name].status))].sort((a, b) => a - b).join(", "), under(code)]),
+  );
+  // A case whose status isn't its code's own says so in the table.
+  const marked = Object.fromEntries(rows.flatMap(([, , names]) => [...names.matchAll(/`([A-Z_]+)` \(([0-9]{3})\)/g)].map(([, name, status]) => [name, Number(status)])));
+  assert.deepEqual(
+    marked,
+    Object.fromEntries(Object.entries(errorCases).filter(([, item]) => item.status !== errors.codes[item.code].status).map(([name, item]) => [name, item.status])),
+  );
+  assert.deepEqual(
+    tableRows("| Code | Cases |").map(([code, names]) => [ticks(code), ticks(names)]),
+    errors.fragments.errors.map((code: string) => [[code], Object.keys(fragmentCases).filter((name) => fragmentCases[name].error === code)]),
+  );
+});
+
+test("same answer: each group of conditions a caller mustn't tell apart is one case, the same in CONTRACT.md", () => {
+  const groups: { case: string; where: string; conditions: string[] }[] = errors.sameAnswer.groups;
+  const listed = section("### Errors").match(/^- \*\*Same answer\.\*\* .+\n((?: {2}- .+\n)+)/m)?.[1];
+  assert.ok(listed, "the same-answer list");
+  const said = listed
+    .trimEnd()
+    .split("\n")
+    .map((line) => {
+      const [, name, where, conditions] = line.match(/^ {2}- `([A-Za-z_]+)` \(([^)]+)\): (.+)\.$/) ?? assert.fail(line);
+      return { case: name, where, conditions: conditions.replaceAll("`", "").split("; ") };
+    });
+  assert.deepEqual(said, groups);
+  assert.equal(new Set(groups.map((group) => group.case)).size, groups.length);
+  const ids = new Set(routeList.map((route) => route.id));
+  for (const group of groups) {
+    const item = errorCases[group.case] ?? fragmentCases[group.case];
+    assert.ok(item, group.case);
+    assert.ok(group.conditions.length >= 2, group.case);
+    for (const [id] of group.where.matchAll(/R[0-9]+/g)) assert.ok(ids.has(id), `${group.case}: ${id}`);
+    // A placeholder is a setting, the same for every condition, but a group's message needs none.
+    assert.doesNotMatch(item.message, /\{/, group.case);
+  }
+  // An unknown email and a wrong password: one answer, and it doesn't point at either input.
+  assert.equal(errorCases.INVALID_EMAIL_OR_PASSWORD.field, undefined);
+  assert.match(errorCases.INVALID_EMAIL_OR_PASSWORD.message, /email/i);
+  assert.match(errorCases.INVALID_EMAIL_OR_PASSWORD.message, /password/i);
+  assert.equal(errorCases.INVALID_INVITE.field, undefined);
+  // The route text puts those conditions under the group's case.
+  for (const sentence of [
+    "A miss (no user, a Google-only user, a credential row with no password) is 401 `INVALID_CREDENTIALS` (`INVALID_EMAIL_OR_PASSWORD`) after a dummy hash.",
+    "- 401 `INVALID_CREDENTIALS` (`INVALID_INVITE`) covers every failure of the invite itself: unknown, expired, used or cancelled; an account already exists for its email; its role is no longer listed; its kind fails `kindAllowed`.",
+    "A unique-email race is 401 `INVALID_CREDENTIALS` (`INVALID_INVITE`).",
+    "(else 401 `INVALID_CREDENTIALS` (`INVALID_INVITE`))",
+    "A wrong or replayed code is 401 `INVALID_CREDENTIALS` (`INVALID_CODE`)",
+    "A cookie whose row is missing, expired, of the wrong kind, unreadable, or for a removed user: 401 `SIGNED_OUT` (`NO_PENDING_STEP`).",
+    "or, in an invite race only, `not_allowed` (`invite_invalid`).",
+    "is older than 600 s at the callback → `link_failed` (`link_session_ended`)",
+  ]) {
+    assert.ok(text.includes(sentence), sentence);
   }
 });
 
@@ -143,30 +306,48 @@ test("CONTRACT.md's mapping of Better Auth's codes lists exactly errors.json's m
   assert.match(paragraph, new RegExp(`anything else → \`${errors.betterAuthErrors.otherwise}\`\\.$`));
 });
 
-test("CONTRACT.md names every code and fragment code, no code errors.json lacks, and exactly its log codes", () => {
-  const codes = [...Object.keys(errors.codes), ...errors.logCodes.list];
-  for (const code of codes) assert.ok(quoted.has(code), `CONTRACT.md names ${code}`);
+test("CONTRACT.md names every code, case, fragment code, fragment case and log code, and no upper-case code errors.json lacks", () => {
+  const names = [...Object.keys(errors.codes), ...Object.keys(errorCases), ...errors.logCodes.list];
+  for (const name of [...names, ...errors.fragments.errors, ...Object.keys(fragmentCases)]) assert.ok(quoted.has(name), `CONTRACT.md names ${name}`);
   // Env names, Spring's forwarded-header strategies, file names, an HTTP method and the letters of A-Z are the other upper-case words it quotes.
   const notCodes = /^(LOCKSMITH_|BETTER_AUTH_|NODE_|(DATABASE_URL|WEB_SERVER|FRAMEWORK|VERCEL|SHA256SUMS|VERSION|TRACE|[A-Z])$)/;
-  const unknown = [...quoted].filter((token) => /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$/.test(token) && !notCodes.test(token) && !codes.includes(token));
+  const unknown = [...quoted].filter((token) => upperSnake.test(token) && !notCodes.test(token) && !names.includes(token));
   assert.deepEqual(unknown, []);
-  const logList = text.match(/For R13 it is the fragment's error code, or (.+) \(`errors\.json`, `logCodes`\)\./);
+  const logList = text.match(/`code` is the answer's case, or null on a 200, so the log keeps the reason the generic code leaves to the message\. For R13 it is the fragment's case, or (.+) \(`errors\.json`, `logCodes`\)\./);
   assert.ok(logList, "the log code list");
   assert.deepEqual(ticks(logList[1]), errors.logCodes.list);
-  const list = text.match(/\*\*Fragment codes\*\* are lowercase, from one list \(`errors.json`, `fragments`\): (.+)\.\n/);
+  const list = text.match(/\*\*Fragment codes\*\* are lowercase, from one list \(`errors\.json`, `fragments`\): (.+?)\. Each error outcome is a case/);
   assert.ok(list, "the fragment list");
-  assert.deepEqual([...list[1].matchAll(/`([a-z_]+)`/g)].map(([, code]) => code), errors.fragments.errors);
+  assert.deepEqual(ticks(list[1]), errors.fragments.errors);
 });
 
-test("every status CONTRACT.md gives a code is errors.json's", () => {
-  const said: [string, number][] = [];
-  for (const [, status, first, more] of text.matchAll(/\b([1-5][0-9]{2}) `([A-Z][A-Z0-9_]*)`((?:(?: \/ |, )`[A-Z][A-Z0-9_]*`)*)/g)) {
-    for (const code of [first, ...ticks(more)]) said.push([code, Number(status)]);
+test("every status, code and case CONTRACT.md writes together is errors.json's, and every #error= is a fragment code", () => {
+  const said: { status: number; code: string; names: string[] }[] = [];
+  for (const [, status, code, inner] of text.matchAll(/\b([1-5][0-9]{2}) `([A-Z][A-Z0-9_]*)`(?: \(([^)]*)\))?/g)) {
+    said.push({ status: Number(status), code, names: ticks(inner ?? "").filter((name) => upperSnake.test(name)) });
   }
   const check = section("## Session and 2FA").match(/```\n([\s\S]*?)```/)?.[1] ?? "";
-  for (const [, code, status] of check.matchAll(/\b([A-Z][A-Z_]+) ([0-9]{3})\b/g)) said.push([code, Number(status)]);
+  for (const [, status, code, name] of check.matchAll(/\b([0-9]{3}) ([A-Z][A-Z_]+)(?: \(([A-Z_]+)\))?/g)) said.push({ status: Number(status), code, names: name ? [name] : [] });
   assert.ok(said.length > 50, String(said.length));
-  for (const [code, status] of said) assert.equal(errors.codes[code]?.status, status, `${status} ${code}`);
+  for (const { status, code, names } of said) {
+    assert.ok(errors.codes[code], `${status} ${code} is a code`);
+    // The code alone stands for the case of its name.
+    for (const name of names.length > 0 ? names : [code]) {
+      assert.equal(errorCases[name]?.code, code, `${status} ${code} (${name})`);
+      assert.equal(errorCases[name]?.status, status, `${status} ${code} (${name})`);
+    }
+  }
+  const fragments: string[] = errors.fragments.errors;
+  for (const [, code] of text.matchAll(/#error=([a-z_]+)/g)) assert.ok(fragments.includes(code), `#error=${code}`);
+  let named = 0;
+  for (const [, code, inner] of text.matchAll(/`(?:[^`\n]*#error=)?([a-z_]+)` \(([^)]*)\)/g)) {
+    if (!fragments.includes(code)) continue;
+    for (const name of ticks(inner).filter((tick) => lowerSnake.test(tick))) {
+      assert.equal(fragmentCases[name]?.error, code, `${code} (${name})`);
+      named += 1;
+    }
+  }
+  assert.ok(named > 15, String(named));
 });
 
 test("routes.json: R1-R16 without R10, one row per method and path, every reference defined", () => {
