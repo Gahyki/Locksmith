@@ -18,7 +18,7 @@ Words used below:
 - Roles: `owner` and `member`.
 - A sign-in log in Postgres (`authEvent`, 90 days), and alert emails to the owner (sign-ins, wrong codes, new members).
 - Terminal scripts: make, reset, check and sign out the owner; make, list and cancel invites; a live check of production.
-- CI: lint, typecheck, build, unit and Postgres tests.
+- CI: lint, typecheck, build, unit and Postgres tests, and the Better Auth gate.
 
 ## 2. Run it locally
 
@@ -82,7 +82,8 @@ This is security work, and TypeScript flags none of it. Find every place by hand
 | `scripts/ownerSetup.ts`, `ownerScript.ts`, `inviteCommand.ts`, `liveCheck.ts`, `terminalQr.ts` | What the owner scripts do: setup, prompts, invites, the live check, the terminal QR code. |
 | `scripts/db-migrate.ts`, `db-generate-migration.ts` | `npm run db:migrate` and `npm run db:generate`. |
 | `tests/` | Unit and Postgres tests, one folder per source folder, plus `tests/config/` (pins). |
-| `.github/` | CI, Dependabot, and auto-merge for low-risk Dependabot groups. |
+| `tools/gate/betterAuthTree.mjs` | Lists the packages in Better Auth's dependency tree from `package-lock.json`, and the ones two lockfiles differ on. Plain Node, no dependencies. |
+| `.github/` | CI, Dependabot, and auto-merge for low-risk Dependabot groups into `main`. |
 
 ## 6. Tests
 
@@ -97,14 +98,14 @@ TEST_DATABASE_URL=postgres://postgres:localtest@127.0.0.1:5433/postgres npm test
 
 `tests/server/authPostgres.test.ts` migrates that database and leaves its tables, so empty it before each run: `docker exec test-db psql -U postgres -c 'drop schema public cascade; create schema public;'`. The other suites make and drop their own databases.
 
-**CI** (`.github/workflows/ci.yml`): `lint-typecheck-build`, and `backend-tests` (with a Postgres container).
+**CI** (`.github/workflows/ci.yml`): `lint-typecheck-build`, `backend-tests` (with a Postgres container), and `better-auth-gate`, a required check that runs `npm test` when a change touches a package in Better Auth's dependency tree. The auto-merge workflow skips such a PR (`docs/sign-in.md`, Library updates).
 
 **Pins (edit both sides together):**
 
 | Test | Holds together |
 |---|---|
 | `tests/config/unitTests.test.ts` | Test file layout and the `npm test` glob. |
-| `tests/config/dependabot.test.ts` | `.github/dependabot.yml`'s `auth` group, `package.json`, and `@better-auth/utils`'s version. |
+| `tests/config/dependabot.test.ts` | `.github/dependabot.yml`'s `auth` group, `package.json`'s exact versions, Better Auth's tree in `package-lock.json`, and `@better-auth/utils`'s version. |
 | `tests/db/authSchema.test.ts`, `migrationsPostgres.test.ts` | `db/migrations/` and the auth options. |
 | `tests/scripts/ownerScripts.test.ts` | `APP_HOST` and `docs/sign-in.md`'s `BETTER_AUTH_URL` line. |
 | Tests that read `docs/sign-in.md` | Its quoted prompts, log lines and SQL (`auth.test.ts`, `ownerScripts*.test.ts`, `registrationPostgres.test.ts`, `migrationsPostgres.test.ts`). |
@@ -119,3 +120,4 @@ TEST_DATABASE_URL=postgres://postgres:localtest@127.0.0.1:5433/postgres npm test
 - **The scripts don't read `.env`.** Only `server/index.ts` loads it into `process.env`. `db:migrate` and `owner:*` use what the shell exports and ask on a terminal for the rest; with piped input they ask nothing.
 - **One owner.** `AUTH_OWNER_EMAIL` must be the owner account's email, or the owner gets "This account is not allowed here.". `owner:create` refuses a second owner.
 - **The site name and the sign-in host live only in `server/site.ts`.** `docs/sign-in.md` names the host too; change both together.
+- **Exact versions only.** `npm install <package>` writes a `^` range; add `--save-exact`, or `tests/config/dependabot.test.ts` fails.
