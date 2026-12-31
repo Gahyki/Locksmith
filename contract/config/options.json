@@ -426,6 +426,44 @@
       "fingerprint": true
     },
     {
+      "key": "knownBrowser.enabled",
+      "homes": [
+        "file"
+      ],
+      "type": "boolean",
+      "rule": "false: Locksmith never sets the known_browser cookie and ignores one a request sends, so no request uses a known-browser reserve (CONTRACT.md, Known browsers)",
+      "default": true,
+      "fingerprint": true
+    },
+    {
+      "key": "knownBrowser.epoch",
+      "homes": [
+        "file"
+      ],
+      "type": "integer",
+      "range": [
+        1,
+        999999999
+      ],
+      "rule": "the known-browser epoch: it is in every known_browser cookie and in its tag's key, and a cookie of another epoch is no cookie, so raising it revokes every known_browser cookie and signs nobody out (CONTRACT.md, Known browsers)",
+      "default": 1,
+      "fingerprint": true
+    },
+    {
+      "key": "knownBrowser.maxAgeDays",
+      "homes": [
+        "file"
+      ],
+      "type": "integer",
+      "range": [
+        1,
+        400
+      ],
+      "rule": "the known_browser cookie's lifetime in days: its Max-Age and the expiry inside its value. Browsers cap a cookie's lifetime at 400 days",
+      "default": 30,
+      "fingerprint": true
+    },
+    {
       "key": "limits.<budget>.perMinute",
       "homes": [
         "file"
@@ -453,6 +491,46 @@
       "type": "integer",
       "rule": "at least 1",
       "default": "routes.json budgets",
+      "fingerprint": true
+    },
+    {
+      "key": "limits.signIn.knownBrowserPerHour",
+      "homes": [
+        "file"
+      ],
+      "type": "integer",
+      "rule": "at least 1; the requests per clock hour that one known browser of an account gets on R4, a reserve for each account and device, in place of the client share and the global signIn budget; a try past it takes those as without the cookie (CONTRACT.md, Known browsers). The other budgets have no reserve",
+      "default": "routes.json budgets",
+      "fingerprint": true
+    },
+    {
+      "key": "limits.social.knownBrowserPerHour",
+      "homes": [
+        "file"
+      ],
+      "type": "integer",
+      "rule": "at least 1; the requests per clock hour that one known browser of an account gets on R12, R13 and R14, a reserve for each account and device, in place of the client share and the global social budget; a request past it takes those as without the cookie (CONTRACT.md, Known browsers). The other budgets have no reserve",
+      "default": "routes.json budgets",
+      "fingerprint": true
+    },
+    {
+      "key": "limits.signIn.knownBrowserTotalPerHour",
+      "homes": [
+        "file"
+      ],
+      "type": "integer",
+      "rule": "at least 1; the requests per clock hour that every signIn reserve gets together on R4; a try past it takes the client share and the global signIn budget as without the cookie, its reserve's slot given back (CONTRACT.md, Known browsers). The other budgets have no reserve",
+      "default": "limits.signIn.perHour",
+      "fingerprint": true
+    },
+    {
+      "key": "limits.social.knownBrowserTotalPerHour",
+      "homes": [
+        "file"
+      ],
+      "type": "integer",
+      "rule": "at least 1; the requests per clock hour that every social reserve gets together on R12, R13 and R14; a request past it takes the client share and the global social budget as without the cookie, its reserve's slot given back (CONTRACT.md, Known browsers). The other budgets have no reserve",
+      "default": "limits.social.perHour",
       "fingerprint": true
     },
     {
@@ -536,7 +614,7 @@
         "signUp",
         "social"
       ],
-      "rule": "the budgets of routes.json to switch off; per-IP limits stay",
+      "rule": "the budgets of routes.json to switch off, each with its known-browser reserves and their cap; per-IP limits stay",
       "fingerprint": true
     },
     {
