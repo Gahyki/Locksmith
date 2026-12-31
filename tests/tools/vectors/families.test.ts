@@ -119,8 +119,39 @@ async function knownBrowserKeys(cookieHeader: string, name: string, secret: stri
   return { signIn: own === tag ? keys("/sign-in/email") : null, social: keys("/social") };
 }
 
-test("known browser: each minted value is the tag and expiry, signed; the rule written again gives every case's keys", async () => {
-  const { secret, otherSecret, name, valuePattern, minted, cases } = vector("known-browser.json");
+type Limits = { perMinute: number; perHour: number; perClientPerHour: number; knownBrowserPerHour: number; knownBrowserTotalPerHour: number };
+type CountingCase = { name: string; budget: string; tag: string; client: string; now: number; before: Record<string, number>; after: Record<string, number>; retryAfter: number | null };
+
+/** The counts one try on a reserve leaves, and its wait, by class A's rule written again. */
+function countTry({ budget, tag, client, now, before }: CountingCase, limit: Limits) {
+  const counts = new Map(Object.entries(before));
+  const take = (key: string, max: number) => {
+    const count = counts.get(key) ?? 0;
+    if (count >= max) return false;
+    counts.set(key, count + 1);
+    return true;
+  };
+  const minuteEnd = (Math.floor(now / 60_000) + 1) * 60_000;
+  const hourEnd = (Math.floor(now / 3_600_000) + 1) * 3_600_000;
+  const reserve = `known|${budget}|${tag}|${hourEnd}`;
+  const left = () => Object.fromEntries([...counts].filter(([, count]) => count > 0));
+  if (take(reserve, limit.knownBrowserPerHour)) {
+    if (take(`known|${budget}|all|${hourEnd}`, limit.knownBrowserTotalPerHour)) return { after: left(), retryAfter: null };
+    counts.set(reserve, (counts.get(reserve) ?? 1) - 1);
+  }
+  const wait = (end: number) => Math.ceil((end - now) / 1000);
+  const refused = !take(`client|${budget}|${client}|${hourEnd}`, limit.perClientPerHour)
+    ? wait(hourEnd)
+    : !take(`global|${budget}|minute|${minuteEnd}`, limit.perMinute)
+      ? wait(minuteEnd)
+      : !take(`global|${budget}|hour|${hourEnd}`, limit.perHour)
+        ? wait(hourEnd)
+        : null;
+  return { after: left(), retryAfter: refused };
+}
+
+test("known browser: each minted value is the tag and expiry, signed; the rule written again gives every case's keys and counts", async () => {
+  const { secret, otherSecret, name, valuePattern, minted, cases, limits, counting } = vector("known-browser.json");
   assert.equal(name, "__Secure-acme.known_browser");
   for (const { email, mintedAt, maxAgeDays, maxAge, tag, expiresAt, value, cookie } of minted) {
     assert.equal(email, email.toLowerCase());
@@ -141,6 +172,15 @@ test("known browser: each minted value is the tag and expiry, signed; the rule w
   const names = (cases as KnownBrowserCase[]).map((item) => item.name);
   for (const kind of ["valid", "expired", "wrong signature", "wrong tag", "malformed", "sent twice"]) assert.ok(names.some((item) => item.startsWith(kind)), kind);
   assert.ok((cases as KnownBrowserCase[]).some((item) => item.signIn === null && item.social !== null), "a cookie only the social routes use");
+  for (const item of counting as CountingCase[]) {
+    assert.equal(item.tag, minted[0].tag, item.name);
+    assert.deepEqual(countTry(item, limits[item.budget]), { after: item.after, retryAfter: item.retryAfter }, item.name);
+  }
+  const kinds = (counting as CountingCase[]).map((item) => item.name);
+  for (const kind of ["the reserve and the cap have room", "the reserve used up", "the cap full", "social, the reserve used up", "social, the cap full"]) {
+    assert.ok(kinds.some((item) => item.startsWith(kind)), kind);
+  }
+  assert.ok((counting as CountingCase[]).some((item) => item.retryAfter !== null), "a try class A refuses");
 });
 
 const PENDING_KEYS = ["kind", "userId", "firstFactor", "tries", "setup"];

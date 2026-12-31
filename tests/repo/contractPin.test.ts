@@ -649,6 +649,16 @@ test("signIn and social have a known-browser reserve and a cap on their reserves
     if (item.signIn !== null) assert.ok(reserveThenCap(item.signIn, budgets.signIn.key), item.name);
     if (item.social !== null) assert.ok(reserveThenCap(item.social, budgets.social.key), item.name);
   }
+  // The counting vectors' limits are the contract's defaults.
+  assert.deepEqual(
+    vectors.limits,
+    Object.fromEntries(
+      withReserve.map(([, { key, perMinute, perHour, perClientPerHour, knownBrowserPerHour }]) => [
+        key,
+        { perMinute, perHour, perClientPerHour, knownBrowserPerHour, knownBrowserTotalPerHour: Math.min(5 * perHour, 999_999_999) },
+      ]),
+    ),
+  );
 });
 
 test("routes.json's class orders are CONTRACT.md's, and each class names exactly its routes", () => {
@@ -684,11 +694,11 @@ test("a known browser past its reserve or the cap is a request without the cooki
     ),
   );
   assert.ok(known.includes("When the cap refuses, the request gives the reserve's slot back, `UPDATE … count − 1 WHERE key = ? AND count > 0` on the key it took, before it goes on."));
-  // The class A order: the reserve, then the cap, and the shared path after either refuses, with the reserve's slot given back.
-  assert.ok(
-    routes.classes.A.endsWith(
-      "takes the account's reserve → the reserves' cap → per-IP limit instead, and spends no client share and no global budget. When the reserve or the cap refuses, it takes client share → global budget → per-IP limit, as without the cookie, and spends nothing of the reserve: a cap refusal gives the reserve's slot back.",
-    ),
+  // The class A order: only a request a reserve covers (on R4 the body email's account) takes the reserve, then the cap,
+  // and the shared path after either refuses, with the reserve's slot given back.
+  assert.equal(
+    routes.classes.A,
+    "client share → global budget → per-IP limit. A request that a valid known_browser cookie puts on a reserve (Known browsers: on R4 a cookie of the body email's account, on R12-R14 any account's) takes the account's reserve → the reserves' cap → per-IP limit instead, and spends no client share and no global budget. When the reserve or the cap refuses, it takes client share → global budget → per-IP limit, as without the cookie, and spends nothing of the reserve: a cap refusal gives the reserve's slot back.",
   );
 });
 

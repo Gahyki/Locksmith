@@ -96,12 +96,15 @@ async function giveSlot(adapter: AuthAdapter, key: string) {
   });
 }
 
+/** The tag of a known browser's account, its hourly slots and the cap on all accounts' together. */
+type Reserve = { tag: string; perHour: number; totalPerHour: number };
+
 /**
  * Spends one request from the reserve that `name`'s budget keeps for the known browsers of the account `tag` names,
  * then from the cap on all its reserves, in place of the client's share and the global budget. False when either
  * refuses, with nothing of the reserve spent, so the request takes the shared budget as one without the cookie.
  */
-export async function takeReserve(auth: Auth, name: string, reserve: { tag: string; perHour: number; totalPerHour: number }, now = Date.now()) {
+export async function takeReserve(auth: Auth, name: string, reserve: Reserve, now = Date.now()) {
   const { adapter } = await auth.$context;
   const hourEnd = (Math.floor(now / HOUR) + 1) * HOUR;
   const own = `known|${name}|${reserve.tag}|${hourEnd}`;
@@ -113,4 +116,9 @@ export async function takeReserve(auth: Auth, name: string, reserve: { tag: stri
   }
   await giveSlot(adapter, own);
   return false;
+}
+
+/** Spends a request on its reserve when it has one and the reserve and the cap take it, else as takeBudget does. */
+export async function takeRequest(auth: Auth, name: string, budget: Budget, client: string, reserve: Reserve | undefined, now = Date.now()) {
+  return reserve !== undefined && (await takeReserve(auth, name, reserve, now)) ? undefined : takeBudget(auth, name, budget, client, now);
 }

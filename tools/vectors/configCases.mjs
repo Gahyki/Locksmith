@@ -433,7 +433,7 @@ export const CONFIG_CASES = [
   ),
   configCase(
     "known-browser-cap-below-reserve",
-    "The signIn reserves' cap below one account's reserve is allowed: past the cap's 5 tries an hour, a known browser's try falls back to the client share and the budget, as one past a used-up reserve does.",
+    "A signIn reserves' cap below one account's reserve is allowed: no rule ties the two, and the cap's 5 binds first. What a try past it does is in vectors/known-browser.json (counting).",
     { file: { siteName: "Acme", limits: { signIn: { knownBrowserTotalPerHour: 5 } } }, env: OWNER_ENV, twoFactor: { totp: {} } },
     { effective: effective(TODAY, { limits: { ...LIMITS, signIn: { ...LIMITS.signIn, knownBrowserTotalPerHour: 5 } } }), both: on(TODAY_ROUTES) },
   ),

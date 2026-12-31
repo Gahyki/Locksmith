@@ -571,7 +571,7 @@ Rows written on both branches: `account.providerId = "google"`, `accountId = sub
 Windows are clock minutes and hours, UTC.
 
 **Orders.** In each class a refusal at one step spends nothing at the later ones.
-- **Class A** (R4, R7-R9, R11, R12, R14, and R13 after its signature-only state check): client share → global budget → per-IP limit. A request with a known browser's cookie (Known browsers) takes the account's reserve → the reserves' cap → per-IP limit instead, and spends no client share and no global budget. When the reserve or the cap refuses, it takes client share → global budget → per-IP limit, as without the cookie, and spends nothing of the reserve: a cap refusal gives the reserve's slot back.
+- **Class A** (R4, R7-R9, R11, R12, R14, and R13 after its signature-only state check): client share → global budget → per-IP limit. A request that a valid known_browser cookie puts on a reserve (Known browsers: on R4 a cookie of the body email's account, on R12-R14 any account's) takes the account's reserve → the reserves' cap → per-IP limit instead, and spends no client share and no global budget. When the reserve or the cap refuses, it takes client share → global budget → per-IP limit, as without the cookie, and spends nothing of the reserve: a cap refusal gives the reserve's slot back.
 - **Class B** (R5, R6): the cookie signature, the per-IP limit, the pending row and one of its tries, then client share → code budget; a share or budget refusal gives the try back.
 - **Class C** (R16): the cookie signature, the per-IP limit, client share → setup budget, then the row, one try, the code, and only after a right code the transaction. R15 has no budget: cookie, per-IP limit, then its row.
 
@@ -782,7 +782,7 @@ There are no invite or setup tables: invites are typed `verification` rows, and 
 | `google-claims.json` | the claim checks, and which ID tokens decode |
 | `otpauth.json` | otpauth URIs with a space and a `&` in the issuer, and TOTP codes, `base32:` secrets in either case included |
 | `cookie-signature.json` | signed cookie values, the other accepted spellings of a signature, and the ones a reader refuses |
-| `known-browser.json` | `known_browser` values as minted, and which cookies R4 and the social routes take, with their reserve and cap keys |
+| `known-browser.json` | `known_browser` values as minted, which cookies R4 and the social routes take, with their reserve and cap keys, and the counts a try on a reserve leaves: on the reserve and the cap, or past either on class A's keys with the reserve's slot given back |
 | `pending-rows.json` | pending identifiers, their stored hashes, values, and refused values |
 | `invite-rows.json` | invite tokens, identifiers, hashes, links, values, and refused values |
 | `password.json` | password hashes, the salt used as hex text |

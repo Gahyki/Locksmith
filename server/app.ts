@@ -19,7 +19,7 @@ import { CLIENT_IP_HEADER, clientSubnet } from "./clientIp.js";
 import { isTagOf, KNOWN_BROWSER_COOKIE, knownBrowserTag } from "./knownBrowser.js";
 import { getSmtpConfig, sendOwnerAlert } from "./mailer.js";
 import { type MeResponse, REGISTER_PATHS } from "./registrationContract.js";
-import { type Budget, clientOf, REGISTER_BUDGET, SIGN_IN_BUDGET, takeBudget, takeReserve } from "./signInBudget.js";
+import { type Budget, clientOf, REGISTER_BUDGET, SIGN_IN_BUDGET, takeRequest } from "./signInBudget.js";
 
 // Better Auth's default basePath, which createAuthOptions keeps.
 const AUTH_PATH = "/api/auth";
@@ -189,9 +189,7 @@ export function createApp(options: AppOptions = {}) {
     const shared = budgetFor(path);
     if (shared) {
       const reserve = await knownBrowserReserve(auth, shared.budget, request.headers.cookie, request.body?.email);
-      // A try its reserve or the reserves' cap can't take is a try without the cookie.
-      const onReserve = reserve !== undefined && (await takeReserve(auth, shared.name, reserve));
-      const retryAfter = onReserve ? undefined : await takeBudget(auth, shared.name, shared.budget, clientOf(auth, request.headers));
+      const retryAfter = await takeRequest(auth, shared.name, shared.budget, clientOf(auth, request.headers), reserve);
       if (retryAfter !== undefined) {
         // Better Auth's own 429, so clients read it the same way; only the log tells them apart.
         loggedAuth.logCode = shared.logCode;
