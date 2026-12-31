@@ -18,6 +18,7 @@ try {
       databaseUrl,
       ownerEmail: "owner@example.com",
       trustedOrigins: [],
+      knownBrowserEpoch: 1,
     },
     pool,
   );

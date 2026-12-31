@@ -33,6 +33,7 @@ test("a fresh run writes every generated file byte for byte as committed", () =>
     "vectors/google-claims.json",
     "vectors/invite-rows.json",
     "vectors/ip-normalize.json",
+    "vectors/known-browser.json",
     "vectors/nfkc-node.txt",
     "vectors/otpauth.json",
     "vectors/password.json",

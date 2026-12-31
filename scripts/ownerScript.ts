@@ -199,7 +199,7 @@ async function askSettings(
     const baseURL = parseBaseUrl(settings.BETTER_AUTH_URL as string);
     const databaseUrl = parseDatabaseUrl(settings.DATABASE_URL as string);
     // It only reads the owner's email, so its secret and owner email don't matter.
-    const reader = { baseURL, databaseUrl, secret: makeSecret(), ownerEmail: "", trustedOrigins: [] };
+    const reader = { baseURL, databaseUrl, secret: makeSecret(), ownerEmail: "", trustedOrigins: [], knownBrowserEpoch: 1 };
     settings.AUTH_OWNER_EMAIL = await ownerEmailOf(createAuth(reader, open(databaseUrl).database, "script"));
     say(`Owner: ${settings.AUTH_OWNER_EMAIL}`);
   }

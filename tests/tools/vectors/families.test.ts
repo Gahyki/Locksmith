@@ -93,6 +93,153 @@ test("cookie signature: a Better Auth endpoint reads every accepted value and re
   for (const { cookie, reason } of refused) assert.ok(!(await readSigned(cookie, secret)), reason);
 });
 
+/** An account's tag, under the epoch's own key. */
+const knownBrowserTagOf = (secret: string, epoch: number, email: string) =>
+  createHmac("sha256", createHmac("sha256", secret).update(`known-browser:${epoch}`).digest()).update(email).digest("base64url");
+
+type KnownBrowserCase = { name: string; cookieHeader: string; now: number; epoch: number; email: string; signIn: string[] | null; social: string[] | null };
+type RemintCase = {
+  name: string;
+  cookieHeader: string;
+  now: number;
+  epoch: number;
+  maxAgeDays: number;
+  maxAge: number;
+  email: string;
+  drawn: string;
+  kept: boolean;
+  deviceId: string;
+  value: string;
+  cookie: string;
+};
+
+/** The account and device of the cookie a reader takes from this Cookie header at this epoch, by the rule written again. */
+async function knownBrowserIn(cookieHeader: string, name: string, secret: string, now: number, epoch: number) {
+  const sent = cookieHeader.split(";").flatMap((part) => {
+    const at = part.indexOf("=");
+    return at > 0 && part.slice(0, at).trim() === name ? [part.slice(at + 1).trim()] : [];
+  });
+  if (sent.length !== 1) return undefined;
+  // The signature as a Better Auth endpoint checks it.
+  const value = await readSigned(sent[0], secret);
+  const parts = typeof value === "string" ? /^([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{22})\.([1-9][0-9]{12})\.([1-9][0-9]{0,8})$/.exec(value) : null;
+  if (!parts || now >= Number(parts[3]) || Number(parts[4]) !== epoch) return undefined;
+  return { tag: parts[1], deviceId: parts[2] };
+}
+
+const lower = (email: string) => email.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+
+/** The keys a request with this Cookie header and body email counts against, in order. */
+async function knownBrowserKeys({ cookieHeader, now, epoch, email }: KnownBrowserCase, name: string, secret: string) {
+  const browser = await knownBrowserIn(cookieHeader, name, secret, now, epoch);
+  if (!browser) return { signIn: null, social: null };
+  const hourEnd = (Math.floor(now / 3_600_000) + 1) * 3_600_000;
+  // The reserve of the account and device, then the cap on every reserve of the budget.
+  const keys = (budget: string) => [`known|${budget}|${browser.tag}:${browser.deviceId}|${hourEnd}`, `known|${budget}|all|${hourEnd}`];
+  return { signIn: knownBrowserTagOf(secret, epoch, lower(email)) === browser.tag ? keys("/sign-in/email") : null, social: keys("/social") };
+}
+
+type Limits = { perMinute: number; perHour: number; perClientPerHour: number; knownBrowserPerHour: number; knownBrowserTotalPerHour: number };
+type CountingCase = {
+  name: string;
+  budget: string;
+  tag: string;
+  deviceId: string;
+  client: string;
+  now: number;
+  before: Record<string, number>;
+  after: Record<string, number>;
+  retryAfter: number | null;
+};
+
+/** The counts one try on a reserve leaves, and its wait, by class A's rule written again. */
+function countTry({ budget, tag, deviceId, client, now, before }: CountingCase, limit: Limits) {
+  const counts = new Map(Object.entries(before));
+  const take = (key: string, max: number) => {
+    const count = counts.get(key) ?? 0;
+    if (count >= max) return false;
+    counts.set(key, count + 1);
+    return true;
+  };
+  const minuteEnd = (Math.floor(now / 60_000) + 1) * 60_000;
+  const hourEnd = (Math.floor(now / 3_600_000) + 1) * 3_600_000;
+  const reserve = `known|${budget}|${tag}:${deviceId}|${hourEnd}`;
+  const left = () => Object.fromEntries([...counts].filter(([, count]) => count > 0));
+  if (take(reserve, limit.knownBrowserPerHour)) {
+    if (take(`known|${budget}|all|${hourEnd}`, limit.knownBrowserTotalPerHour)) return { after: left(), retryAfter: null };
+    counts.set(reserve, (counts.get(reserve) ?? 1) - 1);
+  }
+  const wait = (end: number) => Math.ceil((end - now) / 1000);
+  const refused = !take(`client|${budget}|${client}|${hourEnd}`, limit.perClientPerHour)
+    ? wait(hourEnd)
+    : !take(`global|${budget}|minute|${minuteEnd}`, limit.perMinute)
+      ? wait(minuteEnd)
+      : !take(`global|${budget}|hour|${hourEnd}`, limit.perHour)
+        ? wait(hourEnd)
+        : null;
+  return { after: left(), retryAfter: refused };
+}
+
+/** 16 bytes in base64url-nopad, spelled as base64url spells them. */
+const isDeviceId = (id: string) => /^[A-Za-z0-9_-]{22}$/.test(id) && Buffer.from(id, "base64url").length === 16 && Buffer.from(id, "base64url").toString("base64url") === id;
+
+test("known browser: each minted value is the tag, device, expiry and epoch, signed; the rule written again gives every case's keys, re-mint and counts", async () => {
+  const { secret, otherSecret, name, valuePattern, minted, cases, remint, limits, counting } = vector("known-browser.json");
+  assert.equal(name, "__Secure-acme.known_browser");
+  for (const { email, deviceId, epoch, mintedAt, maxAgeDays, maxAge, tag, expiresAt, value, cookie } of minted) {
+    assert.equal(email, email.toLowerCase());
+    assert.equal(tag, knownBrowserTagOf(secret, epoch, email));
+    assert.ok(isDeviceId(deviceId), deviceId);
+    // Its holder reads the tag, so it must be no cookie's signature: not of the email, nor of the label and the email.
+    const asSignature = Buffer.from(tag, "base64url").toString("base64");
+    for (const signed of [email, `known-browser:${email}`, `known-browser:${epoch}${email}`]) {
+      assert.equal(await readSigned(encodeURIComponent(`${signed}.${asSignature}`), secret), false, signed);
+    }
+    assert.equal(expiresAt, mintedAt + maxAgeDays * 86_400_000);
+    assert.equal(maxAge, maxAgeDays * 86_400);
+    assert.equal(value, `${tag}.${deviceId}.${expiresAt}.${epoch}`);
+    assert.match(value, new RegExp(valuePattern));
+    assert.equal(await readSigned(cookie, secret), value);
+    assert.equal(await readSigned(cookie, otherSecret), false);
+  }
+  const owners = (minted as { email: string; deviceId: string; epoch: number; tag: string }[]).filter((item) => item.email === minted[0].email);
+  // Two devices of one account share the tag; a new epoch gives the account a new one.
+  assert.equal(new Set(owners.filter((item) => item.epoch === 1).map((item) => item.tag)).size, 1);
+  assert.equal(new Set(owners.filter((item) => item.epoch === 1).map((item) => item.deviceId)).size, 2);
+  const later = owners.find((item) => item.epoch === 2);
+  assert.notEqual(later?.tag, minted[0].tag);
+  // Nor does a device outlive its epoch: at epoch 2 no cookie of epoch 1 is valid to keep one from.
+  assert.ok(!owners.some((item) => item.epoch === 1 && item.deviceId === later?.deviceId));
+  for (const item of cases as KnownBrowserCase[]) {
+    assert.deepEqual(await knownBrowserKeys(item, name, secret), { signIn: item.signIn, social: item.social }, item.name);
+  }
+  const names = (cases as KnownBrowserCase[]).map((item) => item.name);
+  for (const kind of ["valid", "expired", "old epoch", "another epoch", "wrong signature", "wrong tag", "malformed", "sent twice"]) assert.ok(names.some((item) => item.startsWith(kind)), kind);
+  assert.ok((cases as KnownBrowserCase[]).some((item) => item.signIn === null && item.social !== null), "a cookie only the social routes use");
+  for (const item of remint as RemintCase[]) {
+    const sent = await knownBrowserIn(item.cookieHeader, name, secret, item.now, item.epoch);
+    const kept = sent !== undefined && sent.tag === knownBrowserTagOf(secret, item.epoch, lower(item.email));
+    assert.equal(item.kept, kept, item.name);
+    assert.equal(item.deviceId, kept ? sent?.deviceId : item.drawn, item.name);
+    assert.ok(isDeviceId(item.drawn), item.name);
+    assert.equal(item.maxAge, item.maxAgeDays * 86_400, item.name);
+    assert.equal(item.value, `${knownBrowserTagOf(secret, item.epoch, item.email)}.${item.deviceId}.${item.now + item.maxAgeDays * 86_400_000}.${item.epoch}`, item.name);
+    assert.equal(await readSigned(item.cookie, secret), item.value, item.name);
+  }
+  assert.ok((remint as RemintCase[]).some((item) => item.kept) && (remint as RemintCase[]).some((item) => !item.kept));
+  // A device is kept at an epoch other than 1 too, so a writer that reads at a fixed epoch fails one.
+  assert.ok((remint as RemintCase[]).some((item) => item.kept && item.epoch !== 1));
+  for (const item of counting as CountingCase[]) {
+    assert.equal(item.tag, minted[0].tag, item.name);
+    assert.deepEqual(countTry(item, limits[item.budget]), { after: item.after, retryAfter: item.retryAfter }, item.name);
+  }
+  const kinds = (counting as CountingCase[]).map((item) => item.name);
+  for (const kind of ["the reserve and the cap have room", "the reserve used up", "the same account's second device", "the cap full", "social, the reserve used up", "social, the cap full"]) {
+    assert.ok(kinds.some((item) => item.startsWith(kind)), kind);
+  }
+  assert.ok((counting as CountingCase[]).some((item) => item.retryAfter !== null), "a try class A refuses");
+});
+
 const PENDING_KEYS = ["kind", "userId", "firstFactor", "tries", "setup"];
 
 /** What a reader accepts as a pending row's value. */

@@ -9,6 +9,8 @@ export type AuthConfig = {
   databaseUrl: string;
   ownerEmail: string;
   trustedOrigins: string[];
+  /** KNOWN_BROWSER_EPOCH: raising it revokes every known_browser cookie (knownBrowser.ts). */
+  knownBrowserEpoch: number;
 };
 
 export type AuthConfigResult = { config: AuthConfig } | { error: string } | { unset: true };
@@ -67,6 +69,17 @@ export function parseDatabaseUrl(value: string): string {
   return url.href;
 }
 
+/** Unset or empty is 1; else an integer of 1 to 999999999, written with no sign, leading zero or fraction. */
+function parseKnownBrowserEpoch(value: string | undefined): number {
+  if (value === undefined || value === "") {
+    return 1;
+  }
+  if (!/^[1-9][0-9]{0,8}$/.test(value)) {
+    throw new Error("KNOWN_BROWSER_EPOCH must be a whole number from 1 to 999999999, in digits only, with no leading zero or spaces.");
+  }
+  return Number(value);
+}
+
 export function parseOwnerEmail(value: string): string {
   const email = value.trim().toLowerCase();
   if (!EMAIL.test(email)) {
@@ -97,6 +110,7 @@ export function parseAuthConfig(env: NodeJS.ProcessEnv): AuthConfigResult {
         databaseUrl: parseDatabaseUrl(env.DATABASE_URL as string),
         ownerEmail: parseOwnerEmail(env.AUTH_OWNER_EMAIL as string),
         trustedOrigins: [baseURL],
+        knownBrowserEpoch: parseKnownBrowserEpoch(env.KNOWN_BROWSER_EPOCH),
       },
     };
   } catch (error) {

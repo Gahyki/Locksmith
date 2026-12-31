@@ -1,6 +1,6 @@
 // The vector families of contract/vectors/. Every salt, token, identifier, secret, code and time below is a
 // literal. The only value drawn at run time is the nonce of Better Auth's encryption, pinned by withPinnedRandom.
-import { createHash, scryptSync } from "node:crypto";
+import { createHash, createHmac, scryptSync } from "node:crypto";
 import { base32 } from "@better-auth/utils/base32";
 import { createOTP } from "@better-auth/utils/otp";
 import { createAuthEndpoint } from "better-auth/api";
@@ -78,18 +78,21 @@ const BACKUP_CODES = [
   "aB1cD-2eF3g",
 ];
 
+/**
+ * A signed cookie's Set-Cookie value, from an endpoint of Better Auth's own, so it is signed the way its routes sign theirs.
+ * @param {string} value @param {string} secret
+ */
+async function signed(value, secret) {
+  const endpoint = createAuthEndpoint("/sign", { method: "GET" }, async (ctx) => {
+    await ctx.setSignedCookie("c", value, secret);
+    return null;
+  });
+  const { headers } = await endpoint({ returnHeaders: true, context: {} });
+  return (headers.get("set-cookie") ?? "").slice(2).split(";")[0];
+}
+
 /** A signed cookie value as Set-Cookie carries it: encodeURIComponent(value + "." + base64(HMAC-SHA256(secret, value))). */
 export async function cookieSignatureVectors() {
-  /** @param {string} value @param {string} secret */
-  const signed = async (value, secret) => {
-    // An endpoint of Better Auth's own, so the cookie is signed the way its routes sign theirs.
-    const endpoint = createAuthEndpoint("/sign", { method: "GET" }, async (ctx) => {
-      await ctx.setSignedCookie("c", value, secret);
-      return null;
-    });
-    const { headers } = await endpoint({ returnHeaders: true, context: {} });
-    return (headers.get("set-cookie") ?? "").slice(2).split(";")[0];
-  };
   const values = ["S3ss10nT0kenAbCdEfGhIjKlMnOpQrSt", "pending:Pq7Rs8Tu9Vw0Xy1Za2Bc", "St4te-Value_0123456789abcdefghij", "with.a.dot"];
   const accepted = [];
   for (const value of values) {
@@ -124,6 +127,210 @@ export async function cookieSignatureVectors() {
     accepted,
     otherSpellings,
     refused,
+  };
+}
+
+/** The known_browser cookie: an account's tag, a device, an expiry and the epoch, signed as every cookie is; the reserve and cap keys each request gets from it, and the device each mint writes. */
+export async function knownBrowserVectors() {
+  const otherSecret = "contract-vector-other-secret-0123456789";
+  const name = "__Secure-acme.known_browser";
+  const maxAgeDays = 30;
+  const day = 86_400_000;
+  const hour = 3_600_000;
+  const mintedAt = Date.UTC(2026, 11, 30, 9, 15, 42, 123);
+  // Device ids as a writer draws them, 16 random bytes in base64url-nopad.
+  const devices = { laptop: "uaPtIYIJneaEOqTZFKMA8A", phone: "D1SxRf-bM0GOnNg2DH1VTw", member: "X26ntF2UIG22lWYH01v2Qg", tablet: "SUjjAGjgHbILt7ErMCwKaA" };
+  const drawn = "dQcypplarTeus3XO5YhcbQ";
+  /** The tag under the epoch's own key. @param {string} email @param {number} epoch */
+  const tagOf = (email, epoch) =>
+    base64url(createHmac("sha256", createHmac("sha256", SECRET).update(`known-browser:${epoch}`).digest()).update(email).digest());
+  /** @param {string} email @param {string} deviceId @param {number} epoch */
+  const mint = async (email, deviceId, epoch) => {
+    const tag = tagOf(email, epoch);
+    const expiresAt = mintedAt + maxAgeDays * day;
+    const value = `${tag}.${deviceId}.${expiresAt}.${epoch}`;
+    return { email, deviceId, epoch, mintedAt, maxAgeDays, maxAge: maxAgeDays * 86_400, tag, expiresAt, value, cookie: await signed(value, SECRET) };
+  };
+  const owner = await mint("owner@acme.example", devices.laptop, 1);
+  const phone = await mint("owner@acme.example", devices.phone, 1);
+  const member = await mint("member+1@acme.example", devices.member, 1);
+  const nextEpoch = await mint("owner@acme.example", devices.tablet, 2);
+  const minted = [owner, phone, member, nextEpoch];
+  const now = mintedAt + day;
+  /** The reserve of the account and device, then the cap on every reserve of the budget. @param {string} budget @param {{ tag: string, deviceId: string }} item @param {number} at */
+  const key = (budget, item, at) => [`${item.tag}:${item.deviceId}`, "all"].map((part) => `known|${budget}|${part}|${(Math.floor(at / hour) + 1) * hour}`);
+  /** @param {{ tag: string, deviceId: string }} item */
+  const keysOf = (item, at = now) => ({ signIn: key("/sign-in/email", item, at), social: key("/social", item, at) });
+  /** @param {string} cookie */
+  const sent = (cookie) => `${name}=${cookie}`;
+  const valid = keysOf(owner);
+  const none = { signIn: null, social: null };
+  /** @param {{ value: string, cookie: string }} item */
+  const signatureOf = (item) => decodeURIComponent(item.cookie).slice(item.value.length + 1);
+  const signature = signatureOf(owner);
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const last = alphabet.indexOf(signature[42]);
+  const respelled = encodeURIComponent(`${owner.value}.${signature.slice(0, 42)}${alphabet[(last & ~3) | ((last + 1) & 3)]}=`);
+  const urlSafe = signatureOf(member).replaceAll("+", "-").replaceAll("/", "_");
+  if (urlSafe === signatureOf(member)) throw new Error("The member's signature has no + or /, so it has no base64url spelling to refuse.");
+  let unencoded = "";
+  for (let later = 1; !unencoded && later <= 64; later += 1) {
+    const decoded = decodeURIComponent(await signed(`${owner.tag}.${owner.deviceId}.${owner.expiresAt + later}.1`, SECRET));
+    if (decoded.slice(decoded.lastIndexOf(".") + 1).includes("+")) unencoded = decoded;
+  }
+  if (!unencoded) throw new Error("No signature with a + in 64 expiries, so none to send without percent-encoding.");
+  /** @param {string} name @param {string} cookieHeader @param {string} email @param {{ signIn: string[] | null, social: string[] | null }} keys */
+  const item = (name, cookieHeader, email, keys, { at = now, epoch = 1 } = {}) => ({ name, cookieHeader, now: at, epoch, email, ...keys });
+  const cases = [
+    item("valid, for the account of the body's email", sent(owner.cookie), owner.email, valid),
+    item("valid, the body's email in another ASCII case: the tag is of the lowercased email", sent(owner.cookie), "Owner@ACME.example", valid),
+    item("valid, next to other cookies", `theme=dark; ${sent(owner.cookie)}; other=1`, owner.email, valid),
+    item("valid, in double quotes", `${name}="${owner.cookie}"`, owner.email, valid),
+    item("valid, after a double quote: its first and last character are cut, whatever the last is", `${name}="${owner.cookie}x`, owner.email, valid),
+    item("valid, sent without percent-encoding: a + stays a +", sent(unencoded), owner.email, valid),
+    item("valid, with spaces around its name and its value", `theme=dark;  ${name} =  ${owner.cookie}  ; other=1`, owner.email, valid),
+    item("valid, one millisecond before its expiry", sent(owner.cookie), owner.email, keysOf(owner, owner.expiresAt - 1), { at: owner.expiresAt - 1 }),
+    item("valid, its signature spelled with the unused bits of its 43rd character changed", sent(respelled), owner.email, valid),
+    item("valid, the same account's second device: the same tag, a reserve of its own", sent(phone.cookie), owner.email, keysOf(phone)),
+    item("valid, minted and read at epoch 2: the tag under that epoch's key", sent(nextEpoch.cookie), owner.email, keysOf(nextEpoch), { epoch: 2 }),
+    item("wrong tag: another account's cookie, which only the social routes use", sent(owner.cookie), member.email, { signIn: null, social: valid.social }),
+    item(
+      "wrong tag: epoch 1's tag in a value of epoch 2, signed right, read at epoch 2: no email's tag, so only the social routes use it",
+      sent(await signed(`${owner.tag}.${nextEpoch.deviceId}.${owner.expiresAt}.2`, SECRET)),
+      owner.email,
+      { signIn: null, social: keysOf({ tag: owner.tag, deviceId: nextEpoch.deviceId }).social },
+      { epoch: 2 },
+    ),
+    item("expired: now is its expiry", sent(owner.cookie), owner.email, none, { at: owner.expiresAt }),
+    item("old epoch: minted at epoch 1 and read at epoch 2, on every route", sent(owner.cookie), owner.email, none, { epoch: 2 }),
+    item("another epoch: minted at epoch 2 and read at epoch 1", sent(nextEpoch.cookie), owner.email, none),
+    item("wrong signature: signed with another secret, as after a secret change", sent(await signed(owner.value, otherSecret)), owner.email, none),
+    item("wrong signature: another account's value under this one's signature", sent(encodeURIComponent(`${member.value}.${signature}`)), member.email, none),
+    item("wrong signature: the same account's other device under this one's signature", sent(encodeURIComponent(`${phone.value}.${signature}`)), owner.email, none),
+    item("wrong signature: in base64url, which standard base64 refuses", sent(encodeURIComponent(`${member.value}.${urlSafe}`)), member.email, none),
+    item("unsigned", sent(encodeURIComponent(owner.value)), owner.email, none),
+    item("malformed: not percent-encoding", sent("%E0%A4%A"), owner.email, none),
+    item("malformed: a leading double quote with no closing one", `${name}="${owner.cookie}`, owner.email, none),
+    item("malformed: a closing double quote with no leading one", `${name}=${owner.cookie}"`, owner.email, none),
+    item("sent twice", `${sent(owner.cookie)}; ${sent(owner.cookie)}`, owner.email, none),
+    item("sent twice, once for each of the account's devices", `${sent(owner.cookie)}; ${sent(phone.cookie)}`, owner.email, none),
+    item("under the http name on an https site", `acme.known_browser=${owner.cookie}`, owner.email, none),
+  ];
+  const { tag, deviceId } = owner;
+  const digits = String(owner.expiresAt);
+  for (const [why, value] of [
+    ["no epoch", `${tag}.${deviceId}.${digits}`],
+    ["no device id", `${tag}.${digits}.1`],
+    ["no device id and no epoch", `${tag}.${digits}`],
+    ["an epoch of 0", `${tag}.${deviceId}.${digits}.0`],
+    ["an epoch with a leading zero", `${tag}.${deviceId}.${digits}.01`],
+    ["an epoch of ten digits", `${tag}.${deviceId}.${digits}.1000000000`],
+    ["an epoch with a plus sign", `${tag}.${deviceId}.${digits}.+1`],
+    ["a device id of 21 characters", `${tag}.${deviceId.slice(1)}.${digits}.1`],
+    ["a device id of 23 characters", `${tag}.${deviceId}A.${digits}.1`],
+    ["a device id in standard base64", `${tag}.+${deviceId.slice(1)}.${digits}.1`],
+    ["a device id with base64 padding", `${tag}.${deviceId}==.${digits}.1`],
+    ["no expiry", `${tag}.${deviceId}.1`],
+    ["an expiry of 12 digits", `${tag}.${deviceId}.${digits.slice(1)}.1`],
+    ["an expiry with a leading zero", `${tag}.${deviceId}.0${digits.slice(1)}.1`],
+    ["an expiry of 14 digits, in the future", `${tag}.${deviceId}.${digits}0.1`],
+    ["an expiry with a plus sign", `${tag}.${deviceId}.+${digits}.1`],
+    ["a tag of 42 characters", `${tag.slice(1)}.${deviceId}.${digits}.1`],
+    ["a tag in standard base64", `+${tag.slice(1)}.${deviceId}.${digits}.1`],
+    ["a fifth part", `${owner.value}.0`],
+    ["the device id first", `${deviceId}.${tag}.${digits}.1`],
+  ]) {
+    cases.push(item(`malformed, signed right: ${why}`, sent(await signed(value, SECRET)), owner.email, none));
+  }
+  // What a mint writes: the device of a valid cookie of the session's account, else the one it draws.
+  /** @param {string} name @param {string} cookieHeader @param {string} email @param {string | null} kept */
+  const minting = async (name, cookieHeader, email, kept, { at = now, epoch = 1 } = {}) => {
+    const value = `${tagOf(email, epoch)}.${kept ?? drawn}.${at + maxAgeDays * day}.${epoch}`;
+    return { name, cookieHeader, now: at, epoch, maxAgeDays, maxAge: maxAgeDays * 86_400, email, drawn, kept: kept !== null, deviceId: kept ?? drawn, value, cookie: await signed(value, SECRET) };
+  };
+  const remint = [
+    await minting("a valid cookie of the session's account: its device kept, with a new expiry", sent(owner.cookie), owner.email, owner.deviceId),
+    await minting("a valid cookie of the session's account from its second device: that device kept", sent(phone.cookie), owner.email, phone.deviceId),
+    await minting("a valid cookie of the session's account at epoch 2, minted at epoch 2: its device kept", sent(nextEpoch.cookie), owner.email, nextEpoch.deviceId, { epoch: 2 }),
+    await minting("no cookie: a new device", "", owner.email, null),
+    await minting("another account's valid cookie: a new device of this account", sent(member.cookie), owner.email, null),
+    await minting("expired: a new device", sent(owner.cookie), owner.email, null, { at: owner.expiresAt }),
+    await minting("of an old epoch, for the session's account: a new device, at the new epoch", sent(owner.cookie), owner.email, null, { epoch: 2 }),
+    await minting("wrong signature: the same account's other device under this one's signature: a new device", sent(encodeURIComponent(`${phone.value}.${signature}`)), owner.email, null),
+    await minting("sent twice: a new device", `${sent(owner.cookie)}; ${sent(owner.cookie)}`, owner.email, null),
+    await minting("malformed, signed right, with no epoch: a new device", sent(await signed(`${tag}.${deviceId}.${digits}`, SECRET)), owner.email, null),
+  ];
+  // A try on a reserve against rateLimit's counts, at the contract's defaults, each count written by hand.
+  const limits = {
+    "/sign-in/email": { perMinute: 20, perHour: 40, perClientPerHour: 10, knownBrowserPerHour: 10, knownBrowserTotalPerHour: 40 },
+    "/social": { perMinute: 20, perHour: 100, perClientPerHour: 25, knownBrowserPerHour: 25, knownBrowserTotalPerHour: 100 },
+  };
+  const client = "203.0.113.7";
+  const minuteEnd = (Math.floor(now / 60_000) + 1) * 60_000;
+  const hourEnd = (Math.floor(now / hour) + 1) * hour;
+  const hourWait = Math.ceil((hourEnd - now) / 1000);
+  /**
+   * @param {string} name @param {string} budget @param {Record<string, number>} before @param {Record<string, number>} after
+   * @param {number | null} retryAfter @param {{ tag: string, deviceId: string }} device
+   */
+  const counted = (name, budget, before, after, retryAfter = null, device = owner) => {
+    /** @type {Record<string, string>} */
+    const keys = {
+      reserve: `known|${budget}|${device.tag}:${device.deviceId}|${hourEnd}`,
+      firstDevice: `known|${budget}|${owner.tag}:${owner.deviceId}|${hourEnd}`,
+      cap: `known|${budget}|all|${hourEnd}`,
+      client: `client|${budget}|${client}|${hourEnd}`,
+      minute: `global|${budget}|minute|${minuteEnd}`,
+      hour: `global|${budget}|hour|${hourEnd}`,
+    };
+    /** @param {Record<string, number>} counts */
+    const keyed = (counts) => Object.fromEntries(Object.entries(counts).map(([row, count]) => [keys[row], count]));
+    return { name, budget, tag: device.tag, deviceId: device.deviceId, client, now, before: keyed(before), after: keyed(after), retryAfter };
+  };
+  const counting = [
+    counted("the reserve and the cap have room: the try is on them, with no share and no budget spent", "/sign-in/email", {}, { reserve: 1, cap: 1 }),
+    counted("the reserve's last slot and the cap's last slot", "/sign-in/email", { reserve: 9, cap: 39 }, { reserve: 10, cap: 40 }),
+    counted("the reserve used up: class A, as without the cookie, with none of the cap spent", "/sign-in/email", { reserve: 10, cap: 10 }, { reserve: 10, cap: 10, client: 1, minute: 1, hour: 1 }),
+    counted(
+      "the same account's second device, its first device's reserve used up: on its own reserve and the cap",
+      "/sign-in/email",
+      { firstDevice: 10, cap: 10 },
+      { firstDevice: 10, reserve: 1, cap: 11 },
+      null,
+      phone,
+    ),
+    counted("the cap full: the reserve's slot given back, then class A", "/sign-in/email", { reserve: 3, cap: 40 }, { reserve: 3, cap: 40, client: 1, minute: 1, hour: 1 }),
+    counted("the cap full and the reserve not yet counted this hour: its slot given back to 0, then class A", "/sign-in/email", { cap: 40 }, { cap: 40, client: 1, minute: 1, hour: 1 }),
+    counted("the reserve used up and the client's share used up: class A's refusal, to the hour's end", "/sign-in/email", { reserve: 10, client: 10 }, { reserve: 10, client: 10 }, hourWait),
+    counted(
+      "the reserve used up and the minute used up: the client's share spent, as without the cookie, to the minute's end",
+      "/sign-in/email",
+      { reserve: 10, minute: 20 },
+      { reserve: 10, client: 1, minute: 20 },
+      Math.ceil((minuteEnd - now) / 1000),
+    ),
+    counted(
+      "the cap full and the hour used up: the slot given back, the share and the minute spent, to the hour's end",
+      "/sign-in/email",
+      { reserve: 3, cap: 40, hour: 40 },
+      { reserve: 3, cap: 40, client: 1, minute: 1, hour: 40 },
+      hourWait,
+    ),
+    counted("social, the reserve used up: class A on the social budget", "/social", { reserve: 25 }, { reserve: 25, client: 1, minute: 1, hour: 1 }),
+    counted("social, the cap full: the reserve's slot given back, then class A", "/social", { reserve: 24, cap: 100 }, { reserve: 24, cap: 100, client: 1, minute: 1, hour: 1 }),
+  ];
+  return {
+    description:
+      "The known_browser cookie (CONTRACT.md, Known browsers). tag = base64url-nopad(HMAC-SHA256(K, UTF-8 email)) with K = HMAC-SHA256(UTF-8 secret, UTF-8 (\"known-browser:\" + epoch in decimal)), the tag's own key for each epoch, email being the account's email ASCII-lowercased; value = tag + \".\" + deviceId + \".\" + expiresAt + \".\" + epoch, deviceId being base64url-nopad of 16 bytes the writer draws from a CSPRNG (literals here), expiresAt the mint time plus maxAgeDays × 86400000, in epoch milliseconds, and epoch knownBrowser.epoch, in decimal; cookie is the value signed as cookie-signature.json describes, set with Max-Age = maxAgeDays × 86400. minted is what a writer sets for each account and device: the owner on two devices, a member, and the owner at epoch 2 on a device drawn then, since no cookie of epoch 1 is valid at epoch 2 to keep one (remint). A reader takes the cookie only when the Cookie header names it exactly once, its value read as better-call reads one (trimmed; cut by its first and last character when it starts with a double quote; percent-decoded, a + kept as a +, when that decodes, else kept as sent, never an error), its signature verifies, its value matches valuePattern, now < expiresAt, and its epoch is the reader's, the case's epoch. Then signIn is the keys R4 counts the try against when the body's email, ASCII-lowercased, has the cookie's tag under that epoch, else null (class A: the client share and the budget); social is the keys R12, R13 and R14 count against, whichever account the tag is. The keys are in the order they are taken: the reserve of the account and device, known|<budget key>|<tag>:<deviceId>|<hourEndMs>, then the cap on all the budget's reserves, known|<budget key>|all|<hourEndMs>, hourEndMs being the end of now's clock hour. A try either can't take counts against class A's keys as one without the cookie does, and one the cap refuses gives the reserve's slot back first. name is the cookie's name on an https site whose cookiePrefix is acme. remint is what a mint for the account of email writes at now under epoch, with maxAgeDays and maxAge as in minted: the deviceId of the cookie the request sends when a reader takes that cookie (as above) and its tag is email's tag under epoch (kept), else drawn, the id the writer draws (one literal here); value and cookie are what it sets. counting is what one try on a reserve (a valid cookie of the account and device tag and deviceId name) does to the rateLimit counts, under limits, each budget's at the contract's defaults: before is the counts it finds, after the counts it leaves, a key in neither having a count of 0, and retryAfter the seconds, rounded up, until the refusing window ends, or null when the try goes on to the per-IP limit. client is the client's key part (ip-normalize.json), and the class A keys are client|<budget key>|<client>|<hourEndMs>, global|<budget key>|minute|<minuteEndMs> and global|<budget key>|hour|<hourEndMs>.",
+    secret: SECRET,
+    otherSecret,
+    name,
+    valuePattern: "^[A-Za-z0-9_-]{43}\\.[A-Za-z0-9_-]{22}\\.[1-9][0-9]{12}\\.[1-9][0-9]{0,8}$",
+    minted,
+    cases,
+    remint,
+    limits,
+    counting,
   };
 }
 

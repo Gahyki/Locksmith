@@ -26,6 +26,7 @@ type Route = {
   class: string | null;
   answers: Record<string, string>;
   cookies?: Record<string, string | string[]>;
+  reads: string[];
   pendingKind?: string;
 };
 type Option = { key: string; homes: string[]; env?: string | string[]; secret?: boolean | string[] };
@@ -33,7 +34,7 @@ type Expect = { problems: string[]; oidcOff?: string[]; warnings?: string[]; rou
 type Totp = { requiredFor?: string[]; setup?: string; issuer?: string };
 type Input = { file: Record<string, unknown>; fileText?: string; env: Record<string, string>; code: { oidc: boolean; twoFactor: { totp: Totp } | null } };
 type ConfigCase = { id: string; input: Input; effective?: Record<string, unknown>; fingerprint?: string; ts: Expect; kotlin: Expect };
-type Budget = { key: string; perMinute: number; perHour: number; perClientPerHour: number; covers: string[] };
+type Budget = { key: string; perMinute: number; perHour: number; perClientPerHour: number; knownBrowserPerHour?: number; covers: string[] };
 
 const errors = json("errors.json");
 const routes = json("routes.json");
@@ -465,21 +466,33 @@ test("CONTRACT.md's budget table, cookie table and Set-Cookie sets are routes.js
     [...cell.replace(/\(.*\)/, "").matchAll(/R([0-9]+)(?:-R([0-9]+))?/g)].flatMap(([, from, to]) =>
       to ? ids.slice(ids.indexOf(`R${from}`), ids.indexOf(`R${to}`) + 1) : [`R${from}`],
     );
-  const budgetRows = tableRows("| Budget | Default per minute / per hour |");
+  const budgetRows = tableRows("| Budget | Default per minute / per hour | Per-client share per hour (per /64) | Known-browser reserve per hour (per account and device) |");
   assert.deepEqual(
-    Object.fromEntries(budgetRows.map(([name, limits, share, covers]) => [name, { limits, share: Number(share), covers: span(covers) }])),
-    Object.fromEntries(Object.entries(budgets).map(([name, budget]) => [name, { limits: `${budget.perMinute} / ${budget.perHour}`, share: budget.perClientPerHour, covers: budget.covers }])),
+    Object.fromEntries(budgetRows.map(([name, limits, share, reserve, covers]) => [name, { limits, share: Number(share), reserve: reserve === "none" ? null : Number(reserve), covers: span(covers) }])),
+    Object.fromEntries(
+      Object.entries(budgets).map(([name, budget]) => [
+        name,
+        { limits: `${budget.perMinute} / ${budget.perHour}`, share: budget.perClientPerHour, reserve: budget.knownBrowserPerHour ?? null, covers: budget.covers },
+      ]),
+    ),
   );
   const cookieRows = tableRows("| Cookie | Value | Max-Age |");
-  const maxAges = Object.fromEntries(
-    cookieRows.flatMap(([names, , maxAge]) => ticks(names).map((name) => [name, maxAge === "—" ? null : { maxAge: Number(maxAge.match(/^[0-9]+/)?.[0]), relax: ticks(maxAge) }])),
-  );
+  // A Max-Age is a number of seconds, maybe with a relaxation, or a setting in days.
+  const maxAgeOf = (cell: string) => {
+    const days = cell.match(/^`([a-zA-Z.]+)` × 86400$/)?.[1];
+    return days ? { days } : { maxAge: Number(cell.match(/^[0-9]+/)?.[0]), relax: ticks(cell) };
+  };
+  const maxAges = Object.fromEntries(cookieRows.flatMap(([names, , maxAge]) => ticks(names).map((name) => [name, maxAge === "—" ? null : maxAgeOf(maxAge)])));
   assert.deepEqual(
     maxAges,
     Object.fromEntries(
-      Object.entries(routes.cookies.list as Record<string, { maxAge?: number; maxAgeRelax?: string }>).map(([name, cookie]) => [
+      Object.entries(routes.cookies.list as Record<string, { maxAge?: number; maxAgeRelax?: string; maxAgeDays?: string }>).map(([name, cookie]) => [
         name,
-        cookie.maxAge === undefined ? null : { maxAge: cookie.maxAge, relax: cookie.maxAgeRelax ? [cookie.maxAgeRelax] : [] },
+        cookie.maxAgeDays !== undefined
+          ? { days: cookie.maxAgeDays }
+          : cookie.maxAge === undefined
+            ? null
+            : { maxAge: cookie.maxAge, relax: cookie.maxAgeRelax ? [cookie.maxAgeRelax] : [] },
       ]),
     ),
   );
@@ -543,6 +556,181 @@ test("routes.json sets a session cookie only with done or backup-codes, and a pe
   }
 });
 
+test("known_browser is set with every session mint, only with knownBrowser.enabled, expired by no outcome, and read by every mint and the routes of the budgets with a reserve", () => {
+  const sets = Object.entries(routes.cookieSets as Record<string, { sets?: string[]; expires?: string[]; alsoExpires?: object }>).filter(([name]) => name !== "description");
+  assert.deepEqual(sets.filter(([, set]) => set.sets?.includes("known_browser")).map(([name]) => name), ["sessionMinted"]);
+  for (const [name, set] of sets) assert.ok(![...(set.expires ?? []), ...Object.keys(set.alsoExpires ?? {})].includes("known_browser"), name);
+  assert.ok(text.includes("`known_browser` is in the session-minted set only with `knownBrowser.enabled`, and in no set that expires a cookie: sign-out and refusals leave it."));
+  const cookie = routes.cookies.list.known_browser;
+  const option = (key: string) =>
+    (options.options as (Option & { type?: string; default?: unknown; range?: number[]; fingerprint?: unknown })[]).find((item) => item.key === key);
+  assert.equal(cookie.signed, true);
+  assert.deepEqual([option(cookie.setWhen)?.type, option(cookie.setWhen)?.default, option(cookie.setWhen)?.fingerprint], ["boolean", true, true]);
+  // Browsers, and better-call, keep a cookie 400 days at most.
+  assert.deepEqual(
+    [option(cookie.maxAgeDays)?.type, option(cookie.maxAgeDays)?.range, option(cookie.maxAgeDays)?.default, option(cookie.maxAgeDays)?.fingerprint],
+    ["integer", [1, 400], 30, true],
+  );
+  // The epoch is in every value and in the tag's key, so raising it revokes every cookie (Known browsers, The secret).
+  const epoch = option("knownBrowser.epoch");
+  assert.deepEqual([epoch?.homes, epoch?.type, epoch?.range, epoch?.default, epoch?.fingerprint], [["file"], "integer", [1, 999_999_999], 1, true]);
+  assert.match(text, /^- \*\*V14\*\* Ranges: .*`knownBrowser\.epoch` \(1-999999999\)/m);
+  // A reserve's routes read it, and so does every mint, to keep the device of a valid cookie of the account (Re-mint).
+  const reserved = Object.values(budgets).filter((budget) => budget.knownBrowserPerHour !== undefined);
+  const mints = (route: Route) => Object.values(route.cookies ?? {}).some((value) => [value].flat().includes("sessionMinted"));
+  for (const route of routeList) {
+    assert.equal(route.reads.includes("known_browser"), (route.class === "A" && reserved.some((budget) => budget.covers.includes(route.id))) || mints(route), route.id);
+  }
+  assert.deepEqual(
+    routeList.filter((route) => route.reads.includes("known_browser")).map((route) => route.id),
+    ["R4", "R5", "R6", "R9", "R12", "R13", "R14", "R16"],
+  );
+});
+
+test("signIn and social have a known-browser reserve and a cap on their reserves, each with its option; the keys table and Known browsers name their keys and the budgets without one", () => {
+  const withReserve = Object.entries(budgets).filter(([, budget]) => budget.knownBrowserPerHour !== undefined);
+  assert.deepEqual(
+    withReserve.map(([name, budget]) => [name, budget.knownBrowserPerHour]),
+    [
+      ["signIn", 10],
+      ["social", 25],
+    ],
+  );
+  const reserveOptions = (options.options as (Option & { type?: string; default?: unknown; fingerprint?: unknown })[]).filter((item) => item.key.endsWith(".knownBrowserPerHour"));
+  assert.deepEqual(
+    reserveOptions.map((item) => [item.key, item.homes, item.type, item.default, item.fingerprint]),
+    withReserve.map(([name]) => [`limits.${name}.knownBrowserPerHour`, ["file"], "integer", "routes.json budgets", true]),
+  );
+  // The cap defaults to its budget's perHour.
+  const capOptions = (options.options as (Option & { type?: string; default?: unknown; fingerprint?: unknown })[]).filter((item) => item.key.endsWith(".knownBrowserTotalPerHour"));
+  assert.deepEqual(
+    capOptions.map((item) => [item.key, item.homes, item.type, item.default, item.fingerprint]),
+    withReserve.map(([name]) => [`limits.${name}.knownBrowserTotalPerHour`, ["file"], "integer", `limits.${name}.perHour`, true]),
+  );
+  const keyRow = (kind: string) => {
+    const [, key, lastRequest] = tableRows("| Kind | Key | `lastRequest` |").find(([row]) => row === kind) ?? assert.fail(kind);
+    const [format, ...names] = ticks(key).map((tick) => tick.replaceAll("\\|", "|"));
+    assert.deepEqual(names, withReserve.map(([, budget]) => budget.key), kind);
+    assert.equal(lastRequest, "window end", kind);
+    return format;
+  };
+  assert.equal(keyRow("Known-browser reserves"), "known|<name>|<tag>:<deviceId>|<hourEndMs>");
+  assert.equal(keyRow("Known-browser reserves' cap"), "known|<name>|all|<hourEndMs>");
+  const known = section("### Known browsers");
+  for (const [name, budget] of withReserve) {
+    assert.ok(known.includes(`the key \`known|${budget.key}|<tag>:<deviceId>|<hourEndMs>\`, at most \`limits.${name}.knownBrowserPerHour\` per clock hour, then the cap, then the per-IP limit`), name);
+  }
+  assert.ok(known.includes("All of a budget's reserves together take at most `limits.<budget>.knownBrowserTotalPerHour` per clock hour, in the key `known|<name>|all|<hourEndMs>`"), "the cap's key");
+  assert.ok(known.includes("It defaults to the budget's `perHour`: 40 for signIn and 100 for social."), "the cap's default");
+  assert.deepEqual(
+    withReserve.map(([, budget]) => budget.perHour),
+    [40, 100],
+  );
+  // What that bounds: R4's password checks an hour, and in a minute, since a reserve takes no slot of the minute's.
+  assert.ok(
+    known.includes(
+      "So, while the signIn budget is on, R4 runs at most `limits.signIn.perHour` + `limits.signIn.knownBrowserTotalPerHour` password checks per clock hour, 80 at the defaults: class A's and the reserves'.",
+    ),
+    "the hashing bound",
+  );
+  assert.ok(known.includes("so one minute can hold `limits.signIn.perMinute` + `limits.signIn.knownBrowserTotalPerHour` of them, 60 at the defaults."), "the minute's bound");
+  assert.deepEqual([budgets.signIn.perHour * 2, budgets.signIn.perMinute + budgets.signIn.perHour], [80, 60]);
+  // Whose tag counts: on R4 only the body email's, on the social routes any account's.
+  assert.match(known, /^- \*\*R4:\*\* a valid cookie whose tag is the tag of the body's email, .+ puts the try on the reserve of that account and the cookie's device: /m);
+  assert.match(known, /^- \*\*R12, R14, and R13 after its signature-only state check:\*\* a valid cookie, whichever account its tag is, puts the request on the social reserve of that account and the cookie's device/m);
+  // Each route a reserve covers says which reserve it takes where its own limits are written.
+  const takes: Record<string, string> = {
+    signIn:
+      "with a valid `known_browser` cookie of the body email's account, the signIn reserve of that account and the cookie's device, then the signIn reserves' cap, then the per-IP limit, and as without the cookie when the reserve or the cap can't take",
+    social:
+      "with a valid `known_browser` cookie the social reserve of its account and device and the social reserves' cap, then the per-IP limit, and as without the cookie when the reserve or the cap can't take",
+  };
+  assert.deepEqual(Object.keys(takes), withReserve.map(([name]) => name));
+  for (const [name, budget] of withReserve) {
+    for (const id of budget.covers) {
+      const heading = text.match(new RegExp(`^### (?:R[0-9]+ and )?${id}[ :].*$`, "m"))?.[0] ?? assert.fail(`${id}'s section`);
+      assert.ok(section(heading).includes(takes[name]), `${id}: ${heading}`);
+    }
+  }
+  const without = known.match(/^- \*\*Only (.+?) have a reserve\.\*\* (.+?) don't: /m);
+  assert.ok(without, "the budgets without a reserve");
+  assert.deepEqual(without[1].split(" and "), withReserve.map(([name]) => name));
+  assert.deepEqual(without[2].split(/, | and /), Object.keys(budgets).filter((name) => budgets[name].knownBrowserPerHour === undefined));
+  assert.match(text, /^- `disableBudgets`: budgets switched off by name, each with its known-browser reserves and their cap \(Known browsers\); per-IP limits stay;$/m);
+  const vectors = vector("known-browser.json");
+  assert.ok(known.includes(`a value that matches \`${vectors.valuePattern}\`, now < \`<expiresAt>\`, and \`<epoch>\` equal to \`knownBrowser.epoch\``), "the value pattern and the epoch");
+  assert.ok(known.includes("- **Value:** `<tag>.<deviceId>.<expiresAt>.<epoch>`."), "the value");
+  assert.ok(known.includes('`<tag>` = `base64url-nopad(HMAC-SHA256(K, email))`'), "the tag");
+  assert.ok(known.includes('own key `K` = `HMAC-SHA256(secret, "known-browser:" + epoch)`'), "the tag's key");
+  assert.ok(known.includes("`<deviceId>` is `base64url-nopad` of 16 bytes from a CSPRNG"), "the device id");
+  // The re-mint rule: only a valid cookie of the new session's account keeps its device.
+  assert.ok(
+    known.includes(
+      "- **Re-mint.** A mint keeps the `<deviceId>` of the `known_browser` cookie the request sends when that cookie is valid (below) and its tag is the tag of the new session's account. Every other mint draws a new `<deviceId>`",
+    ),
+    "the re-mint rule",
+  );
+  // Raising the epoch revokes, and says why the epoch is in the value too.
+  assert.ok(known.includes("To revoke every `known_browser` cookie, raise `knownBrowser.epoch`: every cookie of an older epoch is then invalid on every route"), "the epoch revokes");
+  // The reserve of the account and device, then the cap, under the budget's key.
+  const reserveThenCap = (keys: string[], budget: string) => keys.length === 2 && keys[0].startsWith(`known|${budget}|`) && keys[1].startsWith(`known|${budget}|all|`) && !keys[0].includes("|all|");
+  for (const item of vectors.cases as { name: string; signIn: string[] | null; social: string[] | null }[]) {
+    if (item.signIn !== null) assert.ok(reserveThenCap(item.signIn, budgets.signIn.key), item.name);
+    if (item.social !== null) assert.ok(reserveThenCap(item.social, budgets.social.key), item.name);
+  }
+  // The counting vectors' limits are the contract's defaults.
+  assert.deepEqual(
+    vectors.limits,
+    Object.fromEntries(
+      withReserve.map(([, { key, perMinute, perHour, perClientPerHour, knownBrowserPerHour }]) => [
+        key,
+        { perMinute, perHour, perClientPerHour, knownBrowserPerHour, knownBrowserTotalPerHour: perHour },
+      ]),
+    ),
+  );
+});
+
+test("routes.json's class orders are CONTRACT.md's, and each class names exactly its routes", () => {
+  const ids = routeList.map((route) => route.id);
+  const orders = section("## Budgets and keys");
+  const classes = Object.entries(routes.classes as Record<string, string>).filter(([name]) => name !== "description");
+  assert.deepEqual(
+    classes.map(([name]) => name),
+    ["A", "B", "C"],
+  );
+  for (const [name, order] of classes) {
+    const line = orders.match(new RegExp(`^- \\*\\*Class ${name}\\*\\* \\(([^)]+)\\): (.+)$`, "m")) ?? assert.fail(`class ${name}`);
+    assert.equal(line[2], order, name);
+    const named = [...line[1].matchAll(/R([0-9]+)(?:-R([0-9]+))?/g)].flatMap(([, from, to]) => (to ? ids.slice(ids.indexOf(`R${from}`), ids.indexOf(`R${to}`) + 1) : [`R${from}`]));
+    assert.deepEqual(named.sort(), routeList.filter((route) => route.class === name).map((route) => route.id).sort(), name);
+  }
+});
+
+test("a known browser past its reserve or the cap is a request without the cookie: no case, wait or log code of its own", () => {
+  assert.deepEqual(
+    Object.keys(errorCases).filter((name) => /KNOWN|RESERVE/.test(name)),
+    [],
+  );
+  assert.match(errors.codes.RATE_LIMITED.retryAfter, /the refusing window's end for a budget or a client share,/);
+  assert.ok(section("### Headers").includes("That is the end of the refusing window for a budget or a client share, `lastRequest`"));
+  const apart = section("### Errors").match(/^- \*\*Telling refusals apart\.\*\* .+$/m)?.[0] ?? "";
+  assert.ok(apart.length > 0 && !/known|reserve/i.test(apart));
+  const known = section("### Known browsers");
+  assert.ok(known.includes("The cookie only ever adds: a request that sends one is never refused where it would pass without it."));
+  assert.ok(
+    known.includes(
+      "- **Past a reserve.** A request that its reserve or the cap can't take takes class A as a request without the cookie does: the client share, then the global budget, then the per-IP limit. A reserve's refusal is no answer of its own",
+    ),
+  );
+  assert.ok(known.includes("When the cap refuses, the request gives the reserve's slot back, `UPDATE … count − 1 WHERE key = ? AND count > 0` on the key it took, before it goes on."));
+  // The class A order: only a request a reserve covers (on R4 the body email's account) takes the reserve, then the cap,
+  // and the shared path after either refuses, with the reserve's slot given back.
+  assert.equal(
+    routes.classes.A,
+    "client share → global budget → per-IP limit. A request that a valid known_browser cookie puts on a reserve (Known browsers: on R4 a cookie of the body email's account, on R12-R14 any account's) takes the reserve of its account and device → the reserves' cap → per-IP limit instead, and spends no client share and no global budget. When the reserve or the cap refuses, it takes client share → global budget → per-IP limit, as without the cookie, and spends nothing of the reserve: a cap refusal gives the reserve's slot back.",
+  );
+});
+
 /** The keys of a shape as CONTRACT.md writes it, `{next:"done", account}` or `{"next":"setup","qr":…}`, nested keys as session.createdAt, sorted. */
 function shapeKeys(shape: string, prefix = ""): string[] {
   const inner = shape.trim().slice(1, -1);
@@ -582,12 +770,15 @@ test("CONTRACT.md's answer shapes are routes.json's: the next-step shapes, Accou
   const shapes = routes.shapes as Record<string, Record<string, unknown>>;
   const nextRows = tableRows("| Shape | When | Cookies |");
   assert.equal(nextRows.length, 4);
-  for (const [cell] of nextRows) {
+  for (const [cell, , cookies] of nextRows) {
     const shape = ticks(cell)[0];
     const next = shape.match(/"next":"([a-z-]+)"/)?.[1];
     assert.ok(next && shapes[`next.${next}`], shape);
     assert.equal(shapes[`next.${next}`].next, next);
     assert.deepEqual(shapeKeys(shape), jsonKeys(shapes[`next.${next}`]), shape);
+    // A pending step's cookie, or a minted session's.
+    const set = next === "code" || next === "setup" ? routes.cookieSets.pendingMade : routes.cookieSets.sessionMinted;
+    assert.deepEqual(ticks(cookies.split(/[(;]/)[0]).sort(), [...set.sets].sort(), shape);
   }
   const account = text.match(/`Account` is the public part of the account check: exactly `(\{.+?\})`\./)?.[1];
   assert.ok(account, "Account's key set");
@@ -860,8 +1051,14 @@ function homeVerdicts(file: Record<string, unknown>) {
   for (const [key, value] of Object.entries(file)) {
     const nested = [...byKey.keys()].some((name) => name.startsWith(`${key}.`));
     if (byKey.has(key) || !nested) outOfHome(byKey.get(key), false);
-    // Budget keys are written as limits.<budget>, so they aren't looked up by name.
-    if (!nested || key === "limits" || typeof value !== "object" || value === null || Array.isArray(value)) continue;
+    if (!nested || typeof value !== "object" || value === null || Array.isArray(value)) continue;
+    if (key === "limits") {
+      // A budget's own key, such as limits.signIn.knownBrowserPerHour, or one every budget of routes.json has.
+      for (const [budget, fields] of Object.entries(value)) {
+        for (const field of Object.keys(fields ?? {})) outOfHome(byKey.get(`limits.${budget}.${field}`) ?? (budget in budgets ? byKey.get(`limits.<budget>.${field}`) : undefined), false);
+      }
+      continue;
+    }
     for (const sub of Object.keys(value)) outOfHome(byKey.get(`${key}.${sub}`), key === "relax");
   }
   return verdicts;
@@ -980,6 +1177,7 @@ type FileInput = {
   cookiePrefix?: string;
   password?: { minLength?: number; maxLength?: number };
   invites?: { days?: number; wrongCodes?: number };
+  knownBrowser?: { enabled?: boolean; epoch?: number; maxAgeDays?: number };
   limits?: Record<string, Record<string, number>>;
   oidc?: { basePath?: string };
   relax?: Record<string, unknown>;
@@ -1018,8 +1216,18 @@ function effectiveOf({ file, env, code }: Input) {
         }
       : null,
     invites: { days: f.invites?.days ?? fallback("invites.days"), wrongCodes: f.invites?.wrongCodes ?? fallback("invites.wrongCodes") },
+    knownBrowser: {
+      enabled: f.knownBrowser?.enabled ?? fallback("knownBrowser.enabled"),
+      epoch: f.knownBrowser?.epoch ?? fallback("knownBrowser.epoch"),
+      maxAgeDays: f.knownBrowser?.maxAgeDays ?? fallback("knownBrowser.maxAgeDays"),
+    },
     limits: Object.fromEntries(
-      Object.entries(budgets).map(([name, { perMinute, perHour, perClientPerHour }]) => [name, { perClientPerHour, perHour, perMinute, ...f.limits?.[name] }]),
+      Object.entries(budgets).map(([name, { perMinute, perHour, perClientPerHour, knownBrowserPerHour }]) => {
+        const limits = { perClientPerHour, perHour, perMinute, ...f.limits?.[name] };
+        // A budget with a reserve caps its reserves at its perHour unless given.
+        const reserve = knownBrowserPerHour === undefined ? {} : { knownBrowserPerHour, knownBrowserTotalPerHour: limits.perHour };
+        return [name, { ...reserve, ...limits }];
+      }),
     ),
     mail: { notifyAccount: f.mail?.notifyAccount ?? fallback("mail.notifyAccount") },
     network: {
@@ -1058,6 +1266,8 @@ test("each starting case's effective settings are its input over options.json's 
   assert.equal(defaults["roles[].alerts"], "true for the owner role, else false");
   assert.equal(defaults["network.allowedHosts"], "[the host of baseURL's origin, with its port when the origin has one]");
   assert.equal(defaults["twoFactor.totp.issuer"], "siteName");
+  assert.equal(defaults["limits.signIn.knownBrowserTotalPerHour"], "limits.signIn.perHour");
+  assert.equal(defaults["limits.social.knownBrowserTotalPerHour"], "limits.social.perHour");
   let checked = 0;
   for (const item of cases) {
     if (!item.effective) continue;

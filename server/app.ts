@@ -16,9 +16,10 @@ import {
 import { createSignInLog, type SendAlert } from "./authLog.js";
 import { allowGetSession, createRequireAccount } from "./accountGate.js";
 import { CLIENT_IP_HEADER, clientSubnet } from "./clientIp.js";
+import { KNOWN_BROWSER_COOKIE, knownBrowserFor } from "./knownBrowser.js";
 import { getSmtpConfig, sendOwnerAlert } from "./mailer.js";
 import { type MeResponse, REGISTER_PATHS } from "./registrationContract.js";
-import { type Budget, clientOf, REGISTER_BUDGET, SIGN_IN_BUDGET, takeBudget } from "./signInBudget.js";
+import { type Budget, clientOf, REGISTER_BUDGET, SIGN_IN_BUDGET, takeRequest } from "./signInBudget.js";
 
 // Better Auth's default basePath, which createAuthOptions keeps.
 const AUTH_PATH = "/api/auth";
@@ -71,6 +72,21 @@ function parseInteger(
   }
 
   return parsed;
+}
+
+/**
+ * The reserve a sign-in spends first, in place of the client's share and the global budget: its budget's for the account
+ * and device of a valid known_browser cookie, when that account is the body email's. Any other cookie is no cookie.
+ */
+async function knownBrowserReserve(auth: Auth, budget: Budget, epoch: number, cookieHeader: string | undefined, email: unknown) {
+  const { knownBrowserPerHour: perHour, knownBrowserTotalPerHour: totalPerHour } = budget;
+  if (perHour === undefined || totalPerHour === undefined) {
+    return undefined;
+  }
+  // The name and secret the after hook sets it with; the caller passes the epoch of the same config.
+  const { createAuthCookie, secret } = await auth.$context;
+  const browser = knownBrowserFor(cookieHeader, createAuthCookie(KNOWN_BROWSER_COOKIE).name, { secret, epoch }, Date.now(), email);
+  return browser === undefined ? undefined : { ...browser, perHour, totalPerHour };
 }
 
 export function createApp(options: AppOptions = {}) {
@@ -148,12 +164,13 @@ export function createApp(options: AppOptions = {}) {
   app.use(express.json({ limit: "10kb", strict: true }));
   app.all(`${AUTH_PATH}/*splat`, async (request, response) => {
     const auth = getAuth();
-    if (!auth) {
+    // getAuth makes one only from authConfig.
+    if (!auth || !authConfig) {
       response.status(503).json({ error: "Sign-in is not configured." });
       return;
     }
     const path = request.path.slice(AUTH_PATH.length);
-    if (path === "/get-session" && !(await allowGetSession(auth, authConfig?.ownerEmail, request, response))) {
+    if (path === "/get-session" && !(await allowGetSession(auth, authConfig.ownerEmail, request, response))) {
       return;
     }
     // Better Auth's status and body for well-formed requests without its cookies, so its rate limiter doesn't wake the database.
@@ -172,7 +189,8 @@ export function createApp(options: AppOptions = {}) {
     const loggedAuth = signInLog(auth, request, response, path);
     const shared = budgetFor(path);
     if (shared) {
-      const retryAfter = await takeBudget(auth, shared.name, shared.budget, clientOf(auth, request.headers));
+      const reserve = await knownBrowserReserve(auth, shared.budget, authConfig.knownBrowserEpoch, request.headers.cookie, request.body?.email);
+      const retryAfter = await takeRequest(auth, shared.name, shared.budget, clientOf(auth, request.headers), reserve);
       if (retryAfter !== undefined) {
         // Better Auth's own 429, so clients read it the same way; only the log tells them apart.
         loggedAuth.logCode = shared.logCode;

@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import type { Auth } from "../../server/betterAuth.js";
-import { type Budget, REGISTER_BUDGET, SIGN_IN_BUDGET, takeBudget } from "../../server/signInBudget.js";
+import { type Budget, REGISTER_BUDGET, SIGN_IN_BUDGET, takeBudget, takeReserve } from "../../server/signInBudget.js";
 
 type Row = { key: string; count: number; lastRequest: number };
-type Where = { field: string; value: unknown }[];
+type Where = { field: string; value: unknown; operator?: "lt" | "gt" }[];
 const NOW = Date.UTC(2026, 11, 13) + 30_700;
 const MINUTE_END = Date.UTC(2026, 11, 13, 0, 1);
 const HOUR_END = Date.UTC(2026, 11, 13, 1);
@@ -26,15 +26,17 @@ function racingAuth(race?: "after-update" | "before-create") {
     return true;
   };
   const adapter = {
-    incrementOne: async ({ where }: { where: Where }) => {
-      const [key, max] = [where[0].value, where[1].value];
-      const row = rows.find((candidate) => candidate.key === key && candidate.count < (max as number));
+    incrementOne: async ({ where, increment }: { where: Where; increment: { count: number } }) => {
+      const [key, guard] = where;
+      const row = rows.find(
+        (candidate) => candidate.key === key.value && (guard.operator === "gt" ? candidate.count > (guard.value as number) : candidate.count < (guard.value as number)),
+      );
       if (row) {
-        row.count += 1;
+        row.count += increment.count;
         return row;
       }
       if (race === "after-update") {
-        otherInstance(key as string);
+        otherInstance(key.value as string);
       }
       return null;
     },
@@ -178,11 +180,67 @@ test("the share comes before the global budget: a global refusal has spent the c
   assert.equal(count("global|/sign-in/email|hour|"), 1);
 });
 
-test("the app's budgets are the contract's numbers", async () => {
+test("the app's budgets are the contract's numbers, the sign-in reserve and its cap included", async () => {
   const { budgets } = JSON.parse(await readFile(new URL("../../contract/routes.json", import.meta.url), "utf8"));
-  const numbers = ({ perMinute, perHour, perClientPerHour }: Budget) => ({ perMinute, perHour, perClientPerHour });
+  const { options } = JSON.parse(await readFile(new URL("../../contract/config/options.json", import.meta.url), "utf8"));
+  const defaultOf = (key: string) => options.find((option: { key: string }) => option.key === key).default;
+  const numbers = ({ perMinute, perHour, perClientPerHour, knownBrowserPerHour }: Budget) => ({
+    perMinute,
+    perHour,
+    perClientPerHour,
+    ...(knownBrowserPerHour === undefined ? {} : { knownBrowserPerHour, knownBrowserTotalPerHour: perHour }),
+  });
+  assert.equal(defaultOf("limits.signIn.knownBrowserTotalPerHour"), "limits.signIn.perHour");
   assert.deepEqual(SIGN_IN_BUDGET, numbers(budgets.signIn));
   assert.deepEqual(REGISTER_BUDGET, numbers(budgets.register));
-  assert.deepEqual(SIGN_IN_BUDGET, { perMinute: 20, perHour: 40, perClientPerHour: 10 });
+  assert.deepEqual(SIGN_IN_BUDGET, { perMinute: 20, perHour: 40, perClientPerHour: 10, knownBrowserPerHour: 10, knownBrowserTotalPerHour: 40 });
   assert.deepEqual(REGISTER_BUDGET, { perMinute: 10, perHour: 30, perClientPerHour: 8 });
+});
+
+const T = "T".repeat(43);
+const U = "U".repeat(43);
+const D = "D".repeat(22);
+const E = "E".repeat(22);
+
+test("a reserve counts in the row of its account and device, then in the cap on every reserve of the budget, for the clock hour", async () => {
+  const { rows, auth } = racingAuth();
+  const reserve = { perHour: 2, totalPerHour: 4 };
+  assert.equal(await takeReserve(auth, "/sign-in/email", { ...reserve, tag: T, deviceId: D }, NOW), true);
+  assert.equal(await takeReserve(auth, "/sign-in/email", { ...reserve, tag: T, deviceId: D }, NOW), true);
+  // Past its own reserve, a device spends none of the cap.
+  assert.equal(await takeReserve(auth, "/sign-in/email", { ...reserve, tag: T, deviceId: D }, NOW), false);
+  // The same account's other device has its own.
+  assert.equal(await takeReserve(auth, "/sign-in/email", { ...reserve, tag: T, deviceId: E }, NOW), true);
+  assert.equal(await takeReserve(auth, "/sign-in/email", { ...reserve, tag: U, deviceId: D }, NOW), true);
+  // Past the cap, the device's slot is given back.
+  assert.equal(await takeReserve(auth, "/sign-in/email", { ...reserve, tag: U, deviceId: D }, NOW), false);
+  assert.deepEqual(
+    rows.map((row) => [row.key, row.count, row.lastRequest]),
+    [
+      [`known|/sign-in/email|${T}:${D}|${HOUR_END}`, 2, HOUR_END],
+      [`known|/sign-in/email|all|${HOUR_END}`, 4, HOUR_END],
+      [`known|/sign-in/email|${T}:${E}|${HOUR_END}`, 1, HOUR_END],
+      [`known|/sign-in/email|${U}:${D}|${HOUR_END}`, 1, HOUR_END],
+    ],
+  );
+  assert.equal(await takeReserve(auth, "/sign-in/email", { ...reserve, tag: U, deviceId: D }, HOUR_END), true);
+  assert.deepEqual(
+    rows.slice(4).map((row) => [row.key, row.count]),
+    [
+      [`known|/sign-in/email|${U}:${D}|${HOUR_END + 60 * 60_000}`, 1],
+      [`known|/sign-in/email|all|${HOUR_END + 60 * 60_000}`, 1],
+    ],
+  );
+});
+
+test("a cap of 0 takes no try: each gives its reserve's slot back, and a reserve of 0 never reaches the cap", async () => {
+  const { rows, auth } = racingAuth();
+  for (let request = 0; request < 3; request += 1) assert.equal(await takeReserve(auth, "/social", { perHour: 2, totalPerHour: 0, tag: T, deviceId: D }, NOW), false);
+  assert.deepEqual(
+    rows.map((row) => [row.key, row.count]),
+    [[`known|/social|${T}:${D}|${HOUR_END}`, 0]],
+  );
+  const none = racingAuth();
+  assert.equal(await takeReserve(none.auth, "/social", { perHour: 0, totalPerHour: 5, tag: T, deviceId: D }, NOW), false);
+  assert.deepEqual(none.rows, []);
 });

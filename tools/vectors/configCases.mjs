@@ -36,9 +36,9 @@ const LIMITS = {
   code: { perClientPerHour: 15, perHour: 60, perMinute: 10 },
   register: { perClientPerHour: 8, perHour: 30, perMinute: 10 },
   setup: { perClientPerHour: 8, perHour: 30, perMinute: 10 },
-  signIn: { perClientPerHour: 10, perHour: 40, perMinute: 20 },
+  signIn: { knownBrowserPerHour: 10, knownBrowserTotalPerHour: 40, perClientPerHour: 10, perHour: 40, perMinute: 20 },
   signUp: { perClientPerHour: 8, perHour: 30, perMinute: 10 },
-  social: { perClientPerHour: 25, perHour: 100, perMinute: 20 },
+  social: { knownBrowserPerHour: 25, knownBrowserTotalPerHour: 100, perClientPerHour: 25, perHour: 100, perMinute: 20 },
 };
 
 const MEMBER = { alerts: false, label: "Member", name: "member" };
@@ -53,6 +53,7 @@ const BASE = {
   copy: {},
   google: null,
   invites: { days: 7, wrongCodes: 5 },
+  knownBrowser: { enabled: true, epoch: 1, maxAgeDays: 30 },
   limits: LIMITS,
   mail: { notifyAccount: true },
   network: { allowedHosts: ["acme.example"], trustProxyHops: "auto" },
@@ -165,13 +166,14 @@ export const CONFIG_CASES = [
         cookiePrefix: "acme",
         password: { minLength: 12, maxLength: 128 },
         invites: { days: 7, wrongCodes: 5 },
+        knownBrowser: { enabled: true, epoch: 1, maxAgeDays: 30 },
         limits: {
-          signIn: { perMinute: 20, perHour: 40, perClientPerHour: 10 },
+          signIn: { perMinute: 20, perHour: 40, perClientPerHour: 10, knownBrowserPerHour: 10, knownBrowserTotalPerHour: 40 },
           register: { perMinute: 10, perHour: 30, perClientPerHour: 8 },
           code: { perMinute: 10, perHour: 60, perClientPerHour: 15 },
           setup: { perMinute: 10, perHour: 30, perClientPerHour: 8 },
           signUp: { perMinute: 10, perHour: 30, perClientPerHour: 8 },
-          social: { perMinute: 20, perHour: 100, perClientPerHour: 25 },
+          social: { perMinute: 20, perHour: 100, perClientPerHour: 25, knownBrowserPerHour: 25, knownBrowserTotalPerHour: 100 },
         },
       },
       env: OWNER_ENV,
@@ -325,7 +327,7 @@ export const CONFIG_CASES = [
   ),
   configCase(
     "non-defaults",
-    "The today routes with many fields away from their defaults: a consumer pool instead of the database URL (left out of the fingerprint), relaxations (sets sorted), pages, basePath, alerts, a role label, the TOTP issuer and roles, lengths, invites, two limits, and hops from the env.",
+    "The today routes with many fields away from their defaults: a consumer pool instead of the database URL (left out of the fingerprint), relaxations (sets sorted), pages, basePath, alerts, a role label, the TOTP issuer and roles, lengths, invites, two limits (the signIn reserves' cap following signIn's perHour), and hops from the env.",
     {
       file: {
         siteName: "Acme",
@@ -350,7 +352,7 @@ export const CONFIG_CASES = [
         limits: {
           ...LIMITS,
           code: { perClientPerHour: 15, perHour: 60, perMinute: 5 },
-          signIn: { perClientPerHour: 10, perHour: 30, perMinute: 20 },
+          signIn: { knownBrowserPerHour: 10, knownBrowserTotalPerHour: 30, perClientPerHour: 10, perHour: 30, perMinute: 20 },
         },
         network: { allowedHosts: ["acme.example"], trustProxyHops: 2 },
         pages: { afterSignIn: "/app", signIn: "/login" },
@@ -359,6 +361,116 @@ export const CONFIG_CASES = [
         roles: [MEMBER, { alerts: true, label: "Site owner", name: "owner" }],
         twoFactor: totp({ requiredFor: ["member", "owner"], issuer: "Acme Sign-in" }),
       }),
+      both: on(TODAY_ROUTES),
+    },
+  ),
+  configCase(
+    "known-browser-off",
+    "The today setup with knownBrowser.enabled false: no known_browser cookie and no reserve, the same routes, another fingerprint.",
+    { file: { siteName: "Acme", knownBrowser: { enabled: false } }, env: OWNER_ENV, twoFactor: { totp: {} } },
+    { effective: effective(TODAY, { knownBrowser: { enabled: false, epoch: 1, maxAgeDays: 30 } }), both: on(TODAY_ROUTES) },
+  ),
+  configCase(
+    "known-browser-max-age-1",
+    "knownBrowser.maxAgeDays at its lower bound.",
+    { file: { siteName: "Acme", knownBrowser: { maxAgeDays: 1 } }, env: OWNER_ENV, twoFactor: { totp: {} } },
+    { effective: effective(TODAY, { knownBrowser: { enabled: true, epoch: 1, maxAgeDays: 1 } }), both: on(TODAY_ROUTES) },
+  ),
+  configCase(
+    "known-browser-max-age-400",
+    "knownBrowser.maxAgeDays at its upper bound, the 400 days browsers keep a cookie at most.",
+    { file: { siteName: "Acme", knownBrowser: { maxAgeDays: 400 } }, env: OWNER_ENV, twoFactor: { totp: {} } },
+    { effective: effective(TODAY, { knownBrowser: { enabled: true, epoch: 1, maxAgeDays: 400 } }), both: on(TODAY_ROUTES) },
+  ),
+  configCase(
+    "known-browser-epoch-2",
+    "knownBrowser.epoch raised to 2, as to revoke every known_browser cookie: the same routes, another fingerprint.",
+    { file: { siteName: "Acme", knownBrowser: { epoch: 2 } }, env: OWNER_ENV, twoFactor: { totp: {} } },
+    { effective: effective(TODAY, { knownBrowser: { enabled: true, epoch: 2, maxAgeDays: 30 } }), both: on(TODAY_ROUTES) },
+  ),
+  configCase(
+    "known-browser-reserves",
+    "Password and Google with linking, and both known-browser reserves away from their defaults; the other limits of signIn and social keep theirs.",
+    {
+      file: { siteName: "Acme", signIn: ["password", "google"], google: { link: true }, limits: { signIn: { knownBrowserPerHour: 3 }, social: { knownBrowserPerHour: 50 } } },
+      env: { ...OWNER_ENV, ...GOOGLE_ENV },
+      twoFactor: { totp: {} },
+    },
+    {
+      effective: effective(WITH_OWNER, {
+        google: { ...GOOGLE, link: true },
+        limits: {
+          ...LIMITS,
+          signIn: { ...LIMITS.signIn, knownBrowserPerHour: 3 },
+          social: { ...LIMITS.social, knownBrowserPerHour: 50 },
+        },
+        signIn: ["google", "password"],
+        twoFactor: totp(),
+      }),
+      both: on([...TODAY_ROUTES, ...span("R12", "R16")]),
+    },
+  ),
+  configCase(
+    "known-browser-caps",
+    "Password and Google with linking, and both reserves' caps away from their defaults; every other limit keeps its default.",
+    {
+      file: {
+        siteName: "Acme",
+        signIn: ["password", "google"],
+        google: { link: true },
+        limits: { signIn: { knownBrowserTotalPerHour: 50 }, social: { knownBrowserTotalPerHour: 1000 } },
+      },
+      env: { ...OWNER_ENV, ...GOOGLE_ENV },
+      twoFactor: { totp: {} },
+    },
+    {
+      effective: effective(WITH_OWNER, {
+        google: { ...GOOGLE, link: true },
+        limits: {
+          ...LIMITS,
+          signIn: { ...LIMITS.signIn, knownBrowserTotalPerHour: 50 },
+          social: { ...LIMITS.social, knownBrowserTotalPerHour: 1000 },
+        },
+        signIn: ["google", "password"],
+        twoFactor: totp(),
+      }),
+      both: on([...TODAY_ROUTES, ...span("R12", "R16")]),
+    },
+  ),
+  configCase(
+    "known-browser-cap-below-reserve",
+    "A signIn reserves' cap below one reserve is allowed: no rule ties the two, and the cap's 5 binds first. What a try past it does is in vectors/known-browser.json (counting).",
+    { file: { siteName: "Acme", limits: { signIn: { knownBrowserTotalPerHour: 5 } } }, env: OWNER_ENV, twoFactor: { totp: {} } },
+    { effective: effective(TODAY, { limits: { ...LIMITS, signIn: { ...LIMITS.signIn, knownBrowserTotalPerHour: 5 } } }), both: on(TODAY_ROUTES) },
+  ),
+  configCase(
+    "known-browser-cap-default-follows-per-hour",
+    "Each cap left out is its budget's perHour, so it follows a perHour the site sets: 60 for signIn and 250 for social.",
+    {
+      file: { siteName: "Acme", signIn: ["password", "google"], google: { link: true }, limits: { signIn: { perHour: 60 }, social: { perHour: 250 } } },
+      env: { ...OWNER_ENV, ...GOOGLE_ENV },
+      twoFactor: { totp: {} },
+    },
+    {
+      effective: effective(WITH_OWNER, {
+        google: { ...GOOGLE, link: true },
+        limits: {
+          ...LIMITS,
+          signIn: { ...LIMITS.signIn, perHour: 60, knownBrowserTotalPerHour: 60 },
+          social: { ...LIMITS.social, perHour: 250, knownBrowserTotalPerHour: 250 },
+        },
+        signIn: ["google", "password"],
+        twoFactor: totp(),
+      }),
+      both: on([...TODAY_ROUTES, ...span("R12", "R16")]),
+    },
+  ),
+  configCase(
+    "known-browser-reserve-with-budget-off",
+    "A signIn reserve next to relax.disableBudgets naming signIn: allowed, and it does nothing, since the reserve goes with its budget.",
+    { file: { siteName: "Acme", limits: { signIn: { knownBrowserPerHour: 5 } }, relax: { disableBudgets: ["signIn"] } }, env: OWNER_ENV, twoFactor: { totp: {} } },
+    {
+      effective: effective(TODAY, { limits: { ...LIMITS, signIn: { ...LIMITS.signIn, knownBrowserPerHour: 5 } }, relax: { disableBudgets: ["signIn"] } }),
       both: on(TODAY_ROUTES),
     },
   ),
@@ -410,6 +522,24 @@ export const CONFIG_CASES = [
     "v19-mail-transport-in-file",
     "mail.transport in the settings file: only its env name LOCKSMITH_SMTP_PASSWORD is secret-class, so the key is V19, not V22.",
     { file: { siteName: "Acme", mail: { transport: { host: "127.0.0.1" } } }, env: OWNER_ENV },
+    { both: off("V19") },
+  ),
+  configCase(
+    "v19-reserve-on-a-budget-without-one",
+    "limits.code.knownBrowserPerHour: only signIn and social have a known-browser reserve, so the key is unknown.",
+    { file: { siteName: "Acme", limits: { code: { knownBrowserPerHour: 5 } } }, env: OWNER_ENV },
+    { both: off("V19") },
+  ),
+  configCase(
+    "v19-cap-on-a-budget-without-one",
+    "limits.register.knownBrowserTotalPerHour: only signIn and social have reserves to cap, so the key is unknown.",
+    { file: { siteName: "Acme", limits: { register: { knownBrowserTotalPerHour: 100 } } }, env: OWNER_ENV },
+    { both: off("V19") },
+  ),
+  configCase(
+    "v19-known-browser-unknown-key",
+    "An unknown key inside the knownBrowser block.",
+    { file: { siteName: "Acme", knownBrowser: { maxAgeSeconds: 86400 } }, env: OWNER_ENV },
     { both: off("V19") },
   ),
   configCase(
@@ -563,6 +693,72 @@ export const CONFIG_CASES = [
     "v14-password-max-below-relax-min",
     "password.maxLength below relax.passwordMinLength, each in its range: the problem is password.maxLength's, so V14, not V18.",
     { file: { siteName: "Acme", password: { maxLength: 20 }, relax: { passwordMinLength: 30 } }, env: OWNER_ENV },
+    { both: off("V14") },
+  ),
+  configCase(
+    "v14-known-browser-max-age-0",
+    "knownBrowser.maxAgeDays below 1.",
+    { file: { siteName: "Acme", knownBrowser: { maxAgeDays: 0 } }, env: OWNER_ENV },
+    { both: off("V14") },
+  ),
+  configCase(
+    "v14-known-browser-max-age-401",
+    "knownBrowser.maxAgeDays above the 400 days browsers keep a cookie.",
+    { file: { siteName: "Acme", knownBrowser: { maxAgeDays: 401 } }, env: OWNER_ENV },
+    { both: off("V14") },
+  ),
+  configCase(
+    "v14-known-browser-max-age-fraction",
+    "30.0 days in the file: the integer rule reads the number's text.",
+    { file: { siteName: "Acme", knownBrowser: { maxAgeDays: 30 } }, fileText: '{"siteName":"Acme","knownBrowser":{"maxAgeDays":30.0}}', env: OWNER_ENV },
+    { both: off("V14") },
+  ),
+  configCase(
+    "v14-known-browser-epoch-0",
+    "knownBrowser.epoch below 1.",
+    { file: { siteName: "Acme", knownBrowser: { epoch: 0 } }, env: OWNER_ENV },
+    { both: off("V14") },
+  ),
+  configCase(
+    "v14-known-browser-epoch-ten-digits",
+    "knownBrowser.epoch with ten digits fails the integer rule.",
+    { file: { siteName: "Acme", knownBrowser: { epoch: 1000000000 } }, env: OWNER_ENV },
+    { both: off("V14") },
+  ),
+  configCase(
+    "v14-known-browser-epoch-fraction",
+    "2.0 in the file: the integer rule reads the number's text.",
+    { file: { siteName: "Acme", knownBrowser: { epoch: 2 } }, fileText: '{"siteName":"Acme","knownBrowser":{"epoch":2.0}}', env: OWNER_ENV },
+    { both: off("V14") },
+  ),
+  configCase(
+    "v14-sign-in-reserve-0",
+    "limits.signIn.knownBrowserPerHour below 1.",
+    { file: { siteName: "Acme", limits: { signIn: { knownBrowserPerHour: 0 } } }, env: OWNER_ENV },
+    { both: off("V14") },
+  ),
+  configCase(
+    "v14-social-reserve-ten-digits",
+    "limits.social.knownBrowserPerHour with ten digits fails the integer rule.",
+    { file: { siteName: "Acme", limits: { social: { knownBrowserPerHour: 3000000000 } } }, env: OWNER_ENV },
+    { both: off("V14") },
+  ),
+  configCase(
+    "v14-sign-in-cap-0",
+    "limits.signIn.knownBrowserTotalPerHour below 1.",
+    { file: { siteName: "Acme", limits: { signIn: { knownBrowserTotalPerHour: 0 } } }, env: OWNER_ENV },
+    { both: off("V14") },
+  ),
+  configCase(
+    "v14-social-cap-ten-digits",
+    "limits.social.knownBrowserTotalPerHour with ten digits fails the integer rule.",
+    { file: { siteName: "Acme", limits: { social: { knownBrowserTotalPerHour: 1000000000 } } }, env: OWNER_ENV },
+    { both: off("V14") },
+  ),
+  configCase(
+    "v14-cap-fraction",
+    "200.0 in the file: the integer rule reads the number's text.",
+    { file: { siteName: "Acme", limits: { signIn: { knownBrowserTotalPerHour: 200 } } }, fileText: '{"siteName":"Acme","limits":{"signIn":{"knownBrowserTotalPerHour":200.0}}}', env: OWNER_ENV },
     { both: off("V14") },
   ),
   configCase(
