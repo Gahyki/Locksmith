@@ -139,7 +139,7 @@ export async function knownBrowserVectors() {
   const hour = 3_600_000;
   const mintedAt = Date.UTC(2026, 11, 30, 9, 15, 42, 123);
   // Device ids as a writer draws them, 16 random bytes in base64url-nopad.
-  const devices = { laptop: "uaPtIYIJneaEOqTZFKMA8A", phone: "D1SxRf-bM0GOnNg2DH1VTw", member: "X26ntF2UIG22lWYH01v2Qg" };
+  const devices = { laptop: "uaPtIYIJneaEOqTZFKMA8A", phone: "D1SxRf-bM0GOnNg2DH1VTw", member: "X26ntF2UIG22lWYH01v2Qg", tablet: "SUjjAGjgHbILt7ErMCwKaA" };
   const drawn = "dQcypplarTeus3XO5YhcbQ";
   /** The tag under the epoch's own key. @param {string} email @param {number} epoch */
   const tagOf = (email, epoch) =>
@@ -154,7 +154,7 @@ export async function knownBrowserVectors() {
   const owner = await mint("owner@acme.example", devices.laptop, 1);
   const phone = await mint("owner@acme.example", devices.phone, 1);
   const member = await mint("member+1@acme.example", devices.member, 1);
-  const nextEpoch = await mint("owner@acme.example", devices.laptop, 2);
+  const nextEpoch = await mint("owner@acme.example", devices.tablet, 2);
   const minted = [owner, phone, member, nextEpoch];
   const now = mintedAt + day;
   /** The reserve of the account and device, then the cap on every reserve of the budget. @param {string} budget @param {{ tag: string, deviceId: string }} item @param {number} at */
@@ -196,9 +196,9 @@ export async function knownBrowserVectors() {
     item("wrong tag: another account's cookie, which only the social routes use", sent(owner.cookie), member.email, { signIn: null, social: valid.social }),
     item(
       "wrong tag: epoch 1's tag in a value of epoch 2, signed right, read at epoch 2: no email's tag, so only the social routes use it",
-      sent(await signed(`${owner.tag}.${owner.deviceId}.${owner.expiresAt}.2`, SECRET)),
+      sent(await signed(`${owner.tag}.${nextEpoch.deviceId}.${owner.expiresAt}.2`, SECRET)),
       owner.email,
-      { signIn: null, social: keysOf(owner).social },
+      { signIn: null, social: keysOf({ tag: owner.tag, deviceId: nextEpoch.deviceId }).social },
       { epoch: 2 },
     ),
     item("expired: now is its expiry", sent(owner.cookie), owner.email, none, { at: owner.expiresAt }),
@@ -246,11 +246,12 @@ export async function knownBrowserVectors() {
   /** @param {string} name @param {string} cookieHeader @param {string} email @param {string | null} kept */
   const minting = async (name, cookieHeader, email, kept, { at = now, epoch = 1 } = {}) => {
     const value = `${tagOf(email, epoch)}.${kept ?? drawn}.${at + maxAgeDays * day}.${epoch}`;
-    return { name, cookieHeader, now: at, epoch, email, drawn, kept: kept !== null, deviceId: kept ?? drawn, value, cookie: await signed(value, SECRET) };
+    return { name, cookieHeader, now: at, epoch, maxAgeDays, maxAge: maxAgeDays * 86_400, email, drawn, kept: kept !== null, deviceId: kept ?? drawn, value, cookie: await signed(value, SECRET) };
   };
   const remint = [
     await minting("a valid cookie of the session's account: its device kept, with a new expiry", sent(owner.cookie), owner.email, owner.deviceId),
     await minting("a valid cookie of the session's account from its second device: that device kept", sent(phone.cookie), owner.email, phone.deviceId),
+    await minting("a valid cookie of the session's account at epoch 2, minted at epoch 2: its device kept", sent(nextEpoch.cookie), owner.email, nextEpoch.deviceId, { epoch: 2 }),
     await minting("no cookie: a new device", "", owner.email, null),
     await minting("another account's valid cookie: a new device of this account", sent(member.cookie), owner.email, null),
     await minting("expired: a new device", sent(owner.cookie), owner.email, null, { at: owner.expiresAt }),
@@ -320,7 +321,7 @@ export async function knownBrowserVectors() {
   ];
   return {
     description:
-      "The known_browser cookie (CONTRACT.md, Known browsers). tag = base64url-nopad(HMAC-SHA256(K, UTF-8 email)) with K = HMAC-SHA256(UTF-8 secret, UTF-8 (\"known-browser:\" + epoch in decimal)), the tag's own key for each epoch, email being the account's email ASCII-lowercased; value = tag + \".\" + deviceId + \".\" + expiresAt + \".\" + epoch, deviceId being base64url-nopad of 16 bytes the writer draws from a CSPRNG (literals here), expiresAt the mint time plus maxAgeDays × 86400000, in epoch milliseconds, and epoch knownBrowser.epoch, in decimal; cookie is the value signed as cookie-signature.json describes, set with Max-Age = maxAgeDays × 86400. minted is what a writer sets for each account and device: the owner on two devices, a member, and the owner at epoch 2. A reader takes the cookie only when the Cookie header names it exactly once, its value read as better-call reads one (trimmed; cut by its first and last character when it starts with a double quote; percent-decoded, a + kept as a +, when that decodes, else kept as sent, never an error), its signature verifies, its value matches valuePattern, now < expiresAt, and its epoch is the reader's, the case's epoch. Then signIn is the keys R4 counts the try against when the body's email, ASCII-lowercased, has the cookie's tag under that epoch, else null (class A: the client share and the budget); social is the keys R12, R13 and R14 count against, whichever account the tag is. The keys are in the order they are taken: the reserve of the account and device, known|<budget key>|<tag>:<deviceId>|<hourEndMs>, then the cap on all the budget's reserves, known|<budget key>|all|<hourEndMs>, hourEndMs being the end of now's clock hour. A try either can't take counts against class A's keys as one without the cookie does, and one the cap refuses gives the reserve's slot back first. name is the cookie's name on an https site whose cookiePrefix is acme. remint is what a mint for the account of email writes at now under epoch: the deviceId of the cookie the request sends when a reader takes that cookie (as above) and its tag is email's tag under epoch (kept), else drawn, the id the writer draws (one literal here); value and cookie are what it sets. counting is what one try on a reserve (a valid cookie of the account and device tag and deviceId name) does to the rateLimit counts, under limits, each budget's at the contract's defaults: before is the counts it finds, after the counts it leaves, a key in neither having a count of 0, and retryAfter the seconds, rounded up, until the refusing window ends, or null when the try goes on to the per-IP limit. client is the client's key part (ip-normalize.json), and the class A keys are client|<budget key>|<client>|<hourEndMs>, global|<budget key>|minute|<minuteEndMs> and global|<budget key>|hour|<hourEndMs>.",
+      "The known_browser cookie (CONTRACT.md, Known browsers). tag = base64url-nopad(HMAC-SHA256(K, UTF-8 email)) with K = HMAC-SHA256(UTF-8 secret, UTF-8 (\"known-browser:\" + epoch in decimal)), the tag's own key for each epoch, email being the account's email ASCII-lowercased; value = tag + \".\" + deviceId + \".\" + expiresAt + \".\" + epoch, deviceId being base64url-nopad of 16 bytes the writer draws from a CSPRNG (literals here), expiresAt the mint time plus maxAgeDays × 86400000, in epoch milliseconds, and epoch knownBrowser.epoch, in decimal; cookie is the value signed as cookie-signature.json describes, set with Max-Age = maxAgeDays × 86400. minted is what a writer sets for each account and device: the owner on two devices, a member, and the owner at epoch 2 on a device drawn then, since no cookie of epoch 1 is valid at epoch 2 to keep one (remint). A reader takes the cookie only when the Cookie header names it exactly once, its value read as better-call reads one (trimmed; cut by its first and last character when it starts with a double quote; percent-decoded, a + kept as a +, when that decodes, else kept as sent, never an error), its signature verifies, its value matches valuePattern, now < expiresAt, and its epoch is the reader's, the case's epoch. Then signIn is the keys R4 counts the try against when the body's email, ASCII-lowercased, has the cookie's tag under that epoch, else null (class A: the client share and the budget); social is the keys R12, R13 and R14 count against, whichever account the tag is. The keys are in the order they are taken: the reserve of the account and device, known|<budget key>|<tag>:<deviceId>|<hourEndMs>, then the cap on all the budget's reserves, known|<budget key>|all|<hourEndMs>, hourEndMs being the end of now's clock hour. A try either can't take counts against class A's keys as one without the cookie does, and one the cap refuses gives the reserve's slot back first. name is the cookie's name on an https site whose cookiePrefix is acme. remint is what a mint for the account of email writes at now under epoch, with maxAgeDays and maxAge as in minted: the deviceId of the cookie the request sends when a reader takes that cookie (as above) and its tag is email's tag under epoch (kept), else drawn, the id the writer draws (one literal here); value and cookie are what it sets. counting is what one try on a reserve (a valid cookie of the account and device tag and deviceId name) does to the rateLimit counts, under limits, each budget's at the contract's defaults: before is the counts it finds, after the counts it leaves, a key in neither having a count of 0, and retryAfter the seconds, rounded up, until the refusing window ends, or null when the try goes on to the per-IP limit. client is the client's key part (ip-normalize.json), and the class A keys are client|<budget key>|<client>|<hourEndMs>, global|<budget key>|minute|<minuteEndMs> and global|<budget key>|hour|<hourEndMs>.",
     secret: SECRET,
     otherSecret,
     name,

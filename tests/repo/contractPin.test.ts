@@ -556,7 +556,7 @@ test("routes.json sets a session cookie only with done or backup-codes, and a pe
   }
 });
 
-test("known_browser is set with every session mint, only with knownBrowser.enabled, expired by no outcome, and read by the routes of the budgets with a reserve", () => {
+test("known_browser is set with every session mint, only with knownBrowser.enabled, expired by no outcome, and read by every mint and the routes of the budgets with a reserve", () => {
   const sets = Object.entries(routes.cookieSets as Record<string, { sets?: string[]; expires?: string[]; alsoExpires?: object }>).filter(([name]) => name !== "description");
   assert.deepEqual(sets.filter(([, set]) => set.sets?.includes("known_browser")).map(([name]) => name), ["sessionMinted"]);
   for (const [name, set] of sets) assert.ok(![...(set.expires ?? []), ...Object.keys(set.alsoExpires ?? {})].includes("known_browser"), name);
@@ -575,12 +575,16 @@ test("known_browser is set with every session mint, only with knownBrowser.enabl
   const epoch = option("knownBrowser.epoch");
   assert.deepEqual([epoch?.homes, epoch?.type, epoch?.range, epoch?.default, epoch?.fingerprint], [["file"], "integer", [1, 999_999_999], 1, true]);
   assert.match(text, /^- \*\*V14\*\* Ranges: .*`knownBrowser\.epoch` \(1-999999999\)/m);
+  // A reserve's routes read it, and so does every mint, to keep the device of a valid cookie of the account (Re-mint).
   const reserved = Object.values(budgets).filter((budget) => budget.knownBrowserPerHour !== undefined);
+  const mints = (route: Route) => Object.values(route.cookies ?? {}).some((value) => [value].flat().includes("sessionMinted"));
+  for (const route of routeList) {
+    assert.equal(route.reads.includes("known_browser"), (route.class === "A" && reserved.some((budget) => budget.covers.includes(route.id))) || mints(route), route.id);
+  }
   assert.deepEqual(
     routeList.filter((route) => route.reads.includes("known_browser")).map((route) => route.id),
-    reserved.flatMap((budget) => budget.covers),
+    ["R4", "R5", "R6", "R9", "R12", "R13", "R14", "R16"],
   );
-  for (const route of routeList) assert.equal(route.reads.includes("known_browser"), route.class === "A" && reserved.some((budget) => budget.covers.includes(route.id)), route.id);
 });
 
 test("signIn and social have a known-browser reserve and a cap on their reserves, each with its option; the keys table and Known browsers name their keys and the budgets without one", () => {
@@ -622,18 +626,19 @@ test("signIn and social have a known-browser reserve and a cap on their reserves
     withReserve.map(([, budget]) => budget.perHour),
     [40, 100],
   );
-  // What that bounds: R4's password checks an hour.
+  // What that bounds: R4's password checks an hour, and in a minute, since a reserve takes no slot of the minute's.
   assert.ok(
     known.includes(
-      "So R4 runs at most `limits.signIn.perHour` + `limits.signIn.knownBrowserTotalPerHour` password checks per clock hour, 80 at the defaults: class A's and the reserves'.",
+      "So, while the signIn budget is on, R4 runs at most `limits.signIn.perHour` + `limits.signIn.knownBrowserTotalPerHour` password checks per clock hour, 80 at the defaults: class A's and the reserves'.",
     ),
     "the hashing bound",
   );
-  assert.equal(budgets.signIn.perHour * 2, 80);
+  assert.ok(known.includes("so one minute can hold `limits.signIn.perMinute` + `limits.signIn.knownBrowserTotalPerHour` of them, 60 at the defaults."), "the minute's bound");
+  assert.deepEqual([budgets.signIn.perHour * 2, budgets.signIn.perMinute + budgets.signIn.perHour], [80, 60]);
   // Whose tag counts: on R4 only the body email's, on the social routes any account's.
   assert.match(known, /^- \*\*R4:\*\* a valid cookie whose tag is the tag of the body's email, .+ puts the try on the reserve of that account and the cookie's device: /m);
   assert.match(known, /^- \*\*R12, R14, and R13 after its signature-only state check:\*\* a valid cookie, whichever account its tag is, puts the request on the social reserve of that account and the cookie's device/m);
-  // Each route that reads the cookie says which reserve it takes where its own limits are written.
+  // Each route a reserve covers says which reserve it takes where its own limits are written.
   const takes: Record<string, string> = {
     signIn:
       "with a valid `known_browser` cookie of the body email's account, the signIn reserve of that account and the cookie's device, then the signIn reserves' cap, then the per-IP limit, and as without the cookie when the reserve or the cap can't take",

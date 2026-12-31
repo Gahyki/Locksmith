@@ -25,6 +25,7 @@ import { type RegistrationApi, startRegistrationApi, wrongCode } from "./registr
 type Row = Record<string, unknown>;
 type Db = ReturnType<typeof emptyMemoryDb>;
 const NAME = "better-auth.known_browser";
+const SECURE_NAME = `__Secure-${NAME}`;
 const TOTP = "/two-factor/verify-totp";
 const BACKUP = "/two-factor/verify-backup-code";
 const WRONG = "not the password at all";
@@ -40,11 +41,20 @@ const keysLike = (db: Db, prefix: string) => limits(db).filter((row) => row.key.
 /** The Set-Cookie line of the known-browser cookie, or undefined. */
 const knownLine = (response: Response, name = NAME) => response.headers.getSetCookie().find((line) => line.startsWith(`${name}=`));
 /** `name=value` of the known-browser cookie an answer set, as the browser sends it back. */
-const knownCookie = (response: Response) => {
-  const line = knownLine(response);
+const knownCookie = (response: Response, name = NAME) => {
+  const line = knownLine(response, name);
   assert.ok(line, "known_browser was set");
   return line.split(";")[0];
 };
+type Account = { email: string; password: string; totpURI: string };
+/** Password and TOTP on `api` from a browser that sends `known`: the code step's answer. */
+async function fullSignIn(api: RegistrationApi, account: Account, known?: string, init: { ip?: string; origin?: string } = {}) {
+  const first = await api.post("/sign-in/email", { email: account.email, password: account.password }, { ...init, cookie: known });
+  assert.equal(first.status, 200);
+  const second = await api.post(TOTP, { code: totpCode(account.totpURI) }, { ...init, cookie: [cookieHeader(cookiesOf(first)), known].filter(Boolean).join("; ") });
+  assert.equal(second.status, 200);
+  return second;
+}
 /** The parts of a known-browser cookie or Set-Cookie line: tag, device, expiry, epoch, signature. */
 const partsOf = (cookie: string) => decodeURIComponent(cookie.split(";")[0].slice(cookie.indexOf("=") + 1)).split(".");
 const deviceOf = (cookie: string) => partsOf(cookie)[1];
@@ -97,6 +107,7 @@ test("this server writes, reads and mints again the contract's known-browser vec
   }
   for (const item of remint) {
     const keys = { secret, epoch: item.epoch };
+    assert.equal(item.maxAgeDays, KNOWN_BROWSER_MAX_AGE_DAYS, item.name);
     const deviceId = deviceIdToMint(knownBrowserOf(item.cookieHeader, name, keys, item.now), keys, item.email, () => item.drawn);
     assert.equal(deviceId, item.deviceId, item.name);
     assert.equal(knownBrowserValue(keys, item.email, deviceId, item.now), item.value, item.name);
@@ -148,15 +159,9 @@ describe("a known browser", () => {
   };
   const attempt = (email: string, password = WRONG, cookie?: string, address = freshIp()) =>
     harness.post("/sign-in/email", { email, password }, { cookie, ip: address });
-  /** Password and TOTP from one browser: the code step's answer and the browser's cookies after it. */
-  const signInFully = async (cookie?: string, address = freshIp(), account = { email: OWNER_EMAIL, password: OWNER_PASSWORD, totpURI: ownerURI }) => {
-    const first = await attempt(account.email, account.password, cookie, address);
-    assert.equal(first.status, 200);
-    const pending = cookieHeader(cookiesOf(first));
-    const second = await harness.post(TOTP, { code: totpCode(account.totpURI) }, { cookie: [pending, cookie].filter(Boolean).join("; "), ip: address });
-    assert.equal(second.status, 200);
-    return second;
-  };
+  /** Password and TOTP from one browser: the code step's answer. */
+  const signInFully = (cookie?: string, address = freshIp(), account: Account = { email: OWNER_EMAIL, password: OWNER_PASSWORD, totpURI: ownerURI }) =>
+    fullSignIn(harness, account, cookie, { ip: address });
   /** Strangers, each within its share and its per-IP limit, until the hour is used up. */
   const flood = async () => {
     for (let client = 0; client < 5; client += 1) {
@@ -389,7 +394,7 @@ describe("a cookie that isn't a valid known browser of the body's account", () =
     assert.deepEqual(keysLike(db, "known|"), reserveKeys);
   });
 
-  test("minted at epoch 1, it is no cookie once KNOWN_BROWSER_EPOCH is 2; a code check there mints one of epoch 2, on a new device, which epoch 1 doesn't take", async (t) => {
+  test("minted at epoch 1, it is no cookie once KNOWN_BROWSER_EPOCH is 2; a code check there mints one of epoch 2, on a new device, which epoch 1 doesn't take and a sign-in at epoch 2 keeps", async (t) => {
     t.mock.timers.enable({ apis: ["Date"], now: NOW + HOUR });
     const cookie = await mint();
     assert.equal(partsOf(cookie)[3], "1");
@@ -419,6 +424,9 @@ describe("a cookie that isn't a valid known browser of the body's account", () =
       assert.equal((await harness.post("/sign-in/email", { email: OWNER_EMAIL, password: WRONG }, { cookie: renewed, ip: back })).status, 401);
       assert.equal(count(db, `client|/sign-in/email|${back}|${hourEnd}`), 1);
       assert.equal(count(db, `known|/sign-in/email|${pairOf(renewed)}|${hourEnd}`), 1);
+      // At epoch 2, a sign-in that sends it keeps its device.
+      const kept = knownCookie(await fullSignIn(later, { email: OWNER_EMAIL, password: OWNER_PASSWORD, totpURI: ownerURI }, renewed, { ip: freshIp() }));
+      assert.deepEqual([deviceOf(kept), partsOf(kept)[3]], [deviceOf(renewed), "2"]);
     } finally {
       await later.api.close();
     }
@@ -516,13 +524,8 @@ describe("the known-browser cookie", () => {
   });
 
   /** A full sign-in from a browser that sends `known`: the known-browser cookie its code check sets. */
-  const signInSending = async (known: string | undefined, account = { email: OWNER_EMAIL, password: OWNER_PASSWORD, totpURI: owner.totpURI }) => {
-    const first = await harness.post("/sign-in/email", { email: account.email, password: account.password }, { cookie: known });
-    assert.equal(first.status, 200);
-    const second = await harness.post(TOTP, { code: totpCode(account.totpURI) }, { cookie: [cookieHeader(cookiesOf(first)), known].filter(Boolean).join("; ") });
-    assert.equal(second.status, 200);
-    return knownCookie(second);
-  };
+  const signInSending = async (known: string | undefined, account: Account = { email: OWNER_EMAIL, password: OWNER_PASSWORD, totpURI: owner.totpURI }) =>
+    knownCookie(await fullSignIn(harness, account, known));
 
   test("a sign-in that sends a valid cookie of its own account keeps that cookie's device, with a later expiry, and so its reserve", async (t) => {
     t.mock.timers.enable({ apis: ["Date"], now: NOW + 3 * HOUR });
@@ -561,7 +564,8 @@ describe("the known-browser cookie", () => {
     assert.notEqual(deviceOf(await signInSending(known)), deviceOf(known));
   });
 
-  test("is Secure under the __Secure- name on https, with no Domain, and read back under that name", async () => {
+  test("is Secure under the __Secure- name on https, with no Domain, and read back under that name, by a try and by a sign-in that keeps its device", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: NOW });
     const site = "https://owner.example";
     const env = { ...authEnv(), BETTER_AUTH_URL: site };
     const httpsDb = emptyMemoryDb();
@@ -570,17 +574,20 @@ describe("the known-browser cookie", () => {
       const { totpURI } = await https.setUpOwner();
       const { second } = await https.signIn(OWNER_EMAIL, OWNER_PASSWORD, { path: TOTP, code: totpCode(totpURI) }, { origin: site });
       assert.equal(second.status, 200);
-      const line = knownLine(second, "__Secure-better-auth.known_browser") ?? "";
+      const line = knownLine(second, SECURE_NAME) ?? "";
       assert.match(line, /; Max-Age=2592000; Path=\/; HttpOnly; Secure; SameSite=Lax$/);
       assert.equal((await https.post("/sign-in/email", { email: OWNER_EMAIL, password: WRONG }, { origin: site, cookie: line.split(";")[0] })).status, 401);
       // The browser's reserve and the cap, one try each.
       assert.deepEqual(keysLike(httpsDb, "known|").map(([, n]) => n), [1, 1]);
+      t.mock.timers.tick(HOUR);
+      const again = knownCookie(await fullSignIn(https, { email: OWNER_EMAIL, password: OWNER_PASSWORD, totpURI }, line.split(";")[0], { origin: site }), SECURE_NAME);
+      assert.deepEqual([deviceOf(again), partsOf(again)[2]], [deviceOf(line), String(NOW + HOUR + 30 * DAY)]);
     } finally {
       await https.api.close();
     }
   });
 
-  test("is read with the secret it is signed with, which is BETTER_AUTH_SECRETS' first when that is set", async (t) => {
+  test("is read with the secret it is signed with, which is BETTER_AUTH_SECRETS' first when that is set, by a try and by a sign-in that keeps its device", async (t) => {
     const before = process.env.BETTER_AUTH_SECRETS;
     process.env.BETTER_AUTH_SECRETS = "2:a listed secret that is not BETTER_AUTH_SECRET at all";
     t.after(() => {
@@ -595,6 +602,9 @@ describe("the known-browser cookie", () => {
       assert.equal((await listed.post("/sign-in/email", { email: OWNER_EMAIL, password: WRONG }, { cookie: knownCookie(second) })).status, 401);
       // The browser's reserve and the cap, one try each.
       assert.deepEqual(keysLike(listedDb, "known|").map(([, n]) => n), [1, 1]);
+      // A sign-in that sends it keeps its device: the after hook reads it with that secret too.
+      const again = knownCookie(await fullSignIn(listed, { email: OWNER_EMAIL, password: OWNER_PASSWORD, totpURI }, knownCookie(second)));
+      assert.equal(deviceOf(again), deviceOf(knownCookie(second)));
     } finally {
       await listed.api.close();
     }
@@ -687,13 +697,13 @@ test("KNOWN_BROWSER_EPOCH: unset or empty is 1, a whole number from 1 to 9999999
     assert.equal(epochOf(text), epoch, text);
   }
   for (const text of ["0", "01", "1000000000", "2.0", "1e1", "-1", "+1", " 2", "2 ", "0x2", "two"]) {
-    assert.deepEqual(epochOf(text), { error: "KNOWN_BROWSER_EPOCH must be a whole number from 1 to 999999999." }, text);
+    assert.deepEqual(epochOf(text), { error: "KNOWN_BROWSER_EPOCH must be a whole number from 1 to 999999999, in digits only, with no leading zero or spaces." }, text);
   }
   const errors = t.mock.method(console, "error", () => {});
   const api = await startApiServer(createApp({ env: { ...authEnv(), KNOWN_BROWSER_EPOCH: "2.0" }, authDatabase: memoryAdapter(emptyMemoryDb()) }));
   try {
     assert.equal((await fetch(`${api.baseUrl}/api/auth/get-session`)).status, 503);
-    assert.deepEqual(errors.mock.calls.map((call) => call.arguments), [["Sign-in is not configured.", "KNOWN_BROWSER_EPOCH must be a whole number from 1 to 999999999."]]);
+    assert.deepEqual(errors.mock.calls.map((call) => call.arguments), [["Sign-in is not configured.", "KNOWN_BROWSER_EPOCH must be a whole number from 1 to 999999999, in digits only, with no leading zero or spaces."]]);
   } finally {
     await api.close();
   }

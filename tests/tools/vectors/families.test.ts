@@ -98,7 +98,20 @@ const knownBrowserTagOf = (secret: string, epoch: number, email: string) =>
   createHmac("sha256", createHmac("sha256", secret).update(`known-browser:${epoch}`).digest()).update(email).digest("base64url");
 
 type KnownBrowserCase = { name: string; cookieHeader: string; now: number; epoch: number; email: string; signIn: string[] | null; social: string[] | null };
-type RemintCase = { name: string; cookieHeader: string; now: number; epoch: number; email: string; drawn: string; kept: boolean; deviceId: string; value: string; cookie: string };
+type RemintCase = {
+  name: string;
+  cookieHeader: string;
+  now: number;
+  epoch: number;
+  maxAgeDays: number;
+  maxAge: number;
+  email: string;
+  drawn: string;
+  kept: boolean;
+  deviceId: string;
+  value: string;
+  cookie: string;
+};
 
 /** The account and device of the cookie a reader takes from this Cookie header at this epoch, by the rule written again. */
 async function knownBrowserIn(cookieHeader: string, name: string, secret: string, now: number, epoch: number) {
@@ -193,7 +206,10 @@ test("known browser: each minted value is the tag, device, expiry and epoch, sig
   // Two devices of one account share the tag; a new epoch gives the account a new one.
   assert.equal(new Set(owners.filter((item) => item.epoch === 1).map((item) => item.tag)).size, 1);
   assert.equal(new Set(owners.filter((item) => item.epoch === 1).map((item) => item.deviceId)).size, 2);
-  assert.notEqual(owners.find((item) => item.epoch === 2)?.tag, minted[0].tag);
+  const later = owners.find((item) => item.epoch === 2);
+  assert.notEqual(later?.tag, minted[0].tag);
+  // Nor does a device outlive its epoch: at epoch 2 no cookie of epoch 1 is valid to keep one from.
+  assert.ok(!owners.some((item) => item.epoch === 1 && item.deviceId === later?.deviceId));
   for (const item of cases as KnownBrowserCase[]) {
     assert.deepEqual(await knownBrowserKeys(item, name, secret), { signIn: item.signIn, social: item.social }, item.name);
   }
@@ -206,10 +222,13 @@ test("known browser: each minted value is the tag, device, expiry and epoch, sig
     assert.equal(item.kept, kept, item.name);
     assert.equal(item.deviceId, kept ? sent?.deviceId : item.drawn, item.name);
     assert.ok(isDeviceId(item.drawn), item.name);
-    assert.equal(item.value, `${knownBrowserTagOf(secret, item.epoch, item.email)}.${item.deviceId}.${item.now + 30 * 86_400_000}.${item.epoch}`, item.name);
+    assert.equal(item.maxAge, item.maxAgeDays * 86_400, item.name);
+    assert.equal(item.value, `${knownBrowserTagOf(secret, item.epoch, item.email)}.${item.deviceId}.${item.now + item.maxAgeDays * 86_400_000}.${item.epoch}`, item.name);
     assert.equal(await readSigned(item.cookie, secret), item.value, item.name);
   }
   assert.ok((remint as RemintCase[]).some((item) => item.kept) && (remint as RemintCase[]).some((item) => !item.kept));
+  // A device is kept at an epoch other than 1 too, so a writer that reads at a fixed epoch fails one.
+  assert.ok((remint as RemintCase[]).some((item) => item.kept && item.epoch !== 1));
   for (const item of counting as CountingCase[]) {
     assert.equal(item.tag, minted[0].tag, item.name);
     assert.deepEqual(countTry(item, limits[item.budget]), { after: item.after, retryAfter: item.retryAfter }, item.name);

@@ -229,7 +229,7 @@ export function createAuthOptions(
             const keys = { secret: context.context.secret, epoch: config.knownBrowserEpoch };
             const { name, attributes } = context.context.createAuthCookie(KNOWN_BROWSER_COOKIE, { maxAge: KNOWN_BROWSER_MAX_AGE_DAYS * 86_400 });
             const now = Date.now();
-            // A valid cookie of this account keeps its device, and so its reserve; any other browser gets a new one.
+            // A valid cookie of this account keeps its device, and so its reserve; anything else gets a new one.
             const deviceId = deviceIdToMint(knownBrowserOf(context.getHeader("cookie") ?? undefined, name, keys, now), keys, made.user.email);
             await context.setSignedCookie(name, knownBrowserValue(keys, made.user.email, deviceId, now), keys.secret, attributes);
           }

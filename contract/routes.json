@@ -110,7 +110,8 @@
       "budget": "code",
       "class": "B",
       "reads": [
-        "pending"
+        "pending",
+        "known_browser"
       ],
       "pendingKind": "code",
       "answers": {
@@ -140,7 +141,8 @@
       "budget": "code",
       "class": "B",
       "reads": [
-        "pending"
+        "pending",
+        "known_browser"
       ],
       "pendingKind": "code",
       "answers": {
@@ -223,7 +225,9 @@
       },
       "budget": "register",
       "class": "A",
-      "reads": [],
+      "reads": [
+        "known_browser"
+      ],
       "answers": {
         "200": "next.backup-codes or next.done"
       },
@@ -408,7 +412,8 @@
       "budget": "setup",
       "class": "C",
       "reads": [
-        "pending"
+        "pending",
+        "known_browser"
       ],
       "pendingKind": "setup",
       "answers": {

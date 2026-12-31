@@ -75,7 +75,7 @@ export function parseKnownBrowserEpoch(value: string | undefined): number {
     return 1;
   }
   if (!/^[1-9][0-9]{0,8}$/.test(value)) {
-    throw new Error("KNOWN_BROWSER_EPOCH must be a whole number from 1 to 999999999.");
+    throw new Error("KNOWN_BROWSER_EPOCH must be a whole number from 1 to 999999999, in digits only, with no leading zero or spaces.");
   }
   return Number(value);
 }
