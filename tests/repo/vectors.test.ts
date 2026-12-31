@@ -22,6 +22,7 @@ const NOT_YET: Record<string, string> = {
   "pending-rows.json": "the pending step's rows",
   "invite-rows.json": "invite rows",
   "google-claims.json": "the Google claim checks",
+  "known-browser.json": "the known-browser cookie and reserves",
 };
 
 test("every vector file is checked here, checked in another test, or waits for its code by name", () => {
