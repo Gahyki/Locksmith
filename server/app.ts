@@ -16,7 +16,7 @@ import {
 import { createSignInLog, type SendAlert } from "./authLog.js";
 import { allowGetSession, createRequireAccount } from "./accountGate.js";
 import { CLIENT_IP_HEADER, clientSubnet } from "./clientIp.js";
-import { isTagOf, KNOWN_BROWSER_COOKIE, knownBrowserTag } from "./knownBrowser.js";
+import { isTagOf, KNOWN_BROWSER_COOKIE, knownBrowserOf } from "./knownBrowser.js";
 import { getSmtpConfig, sendOwnerAlert } from "./mailer.js";
 import { type MeResponse, REGISTER_PATHS } from "./registrationContract.js";
 import { type Budget, clientOf, REGISTER_BUDGET, SIGN_IN_BUDGET, takeRequest } from "./signInBudget.js";
@@ -75,18 +75,19 @@ function parseInteger(
 }
 
 /**
- * The reserve a sign-in spends first, in place of the client's share and the global budget: its budget's, when a valid
- * known_browser cookie is the account of the body's email. Any other cookie is no cookie.
+ * The reserve a sign-in spends first, in place of the client's share and the global budget: its budget's for the account
+ * and device of a valid known_browser cookie, when that account is the body email's. Any other cookie is no cookie.
  */
-async function knownBrowserReserve(auth: Auth, budget: Budget, cookieHeader: string | undefined, email: unknown) {
+async function knownBrowserReserve(auth: Auth, budget: Budget, epoch: number | undefined, cookieHeader: string | undefined, email: unknown) {
   const { knownBrowserPerHour: perHour, knownBrowserTotalPerHour: totalPerHour } = budget;
-  if (perHour === undefined || totalPerHour === undefined) {
+  if (perHour === undefined || totalPerHour === undefined || epoch === undefined) {
     return undefined;
   }
-  // The name and secret the after hook sets it with.
+  // The name, secret and epoch the after hook sets it with.
   const { createAuthCookie, secret } = await auth.$context;
-  const tag = knownBrowserTag(cookieHeader, createAuthCookie(KNOWN_BROWSER_COOKIE).name, secret, Date.now());
-  return tag !== undefined && isTagOf(tag, secret, email) ? { perHour, totalPerHour, tag } : undefined;
+  const keys = { secret, epoch };
+  const browser = knownBrowserOf(cookieHeader, createAuthCookie(KNOWN_BROWSER_COOKIE).name, keys, Date.now());
+  return browser !== undefined && isTagOf(browser.tag, keys, email) ? { ...browser, perHour, totalPerHour } : undefined;
 }
 
 export function createApp(options: AppOptions = {}) {
@@ -188,7 +189,7 @@ export function createApp(options: AppOptions = {}) {
     const loggedAuth = signInLog(auth, request, response, path);
     const shared = budgetFor(path);
     if (shared) {
-      const reserve = await knownBrowserReserve(auth, shared.budget, request.headers.cookie, request.body?.email);
+      const reserve = await knownBrowserReserve(auth, shared.budget, authConfig?.knownBrowserEpoch, request.headers.cookie, request.body?.email);
       const retryAfter = await takeRequest(auth, shared.name, shared.budget, clientOf(auth, request.headers), reserve);
       if (retryAfter !== undefined) {
         // Better Auth's own 429, so clients read it the same way; only the log tells them apart.

@@ -1,205 +1,317 @@
 {
-  "description": "The known_browser cookie (CONTRACT.md, Known browsers). tag = base64url-nopad(HMAC-SHA256(K, UTF-8 email)) with K = HMAC-SHA256(UTF-8 secret, UTF-8 \"known-browser\"), the tag's own key, email being the account's email ASCII-lowercased; value = tag + \".\" + expiresAt, expiresAt being the mint time plus maxAgeDays × 86400000, in epoch milliseconds; cookie is the value signed as cookie-signature.json describes, set with Max-Age = maxAgeDays × 86400. minted is what a writer sets for each account. A reader takes the cookie only when the Cookie header names it exactly once, its value read as better-call reads one (trimmed; cut by its first and last character when it starts with a double quote; percent-decoded, a + kept as a +, when that decodes, else kept as sent, never an error), its signature verifies, its value matches valuePattern and now < expiresAt. Then signIn is the keys R4 counts the try against when the body's email, ASCII-lowercased, has the cookie's tag, else null (class A: the client share and the budget); social is the keys R12, R13 and R14 count against, whichever account the tag is. The keys are in the order they are taken: the account's reserve, known|<budget key>|<tag>|<hourEndMs>, then the cap on all the budget's reserves, known|<budget key>|all|<hourEndMs>, hourEndMs being the end of now's clock hour. A try either can't take counts against class A's keys as one without the cookie does, and one the cap refuses gives the reserve's slot back first. name is the cookie's name on an https site whose cookiePrefix is acme. counting is what one try on a reserve (a valid cookie of the account tag names) does to the rateLimit counts, under limits, each budget's at the contract's defaults: before is the counts it finds, after the counts it leaves, a key in neither having a count of 0, and retryAfter the seconds, rounded up, until the refusing window ends, or null when the try goes on to the per-IP limit. client is the client's key part (ip-normalize.json), and the class A keys are client|<budget key>|<client>|<hourEndMs>, global|<budget key>|minute|<minuteEndMs> and global|<budget key>|hour|<hourEndMs>.",
+  "description": "The known_browser cookie (CONTRACT.md, Known browsers). tag = base64url-nopad(HMAC-SHA256(K, UTF-8 email)) with K = HMAC-SHA256(UTF-8 secret, UTF-8 (\"known-browser:\" + epoch in decimal)), the tag's own key for each epoch, email being the account's email ASCII-lowercased; value = tag + \".\" + deviceId + \".\" + expiresAt + \".\" + epoch, deviceId being base64url-nopad of 16 bytes the writer draws from a CSPRNG (literals here), expiresAt the mint time plus maxAgeDays × 86400000, in epoch milliseconds, and epoch knownBrowser.epoch, in decimal; cookie is the value signed as cookie-signature.json describes, set with Max-Age = maxAgeDays × 86400. minted is what a writer sets for each account and device: the owner on two devices, a member, and the owner at epoch 2. A reader takes the cookie only when the Cookie header names it exactly once, its value read as better-call reads one (trimmed; cut by its first and last character when it starts with a double quote; percent-decoded, a + kept as a +, when that decodes, else kept as sent, never an error), its signature verifies, its value matches valuePattern, now < expiresAt, and its epoch is the reader's, the case's epoch. Then signIn is the keys R4 counts the try against when the body's email, ASCII-lowercased, has the cookie's tag under that epoch, else null (class A: the client share and the budget); social is the keys R12, R13 and R14 count against, whichever account the tag is. The keys are in the order they are taken: the reserve of the account and device, known|<budget key>|<tag>:<deviceId>|<hourEndMs>, then the cap on all the budget's reserves, known|<budget key>|all|<hourEndMs>, hourEndMs being the end of now's clock hour. A try either can't take counts against class A's keys as one without the cookie does, and one the cap refuses gives the reserve's slot back first. name is the cookie's name on an https site whose cookiePrefix is acme. remint is what a mint for the account of email writes at now under epoch: the deviceId of the cookie the request sends when a reader takes that cookie (as above) and its tag is email's tag under epoch (kept), else drawn, the id the writer draws (one literal here); value and cookie are what it sets. counting is what one try on a reserve (a valid cookie of the account and device tag and deviceId name) does to the rateLimit counts, under limits, each budget's at the contract's defaults: before is the counts it finds, after the counts it leaves, a key in neither having a count of 0, and retryAfter the seconds, rounded up, until the refusing window ends, or null when the try goes on to the per-IP limit. client is the client's key part (ip-normalize.json), and the class A keys are client|<budget key>|<client>|<hourEndMs>, global|<budget key>|minute|<minuteEndMs> and global|<budget key>|hour|<hourEndMs>.",
   "secret": "contract-vector-secret-0123456789-abcdef",
   "otherSecret": "contract-vector-other-secret-0123456789",
   "name": "__Secure-acme.known_browser",
-  "valuePattern": "^[A-Za-z0-9_-]{43}\\.[1-9][0-9]{12}$",
+  "valuePattern": "^[A-Za-z0-9_-]{43}\\.[A-Za-z0-9_-]{22}\\.[1-9][0-9]{12}\\.[1-9][0-9]{0,8}$",
   "minted": [
     {
       "email": "owner@acme.example",
+      "deviceId": "uaPtIYIJneaEOqTZFKMA8A",
+      "epoch": 1,
       "mintedAt": 1798622142123,
       "maxAgeDays": 30,
       "maxAge": 2592000,
-      "tag": "azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs",
+      "tag": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg",
       "expiresAt": 1801214142123,
-      "value": "azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.1801214142123",
-      "cookie": "azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.1801214142123.3lQBCjdfeZtoZYHSO4vMFNZJmT3tXNdmbZBnURT4LLQ%3D"
+      "value": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1",
+      "cookie": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa8%3D"
+    },
+    {
+      "email": "owner@acme.example",
+      "deviceId": "D1SxRf-bM0GOnNg2DH1VTw",
+      "epoch": 1,
+      "mintedAt": 1798622142123,
+      "maxAgeDays": 30,
+      "maxAge": 2592000,
+      "tag": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg",
+      "expiresAt": 1801214142123,
+      "value": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.D1SxRf-bM0GOnNg2DH1VTw.1801214142123.1",
+      "cookie": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.D1SxRf-bM0GOnNg2DH1VTw.1801214142123.1.fQ5kpBmVm32T03F3VbiDK7dH0HVbg9JJ69PjDVLQEyQ%3D"
     },
     {
       "email": "member+1@acme.example",
+      "deviceId": "X26ntF2UIG22lWYH01v2Qg",
+      "epoch": 1,
       "mintedAt": 1798622142123,
       "maxAgeDays": 30,
       "maxAge": 2592000,
-      "tag": "c0bReIV02ni6LUKpBI5KW3pefpMVjLOkJVp6BdeTiEs",
+      "tag": "6uxpDhfj_Kg1AhoMGEAEt98Ll81blLPjf8iZ7hV9kFs",
       "expiresAt": 1801214142123,
-      "value": "c0bReIV02ni6LUKpBI5KW3pefpMVjLOkJVp6BdeTiEs.1801214142123",
-      "cookie": "c0bReIV02ni6LUKpBI5KW3pefpMVjLOkJVp6BdeTiEs.1801214142123.ZuuUaxAvBQ%2FyRnvmpJR25RcPgNcULOUOKfdYz5ONrGs%3D"
+      "value": "6uxpDhfj_Kg1AhoMGEAEt98Ll81blLPjf8iZ7hV9kFs.X26ntF2UIG22lWYH01v2Qg.1801214142123.1",
+      "cookie": "6uxpDhfj_Kg1AhoMGEAEt98Ll81blLPjf8iZ7hV9kFs.X26ntF2UIG22lWYH01v2Qg.1801214142123.1.B0suN7RTEhKHlrv0TGNEIewOmkQxwaXGzqDADd%2BZdI4%3D"
+    },
+    {
+      "email": "owner@acme.example",
+      "deviceId": "uaPtIYIJneaEOqTZFKMA8A",
+      "epoch": 2,
+      "mintedAt": 1798622142123,
+      "maxAgeDays": 30,
+      "maxAge": 2592000,
+      "tag": "nmlwENoNJxu1Hfh9kilMDi-14z-qsFCAa9Py_nKFtH0",
+      "expiresAt": 1801214142123,
+      "value": "nmlwENoNJxu1Hfh9kilMDi-14z-qsFCAa9Py_nKFtH0.uaPtIYIJneaEOqTZFKMA8A.1801214142123.2",
+      "cookie": "nmlwENoNJxu1Hfh9kilMDi-14z-qsFCAa9Py_nKFtH0.uaPtIYIJneaEOqTZFKMA8A.1801214142123.2.rK7LXbpYla7F9ifflzSuYu9XMDBPF6JApjq13jtez9A%3D"
     }
   ],
   "cases": [
     {
       "name": "valid, for the account of the body's email",
-      "cookieHeader": "__Secure-acme.known_browser=azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.1801214142123.3lQBCjdfeZtoZYHSO4vMFNZJmT3tXNdmbZBnURT4LLQ%3D",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa8%3D",
       "now": 1798708542123,
+      "epoch": 1,
       "email": "owner@acme.example",
       "signIn": [
-        "known|/sign-in/email|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000",
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000",
         "known|/sign-in/email|all|1798711200000"
       ],
       "social": [
-        "known|/social|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000",
+        "known|/social|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000",
         "known|/social|all|1798711200000"
       ]
     },
     {
       "name": "valid, the body's email in another ASCII case: the tag is of the lowercased email",
-      "cookieHeader": "__Secure-acme.known_browser=azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.1801214142123.3lQBCjdfeZtoZYHSO4vMFNZJmT3tXNdmbZBnURT4LLQ%3D",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa8%3D",
       "now": 1798708542123,
+      "epoch": 1,
       "email": "Owner@ACME.example",
       "signIn": [
-        "known|/sign-in/email|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000",
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000",
         "known|/sign-in/email|all|1798711200000"
       ],
       "social": [
-        "known|/social|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000",
+        "known|/social|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000",
         "known|/social|all|1798711200000"
       ]
     },
     {
       "name": "valid, next to other cookies",
-      "cookieHeader": "theme=dark; __Secure-acme.known_browser=azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.1801214142123.3lQBCjdfeZtoZYHSO4vMFNZJmT3tXNdmbZBnURT4LLQ%3D; other=1",
+      "cookieHeader": "theme=dark; __Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa8%3D; other=1",
       "now": 1798708542123,
+      "epoch": 1,
       "email": "owner@acme.example",
       "signIn": [
-        "known|/sign-in/email|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000",
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000",
         "known|/sign-in/email|all|1798711200000"
       ],
       "social": [
-        "known|/social|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000",
+        "known|/social|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000",
         "known|/social|all|1798711200000"
       ]
     },
     {
       "name": "valid, in double quotes",
-      "cookieHeader": "__Secure-acme.known_browser=\"azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.1801214142123.3lQBCjdfeZtoZYHSO4vMFNZJmT3tXNdmbZBnURT4LLQ%3D\"",
+      "cookieHeader": "__Secure-acme.known_browser=\"ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa8%3D\"",
       "now": 1798708542123,
+      "epoch": 1,
       "email": "owner@acme.example",
       "signIn": [
-        "known|/sign-in/email|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000",
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000",
         "known|/sign-in/email|all|1798711200000"
       ],
       "social": [
-        "known|/social|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000",
+        "known|/social|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000",
         "known|/social|all|1798711200000"
       ]
     },
     {
       "name": "valid, after a double quote: its first and last character are cut, whatever the last is",
-      "cookieHeader": "__Secure-acme.known_browser=\"azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.1801214142123.3lQBCjdfeZtoZYHSO4vMFNZJmT3tXNdmbZBnURT4LLQ%3Dx",
+      "cookieHeader": "__Secure-acme.known_browser=\"ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa8%3Dx",
       "now": 1798708542123,
+      "epoch": 1,
       "email": "owner@acme.example",
       "signIn": [
-        "known|/sign-in/email|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000",
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000",
         "known|/sign-in/email|all|1798711200000"
       ],
       "social": [
-        "known|/social|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000",
+        "known|/social|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000",
         "known|/social|all|1798711200000"
       ]
     },
     {
       "name": "valid, sent without percent-encoding: a + stays a +",
-      "cookieHeader": "__Secure-acme.known_browser=azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.1801214142127.lPM2T5y7fl38+9RmXn5wL8ezHnK//2GuPbhVilxQJR4=",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142124.1.+3VPJOlgxhJ0dKrlBxc1nMDcUEcdqQ7qx2L9ZdWfzdE=",
       "now": 1798708542123,
+      "epoch": 1,
       "email": "owner@acme.example",
       "signIn": [
-        "known|/sign-in/email|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000",
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000",
         "known|/sign-in/email|all|1798711200000"
       ],
       "social": [
-        "known|/social|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000",
+        "known|/social|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000",
         "known|/social|all|1798711200000"
       ]
     },
     {
       "name": "valid, with spaces around its name and its value",
-      "cookieHeader": "theme=dark;  __Secure-acme.known_browser =  azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.1801214142123.3lQBCjdfeZtoZYHSO4vMFNZJmT3tXNdmbZBnURT4LLQ%3D  ; other=1",
+      "cookieHeader": "theme=dark;  __Secure-acme.known_browser =  ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa8%3D  ; other=1",
       "now": 1798708542123,
+      "epoch": 1,
       "email": "owner@acme.example",
       "signIn": [
-        "known|/sign-in/email|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000",
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000",
         "known|/sign-in/email|all|1798711200000"
       ],
       "social": [
-        "known|/social|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000",
+        "known|/social|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000",
         "known|/social|all|1798711200000"
       ]
     },
     {
       "name": "valid, one millisecond before its expiry",
-      "cookieHeader": "__Secure-acme.known_browser=azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.1801214142123.3lQBCjdfeZtoZYHSO4vMFNZJmT3tXNdmbZBnURT4LLQ%3D",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa8%3D",
       "now": 1801214142122,
+      "epoch": 1,
       "email": "owner@acme.example",
       "signIn": [
-        "known|/sign-in/email|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1801216800000",
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1801216800000",
         "known|/sign-in/email|all|1801216800000"
       ],
       "social": [
-        "known|/social|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1801216800000",
+        "known|/social|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1801216800000",
         "known|/social|all|1801216800000"
       ]
     },
     {
       "name": "valid, its signature spelled with the unused bits of its 43rd character changed",
-      "cookieHeader": "__Secure-acme.known_browser=azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.1801214142123.3lQBCjdfeZtoZYHSO4vMFNZJmT3tXNdmbZBnURT4LLR%3D",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa9%3D",
       "now": 1798708542123,
+      "epoch": 1,
       "email": "owner@acme.example",
       "signIn": [
-        "known|/sign-in/email|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000",
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000",
         "known|/sign-in/email|all|1798711200000"
       ],
       "social": [
-        "known|/social|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000",
+        "known|/social|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000",
+        "known|/social|all|1798711200000"
+      ]
+    },
+    {
+      "name": "valid, the same account's second device: the same tag, a reserve of its own",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.D1SxRf-bM0GOnNg2DH1VTw.1801214142123.1.fQ5kpBmVm32T03F3VbiDK7dH0HVbg9JJ69PjDVLQEyQ%3D",
+      "now": 1798708542123,
+      "epoch": 1,
+      "email": "owner@acme.example",
+      "signIn": [
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:D1SxRf-bM0GOnNg2DH1VTw|1798711200000",
+        "known|/sign-in/email|all|1798711200000"
+      ],
+      "social": [
+        "known|/social|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:D1SxRf-bM0GOnNg2DH1VTw|1798711200000",
+        "known|/social|all|1798711200000"
+      ]
+    },
+    {
+      "name": "valid, minted and read at epoch 2: the tag under that epoch's key",
+      "cookieHeader": "__Secure-acme.known_browser=nmlwENoNJxu1Hfh9kilMDi-14z-qsFCAa9Py_nKFtH0.uaPtIYIJneaEOqTZFKMA8A.1801214142123.2.rK7LXbpYla7F9ifflzSuYu9XMDBPF6JApjq13jtez9A%3D",
+      "now": 1798708542123,
+      "epoch": 2,
+      "email": "owner@acme.example",
+      "signIn": [
+        "known|/sign-in/email|nmlwENoNJxu1Hfh9kilMDi-14z-qsFCAa9Py_nKFtH0:uaPtIYIJneaEOqTZFKMA8A|1798711200000",
+        "known|/sign-in/email|all|1798711200000"
+      ],
+      "social": [
+        "known|/social|nmlwENoNJxu1Hfh9kilMDi-14z-qsFCAa9Py_nKFtH0:uaPtIYIJneaEOqTZFKMA8A|1798711200000",
         "known|/social|all|1798711200000"
       ]
     },
     {
       "name": "wrong tag: another account's cookie, which only the social routes use",
-      "cookieHeader": "__Secure-acme.known_browser=azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.1801214142123.3lQBCjdfeZtoZYHSO4vMFNZJmT3tXNdmbZBnURT4LLQ%3D",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa8%3D",
       "now": 1798708542123,
+      "epoch": 1,
       "email": "member+1@acme.example",
       "signIn": null,
       "social": [
-        "known|/social|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000",
+        "known|/social|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000",
+        "known|/social|all|1798711200000"
+      ]
+    },
+    {
+      "name": "wrong tag: epoch 1's tag in a value of epoch 2, signed right, read at epoch 2: no email's tag, so only the social routes use it",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.2.F%2BopUyjfcJfeys017VskBou%2BZlgW1T81NSSzEF4mJ%2Bo%3D",
+      "now": 1798708542123,
+      "epoch": 2,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": [
+        "known|/social|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000",
         "known|/social|all|1798711200000"
       ]
     },
     {
       "name": "expired: now is its expiry",
-      "cookieHeader": "__Secure-acme.known_browser=azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.1801214142123.3lQBCjdfeZtoZYHSO4vMFNZJmT3tXNdmbZBnURT4LLQ%3D",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa8%3D",
       "now": 1801214142123,
+      "epoch": 1,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "old epoch: minted at epoch 1 and read at epoch 2, on every route",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa8%3D",
+      "now": 1798708542123,
+      "epoch": 2,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "another epoch: minted at epoch 2 and read at epoch 1",
+      "cookieHeader": "__Secure-acme.known_browser=nmlwENoNJxu1Hfh9kilMDi-14z-qsFCAa9Py_nKFtH0.uaPtIYIJneaEOqTZFKMA8A.1801214142123.2.rK7LXbpYla7F9ifflzSuYu9XMDBPF6JApjq13jtez9A%3D",
+      "now": 1798708542123,
+      "epoch": 1,
       "email": "owner@acme.example",
       "signIn": null,
       "social": null
     },
     {
       "name": "wrong signature: signed with another secret, as after a secret change",
-      "cookieHeader": "__Secure-acme.known_browser=azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.1801214142123.K%2FJYwvwZuyxLvZspltovM56b9Dn2%2BVYU2nDiVSLiAsM%3D",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.NDwQtlgZuvworlMnV%2F14dLI%2FwKxfVvv0qdLj0uDe6HQ%3D",
       "now": 1798708542123,
+      "epoch": 1,
       "email": "owner@acme.example",
       "signIn": null,
       "social": null
     },
     {
       "name": "wrong signature: another account's value under this one's signature",
-      "cookieHeader": "__Secure-acme.known_browser=c0bReIV02ni6LUKpBI5KW3pefpMVjLOkJVp6BdeTiEs.1801214142123.3lQBCjdfeZtoZYHSO4vMFNZJmT3tXNdmbZBnURT4LLQ%3D",
+      "cookieHeader": "__Secure-acme.known_browser=6uxpDhfj_Kg1AhoMGEAEt98Ll81blLPjf8iZ7hV9kFs.X26ntF2UIG22lWYH01v2Qg.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa8%3D",
       "now": 1798708542123,
+      "epoch": 1,
       "email": "member+1@acme.example",
       "signIn": null,
       "social": null
     },
     {
-      "name": "wrong signature: in base64url, which standard base64 refuses",
-      "cookieHeader": "__Secure-acme.known_browser=c0bReIV02ni6LUKpBI5KW3pefpMVjLOkJVp6BdeTiEs.1801214142123.ZuuUaxAvBQ_yRnvmpJR25RcPgNcULOUOKfdYz5ONrGs%3D",
+      "name": "wrong signature: the same account's other device under this one's signature",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.D1SxRf-bM0GOnNg2DH1VTw.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa8%3D",
       "now": 1798708542123,
+      "epoch": 1,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "wrong signature: in base64url, which standard base64 refuses",
+      "cookieHeader": "__Secure-acme.known_browser=6uxpDhfj_Kg1AhoMGEAEt98Ll81blLPjf8iZ7hV9kFs.X26ntF2UIG22lWYH01v2Qg.1801214142123.1.B0suN7RTEhKHlrv0TGNEIewOmkQxwaXGzqDADd-ZdI4%3D",
+      "now": 1798708542123,
+      "epoch": 1,
       "email": "member+1@acme.example",
       "signIn": null,
       "social": null
     },
     {
       "name": "unsigned",
-      "cookieHeader": "__Secure-acme.known_browser=azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.1801214142123",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1",
       "now": 1798708542123,
+      "epoch": 1,
       "email": "owner@acme.example",
       "signIn": null,
       "social": null
@@ -208,113 +320,345 @@
       "name": "malformed: not percent-encoding",
       "cookieHeader": "__Secure-acme.known_browser=%E0%A4%A",
       "now": 1798708542123,
+      "epoch": 1,
       "email": "owner@acme.example",
       "signIn": null,
       "social": null
     },
     {
       "name": "malformed: a leading double quote with no closing one",
-      "cookieHeader": "__Secure-acme.known_browser=\"azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.1801214142123.3lQBCjdfeZtoZYHSO4vMFNZJmT3tXNdmbZBnURT4LLQ%3D",
+      "cookieHeader": "__Secure-acme.known_browser=\"ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa8%3D",
       "now": 1798708542123,
+      "epoch": 1,
       "email": "owner@acme.example",
       "signIn": null,
       "social": null
     },
     {
       "name": "malformed: a closing double quote with no leading one",
-      "cookieHeader": "__Secure-acme.known_browser=azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.1801214142123.3lQBCjdfeZtoZYHSO4vMFNZJmT3tXNdmbZBnURT4LLQ%3D\"",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa8%3D\"",
       "now": 1798708542123,
+      "epoch": 1,
       "email": "owner@acme.example",
       "signIn": null,
       "social": null
     },
     {
       "name": "sent twice",
-      "cookieHeader": "__Secure-acme.known_browser=azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.1801214142123.3lQBCjdfeZtoZYHSO4vMFNZJmT3tXNdmbZBnURT4LLQ%3D; __Secure-acme.known_browser=azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.1801214142123.3lQBCjdfeZtoZYHSO4vMFNZJmT3tXNdmbZBnURT4LLQ%3D",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa8%3D; __Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa8%3D",
       "now": 1798708542123,
+      "epoch": 1,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "sent twice, once for each of the account's devices",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa8%3D; __Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.D1SxRf-bM0GOnNg2DH1VTw.1801214142123.1.fQ5kpBmVm32T03F3VbiDK7dH0HVbg9JJ69PjDVLQEyQ%3D",
+      "now": 1798708542123,
+      "epoch": 1,
       "email": "owner@acme.example",
       "signIn": null,
       "social": null
     },
     {
       "name": "under the http name on an https site",
-      "cookieHeader": "acme.known_browser=azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.1801214142123.3lQBCjdfeZtoZYHSO4vMFNZJmT3tXNdmbZBnURT4LLQ%3D",
+      "cookieHeader": "acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa8%3D",
       "now": 1798708542123,
+      "epoch": 1,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "malformed, signed right: no epoch",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.FOkUWCGUsm4DnOC8XRCDU6eU1BKtRhavhzI4%2B1ylX0E%3D",
+      "now": 1798708542123,
+      "epoch": 1,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "malformed, signed right: no device id",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.1801214142123.1.eQLfLlFeBCm5eNGLr%2F1dfaMwHAc46h8DQhBwgGbYcm4%3D",
+      "now": 1798708542123,
+      "epoch": 1,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "malformed, signed right: no device id and no epoch",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.1801214142123.oB9D8WbGs476h3ZOjXhfwcGRFrK9q0KIMOA5WRjghjw%3D",
+      "now": 1798708542123,
+      "epoch": 1,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "malformed, signed right: an epoch of 0",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.0.oHsaG7VlD%2BLvNBCS1mRra8Q4DrZShuU9XMDOF5hVy5o%3D",
+      "now": 1798708542123,
+      "epoch": 1,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "malformed, signed right: an epoch with a leading zero",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.01.o0IBCp5aR%2BT0XkO72GfHA%2FINCF4L8lXfynXCroMbDfY%3D",
+      "now": 1798708542123,
+      "epoch": 1,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "malformed, signed right: an epoch of ten digits",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1000000000.HR3eXfV%2F9O8ooCF9pQjI%2FU2BauOq2qfHR0ZImhC5lAU%3D",
+      "now": 1798708542123,
+      "epoch": 1,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "malformed, signed right: an epoch with a plus sign",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.%2B1.LoqmEGMowfNcA%2FMPU%2Bvk4KKwEUCAsHlq%2FjaZnJ5jDOU%3D",
+      "now": 1798708542123,
+      "epoch": 1,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "malformed, signed right: a device id of 21 characters",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.aPtIYIJneaEOqTZFKMA8A.1801214142123.1.R%2BQGkCnexLwhdaOuX7v0%2Bz81rvawe9FKM6tqigsQ%2Fp4%3D",
+      "now": 1798708542123,
+      "epoch": 1,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "malformed, signed right: a device id of 23 characters",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8AA.1801214142123.1.6MCnRw1YqtO51ssZvW0%2BIV%2F7mJZUdT5rF884F%2FWaAr4%3D",
+      "now": 1798708542123,
+      "epoch": 1,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "malformed, signed right: a device id in standard base64",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.%2BaPtIYIJneaEOqTZFKMA8A.1801214142123.1.idm9Su64hMVRCnSU9%2F0ImYNa5Qv33SNuGmaVAtTTJDw%3D",
+      "now": 1798708542123,
+      "epoch": 1,
+      "email": "owner@acme.example",
+      "signIn": null,
+      "social": null
+    },
+    {
+      "name": "malformed, signed right: a device id with base64 padding",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A%3D%3D.1801214142123.1.5gblawx581iV6aBd7odGo0cVKfi8Swr%2BiFZ%2FOO8PW04%3D",
+      "now": 1798708542123,
+      "epoch": 1,
       "email": "owner@acme.example",
       "signIn": null,
       "social": null
     },
     {
       "name": "malformed, signed right: no expiry",
-      "cookieHeader": "__Secure-acme.known_browser=azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.y%2B4EvAvtbRGHL%2F27bVJkK9n%2Fdu7kkVqg8ktBtglZR4Y%3D",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1.4Ks64ff5eIIngguy87iDF1dnZHaWqzxwqUe44wfFfI4%3D",
       "now": 1798708542123,
+      "epoch": 1,
       "email": "owner@acme.example",
       "signIn": null,
       "social": null
     },
     {
       "name": "malformed, signed right: an expiry of 12 digits",
-      "cookieHeader": "__Secure-acme.known_browser=azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.801214142123.iVGaL0%2Fc1Hy5FB4aP8iGFd%2B66BYop4CZ%2B%2BWbFimpggo%3D",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.801214142123.1.DOqYQvTnFcQPcnGyBD3naiPK%2BE0Z7htlFVgbH29IYz0%3D",
       "now": 1798708542123,
+      "epoch": 1,
       "email": "owner@acme.example",
       "signIn": null,
       "social": null
     },
     {
       "name": "malformed, signed right: an expiry with a leading zero",
-      "cookieHeader": "__Secure-acme.known_browser=azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.0801214142123.3P4UpLzzJmGq0Ju6rIFUP7nqajOrXUS2vonXFMKrI1k%3D",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.0801214142123.1.qylZUCgRp%2B%2FJ9beM0ojLzTHSpI%2FB1GmTp2FIMcnT6u8%3D",
       "now": 1798708542123,
+      "epoch": 1,
       "email": "owner@acme.example",
       "signIn": null,
       "social": null
     },
     {
       "name": "malformed, signed right: an expiry of 14 digits, in the future",
-      "cookieHeader": "__Secure-acme.known_browser=azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.18012141421230.NyEf7Mvur77Zk%2BfQTsMGkF3iIHJ4iSIQENWm2SMNrW0%3D",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.18012141421230.1.DdT6FgdOCkLONO%2Bt9OxSArXwDBCd%2FCqGG5xC0gaPHVs%3D",
       "now": 1798708542123,
+      "epoch": 1,
       "email": "owner@acme.example",
       "signIn": null,
       "social": null
     },
     {
       "name": "malformed, signed right: an expiry with a plus sign",
-      "cookieHeader": "__Secure-acme.known_browser=azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.%2B1801214142123.znoK4mN9pvV50VbfLY9jH2EjKAWUXBt9zt92b%2BkNybk%3D",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.%2B1801214142123.1.t4k1YROUMT6tTL5N5sgjxVbriolIkRtLRhPnOlIljd0%3D",
       "now": 1798708542123,
+      "epoch": 1,
       "email": "owner@acme.example",
       "signIn": null,
       "social": null
     },
     {
       "name": "malformed, signed right: a tag of 42 characters",
-      "cookieHeader": "__Secure-acme.known_browser=zAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.1801214142123.PhBeX2RwSSnOwm9qGCEHvCrQpaiZNvDyIeZrv7v7DPQ%3D",
+      "cookieHeader": "__Secure-acme.known_browser=SjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.wQLU9QRZbSwaCnwt2yq%2BWUzNcti18tV1Y%2B78rCvgfg4%3D",
       "now": 1798708542123,
+      "epoch": 1,
       "email": "owner@acme.example",
       "signIn": null,
       "social": null
     },
     {
       "name": "malformed, signed right: a tag in standard base64",
-      "cookieHeader": "__Secure-acme.known_browser=%2BzAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.1801214142123.NMaUGsWHhciSwQbQOa2T9OEFGsNWG5S%2BO0B2zEGDm2g%3D",
+      "cookieHeader": "__Secure-acme.known_browser=%2BSjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.W7YniSAarHkC7muF9mZ3b2U4aVj7kpB%2BtN3j%2ByqCg6g%3D",
       "now": 1798708542123,
+      "epoch": 1,
       "email": "owner@acme.example",
       "signIn": null,
       "social": null
     },
     {
-      "name": "malformed, signed right: a third part",
-      "cookieHeader": "__Secure-acme.known_browser=azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.1801214142123.0.7YqG3grUSYWkbGlT6ql5DO%2B3ntbt3PSjMYin0D%2BDRtI%3D",
+      "name": "malformed, signed right: a fifth part",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.0.E3xRs3OXwEoais43PLGnSjHF%2BAj%2FV0pZhVl1%2Ff8UjIc%3D",
       "now": 1798708542123,
+      "epoch": 1,
       "email": "owner@acme.example",
       "signIn": null,
       "social": null
     },
     {
-      "name": "malformed, signed right: the expiry first",
-      "cookieHeader": "__Secure-acme.known_browser=1801214142123.azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs.BZ65Ykci9TvLGLBU08yhqqBU8AbdA3%2F2cavDCqLhNio%3D",
+      "name": "malformed, signed right: the device id first",
+      "cookieHeader": "__Secure-acme.known_browser=uaPtIYIJneaEOqTZFKMA8A.ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.1801214142123.1.0LEBamIkgJrbDOV6jWdJUujd0YhUtYtaGYAPVNuqlIE%3D",
       "now": 1798708542123,
+      "epoch": 1,
       "email": "owner@acme.example",
       "signIn": null,
       "social": null
+    }
+  ],
+  "remint": [
+    {
+      "name": "a valid cookie of the session's account: its device kept, with a new expiry",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa8%3D",
+      "now": 1798708542123,
+      "epoch": 1,
+      "email": "owner@acme.example",
+      "drawn": "dQcypplarTeus3XO5YhcbQ",
+      "kept": true,
+      "deviceId": "uaPtIYIJneaEOqTZFKMA8A",
+      "value": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801300542123.1",
+      "cookie": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801300542123.1.BbpaWCpA3jSD1L1S897JlFqFVy0H3O4QBahmSqKKjzw%3D"
+    },
+    {
+      "name": "a valid cookie of the session's account from its second device: that device kept",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.D1SxRf-bM0GOnNg2DH1VTw.1801214142123.1.fQ5kpBmVm32T03F3VbiDK7dH0HVbg9JJ69PjDVLQEyQ%3D",
+      "now": 1798708542123,
+      "epoch": 1,
+      "email": "owner@acme.example",
+      "drawn": "dQcypplarTeus3XO5YhcbQ",
+      "kept": true,
+      "deviceId": "D1SxRf-bM0GOnNg2DH1VTw",
+      "value": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.D1SxRf-bM0GOnNg2DH1VTw.1801300542123.1",
+      "cookie": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.D1SxRf-bM0GOnNg2DH1VTw.1801300542123.1.ysH0%2FdU%2BQnmHuifDlU%2Fz6lyo5aqkxhP4UgYFkf1MLLQ%3D"
+    },
+    {
+      "name": "no cookie: a new device",
+      "cookieHeader": "",
+      "now": 1798708542123,
+      "epoch": 1,
+      "email": "owner@acme.example",
+      "drawn": "dQcypplarTeus3XO5YhcbQ",
+      "kept": false,
+      "deviceId": "dQcypplarTeus3XO5YhcbQ",
+      "value": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.dQcypplarTeus3XO5YhcbQ.1801300542123.1",
+      "cookie": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.dQcypplarTeus3XO5YhcbQ.1801300542123.1.imbr14z%2BXizmJYdXu22fBQ4t3niTH8lISpFgdUNOfNA%3D"
+    },
+    {
+      "name": "another account's valid cookie: a new device of this account",
+      "cookieHeader": "__Secure-acme.known_browser=6uxpDhfj_Kg1AhoMGEAEt98Ll81blLPjf8iZ7hV9kFs.X26ntF2UIG22lWYH01v2Qg.1801214142123.1.B0suN7RTEhKHlrv0TGNEIewOmkQxwaXGzqDADd%2BZdI4%3D",
+      "now": 1798708542123,
+      "epoch": 1,
+      "email": "owner@acme.example",
+      "drawn": "dQcypplarTeus3XO5YhcbQ",
+      "kept": false,
+      "deviceId": "dQcypplarTeus3XO5YhcbQ",
+      "value": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.dQcypplarTeus3XO5YhcbQ.1801300542123.1",
+      "cookie": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.dQcypplarTeus3XO5YhcbQ.1801300542123.1.imbr14z%2BXizmJYdXu22fBQ4t3niTH8lISpFgdUNOfNA%3D"
+    },
+    {
+      "name": "expired: a new device",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa8%3D",
+      "now": 1801214142123,
+      "epoch": 1,
+      "email": "owner@acme.example",
+      "drawn": "dQcypplarTeus3XO5YhcbQ",
+      "kept": false,
+      "deviceId": "dQcypplarTeus3XO5YhcbQ",
+      "value": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.dQcypplarTeus3XO5YhcbQ.1803806142123.1",
+      "cookie": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.dQcypplarTeus3XO5YhcbQ.1803806142123.1.wFbqBmVO%2FJZunK%2FDjgBlBa49DTwB3KCw%2ByXLPwYp2Ic%3D"
+    },
+    {
+      "name": "of an old epoch, for the session's account: a new device, at the new epoch",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa8%3D",
+      "now": 1798708542123,
+      "epoch": 2,
+      "email": "owner@acme.example",
+      "drawn": "dQcypplarTeus3XO5YhcbQ",
+      "kept": false,
+      "deviceId": "dQcypplarTeus3XO5YhcbQ",
+      "value": "nmlwENoNJxu1Hfh9kilMDi-14z-qsFCAa9Py_nKFtH0.dQcypplarTeus3XO5YhcbQ.1801300542123.2",
+      "cookie": "nmlwENoNJxu1Hfh9kilMDi-14z-qsFCAa9Py_nKFtH0.dQcypplarTeus3XO5YhcbQ.1801300542123.2.npmV%2BQPMfnDfad7l6aAumvlLm5s4xXN1UR3NV2qDdcg%3D"
+    },
+    {
+      "name": "wrong signature: the same account's other device under this one's signature: a new device",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.D1SxRf-bM0GOnNg2DH1VTw.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa8%3D",
+      "now": 1798708542123,
+      "epoch": 1,
+      "email": "owner@acme.example",
+      "drawn": "dQcypplarTeus3XO5YhcbQ",
+      "kept": false,
+      "deviceId": "dQcypplarTeus3XO5YhcbQ",
+      "value": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.dQcypplarTeus3XO5YhcbQ.1801300542123.1",
+      "cookie": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.dQcypplarTeus3XO5YhcbQ.1801300542123.1.imbr14z%2BXizmJYdXu22fBQ4t3niTH8lISpFgdUNOfNA%3D"
+    },
+    {
+      "name": "sent twice: a new device",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa8%3D; __Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.1.OBv3IA2YMifC%2FoBeIcVBDu9h0hmL0IQEK9xsvLKcsa8%3D",
+      "now": 1798708542123,
+      "epoch": 1,
+      "email": "owner@acme.example",
+      "drawn": "dQcypplarTeus3XO5YhcbQ",
+      "kept": false,
+      "deviceId": "dQcypplarTeus3XO5YhcbQ",
+      "value": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.dQcypplarTeus3XO5YhcbQ.1801300542123.1",
+      "cookie": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.dQcypplarTeus3XO5YhcbQ.1801300542123.1.imbr14z%2BXizmJYdXu22fBQ4t3niTH8lISpFgdUNOfNA%3D"
+    },
+    {
+      "name": "malformed, signed right, with no epoch: a new device",
+      "cookieHeader": "__Secure-acme.known_browser=ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.uaPtIYIJneaEOqTZFKMA8A.1801214142123.FOkUWCGUsm4DnOC8XRCDU6eU1BKtRhavhzI4%2B1ylX0E%3D",
+      "now": 1798708542123,
+      "epoch": 1,
+      "email": "owner@acme.example",
+      "drawn": "dQcypplarTeus3XO5YhcbQ",
+      "kept": false,
+      "deviceId": "dQcypplarTeus3XO5YhcbQ",
+      "value": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.dQcypplarTeus3XO5YhcbQ.1801300542123.1",
+      "cookie": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg.dQcypplarTeus3XO5YhcbQ.1801300542123.1.imbr14z%2BXizmJYdXu22fBQ4t3niTH8lISpFgdUNOfNA%3D"
     }
   ],
   "limits": {
@@ -323,26 +667,27 @@
       "perHour": 40,
       "perClientPerHour": 10,
       "knownBrowserPerHour": 10,
-      "knownBrowserTotalPerHour": 200
+      "knownBrowserTotalPerHour": 40
     },
     "/social": {
       "perMinute": 20,
       "perHour": 100,
       "perClientPerHour": 25,
       "knownBrowserPerHour": 25,
-      "knownBrowserTotalPerHour": 500
+      "knownBrowserTotalPerHour": 100
     }
   },
   "counting": [
     {
       "name": "the reserve and the cap have room: the try is on them, with no share and no budget spent",
       "budget": "/sign-in/email",
-      "tag": "azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs",
+      "tag": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg",
+      "deviceId": "uaPtIYIJneaEOqTZFKMA8A",
       "client": "203.0.113.7",
       "now": 1798708542123,
       "before": {},
       "after": {
-        "known|/sign-in/email|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000": 1,
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000": 1,
         "known|/sign-in/email|all|1798711200000": 1
       },
       "retryAfter": null
@@ -350,31 +695,33 @@
     {
       "name": "the reserve's last slot and the cap's last slot",
       "budget": "/sign-in/email",
-      "tag": "azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs",
+      "tag": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg",
+      "deviceId": "uaPtIYIJneaEOqTZFKMA8A",
       "client": "203.0.113.7",
       "now": 1798708542123,
       "before": {
-        "known|/sign-in/email|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000": 9,
-        "known|/sign-in/email|all|1798711200000": 199
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000": 9,
+        "known|/sign-in/email|all|1798711200000": 39
       },
       "after": {
-        "known|/sign-in/email|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000": 10,
-        "known|/sign-in/email|all|1798711200000": 200
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000": 10,
+        "known|/sign-in/email|all|1798711200000": 40
       },
       "retryAfter": null
     },
     {
       "name": "the reserve used up: class A, as without the cookie, with none of the cap spent",
       "budget": "/sign-in/email",
-      "tag": "azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs",
+      "tag": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg",
+      "deviceId": "uaPtIYIJneaEOqTZFKMA8A",
       "client": "203.0.113.7",
       "now": 1798708542123,
       "before": {
-        "known|/sign-in/email|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000": 10,
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000": 10,
         "known|/sign-in/email|all|1798711200000": 10
       },
       "after": {
-        "known|/sign-in/email|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000": 10,
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000": 10,
         "known|/sign-in/email|all|1798711200000": 10,
         "client|/sign-in/email|203.0.113.7|1798711200000": 1,
         "global|/sign-in/email|minute|1798708560000": 1,
@@ -383,18 +730,37 @@
       "retryAfter": null
     },
     {
-      "name": "the cap full: the reserve's slot given back, then class A",
+      "name": "the same account's second device, its first device's reserve used up: on its own reserve and the cap",
       "budget": "/sign-in/email",
-      "tag": "azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs",
+      "tag": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg",
+      "deviceId": "D1SxRf-bM0GOnNg2DH1VTw",
       "client": "203.0.113.7",
       "now": 1798708542123,
       "before": {
-        "known|/sign-in/email|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000": 3,
-        "known|/sign-in/email|all|1798711200000": 200
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000": 10,
+        "known|/sign-in/email|all|1798711200000": 10
       },
       "after": {
-        "known|/sign-in/email|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000": 3,
-        "known|/sign-in/email|all|1798711200000": 200,
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000": 10,
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:D1SxRf-bM0GOnNg2DH1VTw|1798711200000": 1,
+        "known|/sign-in/email|all|1798711200000": 11
+      },
+      "retryAfter": null
+    },
+    {
+      "name": "the cap full: the reserve's slot given back, then class A",
+      "budget": "/sign-in/email",
+      "tag": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg",
+      "deviceId": "uaPtIYIJneaEOqTZFKMA8A",
+      "client": "203.0.113.7",
+      "now": 1798708542123,
+      "before": {
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000": 3,
+        "known|/sign-in/email|all|1798711200000": 40
+      },
+      "after": {
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000": 3,
+        "known|/sign-in/email|all|1798711200000": 40,
         "client|/sign-in/email|203.0.113.7|1798711200000": 1,
         "global|/sign-in/email|minute|1798708560000": 1,
         "global|/sign-in/email|hour|1798711200000": 1
@@ -404,14 +770,15 @@
     {
       "name": "the cap full and the reserve not yet counted this hour: its slot given back to 0, then class A",
       "budget": "/sign-in/email",
-      "tag": "azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs",
+      "tag": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg",
+      "deviceId": "uaPtIYIJneaEOqTZFKMA8A",
       "client": "203.0.113.7",
       "now": 1798708542123,
       "before": {
-        "known|/sign-in/email|all|1798711200000": 200
+        "known|/sign-in/email|all|1798711200000": 40
       },
       "after": {
-        "known|/sign-in/email|all|1798711200000": 200,
+        "known|/sign-in/email|all|1798711200000": 40,
         "client|/sign-in/email|203.0.113.7|1798711200000": 1,
         "global|/sign-in/email|minute|1798708560000": 1,
         "global|/sign-in/email|hour|1798711200000": 1
@@ -421,15 +788,16 @@
     {
       "name": "the reserve used up and the client's share used up: class A's refusal, to the hour's end",
       "budget": "/sign-in/email",
-      "tag": "azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs",
+      "tag": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg",
+      "deviceId": "uaPtIYIJneaEOqTZFKMA8A",
       "client": "203.0.113.7",
       "now": 1798708542123,
       "before": {
-        "known|/sign-in/email|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000": 10,
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000": 10,
         "client|/sign-in/email|203.0.113.7|1798711200000": 10
       },
       "after": {
-        "known|/sign-in/email|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000": 10,
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000": 10,
         "client|/sign-in/email|203.0.113.7|1798711200000": 10
       },
       "retryAfter": 2658
@@ -437,15 +805,16 @@
     {
       "name": "the reserve used up and the minute used up: the client's share spent, as without the cookie, to the minute's end",
       "budget": "/sign-in/email",
-      "tag": "azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs",
+      "tag": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg",
+      "deviceId": "uaPtIYIJneaEOqTZFKMA8A",
       "client": "203.0.113.7",
       "now": 1798708542123,
       "before": {
-        "known|/sign-in/email|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000": 10,
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000": 10,
         "global|/sign-in/email|minute|1798708560000": 20
       },
       "after": {
-        "known|/sign-in/email|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000": 10,
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000": 10,
         "client|/sign-in/email|203.0.113.7|1798711200000": 1,
         "global|/sign-in/email|minute|1798708560000": 20
       },
@@ -454,17 +823,18 @@
     {
       "name": "the cap full and the hour used up: the slot given back, the share and the minute spent, to the hour's end",
       "budget": "/sign-in/email",
-      "tag": "azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs",
+      "tag": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg",
+      "deviceId": "uaPtIYIJneaEOqTZFKMA8A",
       "client": "203.0.113.7",
       "now": 1798708542123,
       "before": {
-        "known|/sign-in/email|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000": 3,
-        "known|/sign-in/email|all|1798711200000": 200,
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000": 3,
+        "known|/sign-in/email|all|1798711200000": 40,
         "global|/sign-in/email|hour|1798711200000": 40
       },
       "after": {
-        "known|/sign-in/email|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000": 3,
-        "known|/sign-in/email|all|1798711200000": 200,
+        "known|/sign-in/email|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000": 3,
+        "known|/sign-in/email|all|1798711200000": 40,
         "client|/sign-in/email|203.0.113.7|1798711200000": 1,
         "global|/sign-in/email|minute|1798708560000": 1,
         "global|/sign-in/email|hour|1798711200000": 40
@@ -474,14 +844,15 @@
     {
       "name": "social, the reserve used up: class A on the social budget",
       "budget": "/social",
-      "tag": "azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs",
+      "tag": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg",
+      "deviceId": "uaPtIYIJneaEOqTZFKMA8A",
       "client": "203.0.113.7",
       "now": 1798708542123,
       "before": {
-        "known|/social|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000": 25
+        "known|/social|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000": 25
       },
       "after": {
-        "known|/social|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000": 25,
+        "known|/social|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000": 25,
         "client|/social|203.0.113.7|1798711200000": 1,
         "global|/social|minute|1798708560000": 1,
         "global|/social|hour|1798711200000": 1
@@ -491,16 +862,17 @@
     {
       "name": "social, the cap full: the reserve's slot given back, then class A",
       "budget": "/social",
-      "tag": "azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs",
+      "tag": "ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg",
+      "deviceId": "uaPtIYIJneaEOqTZFKMA8A",
       "client": "203.0.113.7",
       "now": 1798708542123,
       "before": {
-        "known|/social|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000": 24,
-        "known|/social|all|1798711200000": 500
+        "known|/social|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000": 24,
+        "known|/social|all|1798711200000": 100
       },
       "after": {
-        "known|/social|azAqBfdzTL7x0LXmfkY_-exTPIPGBEd3GxMIH9OBVZs|1798711200000": 24,
-        "known|/social|all|1798711200000": 500,
+        "known|/social|ESjdN61Q1-OQT_52702q2LTjZacag3hpN8wAvxQzSTg:uaPtIYIJneaEOqTZFKMA8A|1798711200000": 24,
+        "known|/social|all|1798711200000": 100,
         "client|/social|203.0.113.7|1798711200000": 1,
         "global|/social|minute|1798708560000": 1,
         "global|/social|hour|1798711200000": 1

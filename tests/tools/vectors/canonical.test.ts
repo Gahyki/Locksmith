@@ -66,7 +66,8 @@ test("equal effective settings give equal fingerprints, and the cases that say s
     ["password-google-link", "known-browser-reserves"],
     ["known-browser-reserves", "known-browser-caps"],
     ["today", "known-browser-cap-below-reserve"],
-    ["password-google-link", "known-browser-cap-default-at-most-nine-digits"],
+    ["password-google-link", "known-browser-cap-default-follows-per-hour"],
+    ["today", "known-browser-epoch-2"],
   ]) {
     assert.notEqual(by[a], by[b], `${a} and ${b}`);
   }

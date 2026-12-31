@@ -201,19 +201,24 @@ describe("owner sign-in on Postgres", { skip: !databaseUrl && !process.env.GITHU
     );
   });
 
-  test("known browsers' racing tries: one account gets exactly its reserve, and the cap exactly its number, each refused try's slot given back", async () => {
+  test("known browsers' racing tries: one account and device gets exactly its reserve, and the cap exactly its number, each refused try's slot given back", async () => {
     const hourEnd = Date.UTC(2030, 0, 1, 3);
     const now = hourEnd - 30 * 60_000;
     const counts = async () =>
       Object.fromEntries(
         (await pool?.query(`select "key", "count" from "rateLimit" where "key" like 'known|/sign-in/email|%|${hourEnd}'`))?.rows.map((row) => [row.key.split("|")[2], row.count]) ?? [],
       );
-    const [a, b, c] = ["A", "B", "C"].map((letter) => letter.repeat(43));
-    const alone = await Promise.all(Array.from({ length: 10 }, () => takeReserve(harness.scriptAuth, "/sign-in/email", { tag: a, perHour: 6, totalPerHour: 100 }, now)));
+    const [a, b, c] = ["A", "B", "C"].map((letter) => `${letter.repeat(43)}:${"D".repeat(22)}`);
+    /** One try of the account and device `pair` names. */
+    const take = (pair: string, perHour: number, totalPerHour: number) => {
+      const [tag, deviceId] = pair.split(":");
+      return takeReserve(harness.scriptAuth, "/sign-in/email", { tag, deviceId, perHour, totalPerHour }, now);
+    };
+    const alone = await Promise.all(Array.from({ length: 10 }, () => take(a, 6, 100)));
     assert.equal(alone.filter(Boolean).length, 6);
     assert.deepEqual(await counts(), { [a]: 6, all: 6 });
-    // Two more accounts race for the cap's last 4 slots: past it, every slot taken from an account's reserve goes back.
-    const tries = [b, c].flatMap((tag) => Array.from({ length: 10 }, () => ({ tag, taken: takeReserve(harness.scriptAuth, "/sign-in/email", { tag, perHour: 6, totalPerHour: 10 }, now) })));
+    // Two more accounts race for the cap's last 4 slots: past it, every slot taken from a reserve goes back.
+    const tries = [b, c].flatMap((tag) => Array.from({ length: 10 }, () => ({ tag, taken: take(tag, 6, 10) })));
     const taken = await Promise.all(tries.map(async (item) => [item.tag, await item.taken] as const));
     const of = (tag: string) => taken.filter(([owner, ok]) => owner === tag && ok).length;
     assert.equal(of(b) + of(c), 4);

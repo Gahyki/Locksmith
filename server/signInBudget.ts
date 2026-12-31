@@ -2,11 +2,12 @@ import type { IncomingHttpHeaders } from "node:http";
 import { getIP } from "@better-auth/core/utils/ip";
 import { fromNodeHeaders } from "better-auth/node";
 import type { Auth, AuthAdapter } from "./betterAuth.js";
+import type { KnownBrowser } from "./knownBrowser.js";
 
 /**
  * Requests allowed across every client in each clock minute and hour, and to one client in each clock hour.
- * With knownBrowserPerHour, an account's known browsers get that many an hour of their own first (knownBrowser.ts),
- * and all accounts' together at most knownBrowserTotalPerHour.
+ * With knownBrowserPerHour, each known browser of an account gets that many an hour of its own first (knownBrowser.ts),
+ * and all known browsers together at most knownBrowserTotalPerHour.
  */
 export type Budget = {
   perMinute: number;
@@ -15,8 +16,8 @@ export type Budget = {
   knownBrowserPerHour?: number;
   knownBrowserTotalPerHour?: number;
 };
-/** So a flood can't run enough password checks to use up Hobby's CPU allowance. */
-export const SIGN_IN_BUDGET: Budget = { perMinute: 20, perHour: 40, perClientPerHour: 10, knownBrowserPerHour: 10, knownBrowserTotalPerHour: 200 };
+/** At most perHour + knownBrowserTotalPerHour password checks an hour, 80; what one costs in CPU isn't measured. */
+export const SIGN_IN_BUDGET: Budget = { perMinute: 20, perHour: 40, perClientPerHour: 10, knownBrowserPerHour: 10, knownBrowserTotalPerHour: 40 };
 /** One count for the three registration steps, apart from sign-in's. */
 export const REGISTER_BUDGET: Budget = { perMinute: 10, perHour: 30, perClientPerHour: 8 };
 
@@ -96,18 +97,18 @@ async function giveSlot(adapter: AuthAdapter, key: string) {
   });
 }
 
-/** The tag of a known browser's account, its hourly slots and the cap on all accounts' together. */
-type Reserve = { tag: string; perHour: number; totalPerHour: number };
+/** A known browser's account tag and device, its hourly slots and the cap on all known browsers' together. */
+type Reserve = KnownBrowser & { perHour: number; totalPerHour: number };
 
 /**
- * Spends one request from the reserve that `name`'s budget keeps for the known browsers of the account `tag` names,
- * then from the cap on all its reserves, in place of the client's share and the global budget. False when either
- * refuses, with nothing of the reserve spent, so the request takes the shared budget as one without the cookie.
+ * Spends one request from the reserve that `name`'s budget keeps for one account and device, then from the cap on
+ * all its reserves, in place of the client's share and the global budget. False when either refuses, with nothing of
+ * the reserve spent, so the request takes the shared budget as one without the cookie.
  */
 export async function takeReserve(auth: Auth, name: string, reserve: Reserve, now = Date.now()) {
   const { adapter } = await auth.$context;
   const hourEnd = (Math.floor(now / HOUR) + 1) * HOUR;
-  const own = `known|${name}|${reserve.tag}|${hourEnd}`;
+  const own = `known|${name}|${reserve.tag}:${reserve.deviceId}|${hourEnd}`;
   if (!(await takeSlot(adapter, own, reserve.perHour, hourEnd))) {
     return false;
   }

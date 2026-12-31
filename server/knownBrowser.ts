@@ -1,26 +1,34 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { cookieValues } from "./cookieHeader.js";
 
-/** A browser that signed in before spends its account's own reserve (contract/CONTRACT.md, Known browsers), at the contract's defaults. */
+/** A browser that signed in before spends the reserve of its account and device (contract/CONTRACT.md, Known browsers), at the contract's defaults. */
 export const KNOWN_BROWSER_COOKIE = "known_browser";
 export const KNOWN_BROWSER_MAX_AGE_DAYS = 30;
 
+/** What signs and tags the cookie: the secret, and the epoch, which revokes every cookie of an older one. */
+export type KnownBrowserKeys = { secret: string; epoch: number };
+/** The account a valid cookie is for, as its tag, and the device it was minted on. */
+export type KnownBrowser = { tag: string; deviceId: string };
+
 const DAY = 86_400_000;
-const VALUE = /^([A-Za-z0-9_-]{43})\.([1-9][0-9]{12})$/;
+const VALUE = /^([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{22})\.([1-9][0-9]{12})\.([1-9][0-9]{0,8})$/;
 const SIGNATURE = /^[A-Za-z0-9+/]{43}=$/;
 
 const asciiLower = (email: string) => email.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
 
-/** Which account a cookie is for, under a key of its own so no tag is a cookie signature; without the secret no one can work out an email's tag. */
-export const accountTag = (secret: string, email: string) =>
-  createHmac("sha256", createHmac("sha256", secret).update("known-browser").digest()).update(asciiLower(email)).digest("base64url");
+/** Which account a cookie is for, under a key of its own for each epoch, so no tag is a cookie signature; without the secret no one can work out an email's tag. */
+export const accountTag = ({ secret, epoch }: KnownBrowserKeys, email: string) =>
+  createHmac("sha256", createHmac("sha256", secret).update(`known-browser:${epoch}`).digest()).update(asciiLower(email)).digest("base64url");
 
-/** The cookie's value, before it is signed: the account's tag and when the cookie expires. */
-export const knownBrowserValue = (secret: string, email: string, now: number) =>
-  `${accountTag(secret, email)}.${now + KNOWN_BROWSER_MAX_AGE_DAYS * DAY}`;
+/** A device id for a browser that gets a new one: 16 random bytes. */
+export const newDeviceId = () => randomBytes(16).toString("base64url");
 
-/** The tag of a valid known_browser cookie: sent once, signed with the secret, well formed and unexpired. Read with no database. */
-export function knownBrowserTag(cookieHeader: string | undefined, name: string, secret: string, now: number) {
+/** The cookie's value, before it is signed: the account's tag, the device, when the cookie expires, and the epoch. */
+export const knownBrowserValue = (keys: KnownBrowserKeys, email: string, deviceId: string, now: number) =>
+  `${accountTag(keys, email)}.${deviceId}.${now + KNOWN_BROWSER_MAX_AGE_DAYS * DAY}.${keys.epoch}`;
+
+/** The account and device of a valid known_browser cookie: sent once, signed with the secret, well formed, unexpired and of this epoch. Read with no database. */
+export function knownBrowserOf(cookieHeader: string | undefined, name: string, keys: KnownBrowserKeys, now: number): KnownBrowser | undefined {
   const sent = cookieValues(cookieHeader, name);
   // A name sent twice is no cookie.
   const cookie = sent.length === 1 ? sent[0] : "";
@@ -29,18 +37,22 @@ export function knownBrowserTag(cookieHeader: string | undefined, name: string, 
     return undefined;
   }
   const value = cookie.slice(0, dot);
-  const expected = createHmac("sha256", secret).update(value).digest();
+  const expected = createHmac("sha256", keys.secret).update(value).digest();
   if (!timingSafeEqual(Buffer.from(cookie.slice(dot + 1), "base64"), expected)) {
     return undefined;
   }
   const parts = value.match(VALUE);
-  return parts && now < Number(parts[2]) ? parts[1] : undefined;
+  return parts && now < Number(parts[3]) && parts[4] === String(keys.epoch) ? { tag: parts[1], deviceId: parts[2] } : undefined;
 }
 
-/** Whether the sign-in body's email is the tag's account. One the account email rule refuses never is: every tag is of an email it passed. */
-export function isTagOf(tag: string, secret: string, email: unknown) {
+/** Whether the email is the tag's account. One the account email rule refuses never is: every tag is of an email it passed. */
+export function isTagOf(tag: string, keys: KnownBrowserKeys, email: unknown) {
   if (typeof email !== "string") {
     return false;
   }
-  return timingSafeEqual(Buffer.from(tag), Buffer.from(accountTag(secret, email)));
+  return timingSafeEqual(Buffer.from(tag), Buffer.from(accountTag(keys, email)));
 }
+
+/** The device a mint for `email` writes: the sent cookie's when it is a valid cookie of that account, else a new one. */
+export const deviceIdToMint = (sent: KnownBrowser | undefined, keys: KnownBrowserKeys, email: string, fresh = newDeviceId) =>
+  sent !== undefined && isTagOf(sent.tag, keys, email) ? sent.deviceId : fresh();
