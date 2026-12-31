@@ -485,7 +485,7 @@
         "file"
       ],
       "type": "integer",
-      "rule": "at least 1; the requests per clock hour that one account's known browsers get on R4, in place of the client share and the global signIn budget (CONTRACT.md, Known browsers). The other budgets have no reserve",
+      "rule": "at least 1; the requests per clock hour that one account's known browsers get on R4, in place of the client share and the global signIn budget; a try past it takes those as without the cookie (CONTRACT.md, Known browsers). The other budgets have no reserve",
       "default": "routes.json budgets",
       "fingerprint": true
     },
@@ -495,8 +495,28 @@
         "file"
       ],
       "type": "integer",
-      "rule": "at least 1; the requests per clock hour that one account's known browsers get on R12, R13 and R14, in place of the client share and the global social budget (CONTRACT.md, Known browsers). The other budgets have no reserve",
+      "rule": "at least 1; the requests per clock hour that one account's known browsers get on R12, R13 and R14, in place of the client share and the global social budget; a request past it takes those as without the cookie (CONTRACT.md, Known browsers). The other budgets have no reserve",
       "default": "routes.json budgets",
+      "fingerprint": true
+    },
+    {
+      "key": "limits.signIn.knownBrowserTotalPerHour",
+      "homes": [
+        "file"
+      ],
+      "type": "integer",
+      "rule": "at least 1; the requests per clock hour that every account's signIn reserve gets together on R4; a try past it takes the client share and the global signIn budget as without the cookie, its reserve's slot given back (CONTRACT.md, Known browsers). The other budgets have no reserve",
+      "default": "5 × limits.signIn.perHour, at most 999999999",
+      "fingerprint": true
+    },
+    {
+      "key": "limits.social.knownBrowserTotalPerHour",
+      "homes": [
+        "file"
+      ],
+      "type": "integer",
+      "rule": "at least 1; the requests per clock hour that every account's social reserve gets together on R12, R13 and R14; a request past it takes the client share and the global social budget as without the cookie, its reserve's slot given back (CONTRACT.md, Known browsers). The other budgets have no reserve",
+      "default": "5 × limits.social.perHour, at most 999999999",
       "fingerprint": true
     },
     {
@@ -580,7 +600,7 @@
         "signUp",
         "social"
       ],
-      "rule": "the budgets of routes.json to switch off, each with its known-browser reserve; per-IP limits stay",
+      "rule": "the budgets of routes.json to switch off, each with its known-browser reserves and their cap; per-IP limits stay",
       "fingerprint": true
     },
     {

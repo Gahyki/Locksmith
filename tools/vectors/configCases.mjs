@@ -36,9 +36,9 @@ const LIMITS = {
   code: { perClientPerHour: 15, perHour: 60, perMinute: 10 },
   register: { perClientPerHour: 8, perHour: 30, perMinute: 10 },
   setup: { perClientPerHour: 8, perHour: 30, perMinute: 10 },
-  signIn: { knownBrowserPerHour: 10, perClientPerHour: 10, perHour: 40, perMinute: 20 },
+  signIn: { knownBrowserPerHour: 10, knownBrowserTotalPerHour: 200, perClientPerHour: 10, perHour: 40, perMinute: 20 },
   signUp: { perClientPerHour: 8, perHour: 30, perMinute: 10 },
-  social: { knownBrowserPerHour: 25, perClientPerHour: 25, perHour: 100, perMinute: 20 },
+  social: { knownBrowserPerHour: 25, knownBrowserTotalPerHour: 500, perClientPerHour: 25, perHour: 100, perMinute: 20 },
 };
 
 const MEMBER = { alerts: false, label: "Member", name: "member" };
@@ -168,12 +168,12 @@ export const CONFIG_CASES = [
         invites: { days: 7, wrongCodes: 5 },
         knownBrowser: { enabled: true, maxAgeDays: 30 },
         limits: {
-          signIn: { perMinute: 20, perHour: 40, perClientPerHour: 10, knownBrowserPerHour: 10 },
+          signIn: { perMinute: 20, perHour: 40, perClientPerHour: 10, knownBrowserPerHour: 10, knownBrowserTotalPerHour: 200 },
           register: { perMinute: 10, perHour: 30, perClientPerHour: 8 },
           code: { perMinute: 10, perHour: 60, perClientPerHour: 15 },
           setup: { perMinute: 10, perHour: 30, perClientPerHour: 8 },
           signUp: { perMinute: 10, perHour: 30, perClientPerHour: 8 },
-          social: { perMinute: 20, perHour: 100, perClientPerHour: 25, knownBrowserPerHour: 25 },
+          social: { perMinute: 20, perHour: 100, perClientPerHour: 25, knownBrowserPerHour: 25, knownBrowserTotalPerHour: 500 },
         },
       },
       env: OWNER_ENV,
@@ -327,7 +327,7 @@ export const CONFIG_CASES = [
   ),
   configCase(
     "non-defaults",
-    "The today routes with many fields away from their defaults: a consumer pool instead of the database URL (left out of the fingerprint), relaxations (sets sorted), pages, basePath, alerts, a role label, the TOTP issuer and roles, lengths, invites, two limits, and hops from the env.",
+    "The today routes with many fields away from their defaults: a consumer pool instead of the database URL (left out of the fingerprint), relaxations (sets sorted), pages, basePath, alerts, a role label, the TOTP issuer and roles, lengths, invites, two limits (the signIn reserves' cap following signIn's perHour), and hops from the env.",
     {
       file: {
         siteName: "Acme",
@@ -352,7 +352,7 @@ export const CONFIG_CASES = [
         limits: {
           ...LIMITS,
           code: { perClientPerHour: 15, perHour: 60, perMinute: 5 },
-          signIn: { knownBrowserPerHour: 10, perClientPerHour: 10, perHour: 30, perMinute: 20 },
+          signIn: { knownBrowserPerHour: 10, knownBrowserTotalPerHour: 150, perClientPerHour: 10, perHour: 30, perMinute: 20 },
         },
         network: { allowedHosts: ["acme.example"], trustProxyHops: 2 },
         pages: { afterSignIn: "/app", signIn: "/login" },
@@ -397,6 +397,61 @@ export const CONFIG_CASES = [
           ...LIMITS,
           signIn: { ...LIMITS.signIn, knownBrowserPerHour: 3 },
           social: { ...LIMITS.social, knownBrowserPerHour: 50 },
+        },
+        signIn: ["google", "password"],
+        twoFactor: totp(),
+      }),
+      both: on([...TODAY_ROUTES, ...span("R12", "R16")]),
+    },
+  ),
+  configCase(
+    "known-browser-caps",
+    "Password and Google with linking, and both reserves' caps away from their defaults; every other limit keeps its default.",
+    {
+      file: {
+        siteName: "Acme",
+        signIn: ["password", "google"],
+        google: { link: true },
+        limits: { signIn: { knownBrowserTotalPerHour: 50 }, social: { knownBrowserTotalPerHour: 1000 } },
+      },
+      env: { ...OWNER_ENV, ...GOOGLE_ENV },
+      twoFactor: { totp: {} },
+    },
+    {
+      effective: effective(WITH_OWNER, {
+        google: { ...GOOGLE, link: true },
+        limits: {
+          ...LIMITS,
+          signIn: { ...LIMITS.signIn, knownBrowserTotalPerHour: 50 },
+          social: { ...LIMITS.social, knownBrowserTotalPerHour: 1000 },
+        },
+        signIn: ["google", "password"],
+        twoFactor: totp(),
+      }),
+      both: on([...TODAY_ROUTES, ...span("R12", "R16")]),
+    },
+  ),
+  configCase(
+    "known-browser-cap-below-reserve",
+    "The signIn reserves' cap below one account's reserve is allowed: past the cap's 5 tries an hour, a known browser's try falls back to the client share and the budget, as one past a used-up reserve does.",
+    { file: { siteName: "Acme", limits: { signIn: { knownBrowserTotalPerHour: 5 } } }, env: OWNER_ENV, twoFactor: { totp: {} } },
+    { effective: effective(TODAY, { limits: { ...LIMITS, signIn: { ...LIMITS.signIn, knownBrowserTotalPerHour: 5 } } }), both: on(TODAY_ROUTES) },
+  ),
+  configCase(
+    "known-browser-cap-default-at-most-nine-digits",
+    "Each cap left out is 5 × its budget's perHour, at most 999999999: 999999995 for signIn's 199999999, and 999999999 for social's 200000000, where 5 × is ten digits.",
+    {
+      file: { siteName: "Acme", signIn: ["password", "google"], google: { link: true }, limits: { signIn: { perHour: 199999999 }, social: { perHour: 200000000 } } },
+      env: { ...OWNER_ENV, ...GOOGLE_ENV },
+      twoFactor: { totp: {} },
+    },
+    {
+      effective: effective(WITH_OWNER, {
+        google: { ...GOOGLE, link: true },
+        limits: {
+          ...LIMITS,
+          signIn: { ...LIMITS.signIn, perHour: 199999999, knownBrowserTotalPerHour: 999999995 },
+          social: { ...LIMITS.social, perHour: 200000000, knownBrowserTotalPerHour: 999999999 },
         },
         signIn: ["google", "password"],
         twoFactor: totp(),
@@ -467,6 +522,12 @@ export const CONFIG_CASES = [
     "v19-reserve-on-a-budget-without-one",
     "limits.code.knownBrowserPerHour: only signIn and social have a known-browser reserve, so the key is unknown.",
     { file: { siteName: "Acme", limits: { code: { knownBrowserPerHour: 5 } } }, env: OWNER_ENV },
+    { both: off("V19") },
+  ),
+  configCase(
+    "v19-cap-on-a-budget-without-one",
+    "limits.register.knownBrowserTotalPerHour: only signIn and social have reserves to cap, so the key is unknown.",
+    { file: { siteName: "Acme", limits: { register: { knownBrowserTotalPerHour: 100 } } }, env: OWNER_ENV },
     { both: off("V19") },
   ),
   configCase(
@@ -656,6 +717,24 @@ export const CONFIG_CASES = [
     "v14-social-reserve-ten-digits",
     "limits.social.knownBrowserPerHour with ten digits fails the integer rule.",
     { file: { siteName: "Acme", limits: { social: { knownBrowserPerHour: 3000000000 } } }, env: OWNER_ENV },
+    { both: off("V14") },
+  ),
+  configCase(
+    "v14-sign-in-cap-0",
+    "limits.signIn.knownBrowserTotalPerHour below 1.",
+    { file: { siteName: "Acme", limits: { signIn: { knownBrowserTotalPerHour: 0 } } }, env: OWNER_ENV },
+    { both: off("V14") },
+  ),
+  configCase(
+    "v14-social-cap-ten-digits",
+    "limits.social.knownBrowserTotalPerHour with ten digits fails the integer rule, though a default of 5 × perHour is never more than 999999999.",
+    { file: { siteName: "Acme", limits: { social: { knownBrowserTotalPerHour: 1000000000 } } }, env: OWNER_ENV },
+    { both: off("V14") },
+  ),
+  configCase(
+    "v14-cap-fraction",
+    "200.0 in the file: the integer rule reads the number's text.",
+    { file: { siteName: "Acme", limits: { signIn: { knownBrowserTotalPerHour: 200 } } }, fileText: '{"siteName":"Acme","limits":{"signIn":{"knownBrowserTotalPerHour":200.0}}}', env: OWNER_ENV },
     { both: off("V14") },
   ),
   configCase(

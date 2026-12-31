@@ -454,7 +454,7 @@
   "perIpPrune": "On a reset, every rateLimit row with lastRequest < now - W is deleted, W = max(10, 60, every perIp window here), in seconds.",
   "classes": {
     "description": "Each route class's order of limits, as CONTRACT.md (Budgets and keys, Orders) writes it. In each class a refusal at one step spends nothing at the later ones.",
-    "A": "client share → global budget → per-IP limit. A request on a known browser's reserve (Known browsers) takes the reserve → per-IP limit instead, and spends no client share and no global budget.",
+    "A": "client share → global budget → per-IP limit. A request with a known browser's cookie (Known browsers) takes the account's reserve → the reserves' cap → per-IP limit instead, and spends no client share and no global budget. When the reserve or the cap refuses, it takes client share → global budget → per-IP limit, as without the cookie, and spends nothing of the reserve: a cap refusal gives the reserve's slot back.",
     "B": "the cookie signature, the per-IP limit, the pending row and one of its tries, then client share → code budget; a share or budget refusal gives the try back.",
     "C": "the cookie signature, the per-IP limit, client share → setup budget, then the row, one try, the code, and only after a right code the transaction. R15 has no budget: cookie, per-IP limit, then its row."
   },

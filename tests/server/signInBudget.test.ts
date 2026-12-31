@@ -5,7 +5,7 @@ import type { Auth } from "../../server/betterAuth.js";
 import { type Budget, REGISTER_BUDGET, SIGN_IN_BUDGET, takeBudget, takeReserve } from "../../server/signInBudget.js";
 
 type Row = { key: string; count: number; lastRequest: number };
-type Where = { field: string; value: unknown }[];
+type Where = { field: string; value: unknown; operator?: "lt" | "gt" }[];
 const NOW = Date.UTC(2026, 11, 13) + 30_700;
 const MINUTE_END = Date.UTC(2026, 11, 13, 0, 1);
 const HOUR_END = Date.UTC(2026, 11, 13, 1);
@@ -26,15 +26,17 @@ function racingAuth(race?: "after-update" | "before-create") {
     return true;
   };
   const adapter = {
-    incrementOne: async ({ where }: { where: Where }) => {
-      const [key, max] = [where[0].value, where[1].value];
-      const row = rows.find((candidate) => candidate.key === key && candidate.count < (max as number));
+    incrementOne: async ({ where, increment }: { where: Where; increment: { count: number } }) => {
+      const [key, guard] = where;
+      const row = rows.find(
+        (candidate) => candidate.key === key.value && (guard.operator === "gt" ? candidate.count > (guard.value as number) : candidate.count < (guard.value as number)),
+      );
       if (row) {
-        row.count += 1;
+        row.count += increment.count;
         return row;
       }
       if (race === "after-update") {
-        otherInstance(key as string);
+        otherInstance(key.value as string);
       }
       return null;
     },
@@ -178,33 +180,62 @@ test("the share comes before the global budget: a global refusal has spent the c
   assert.equal(count("global|/sign-in/email|hour|"), 1);
 });
 
-test("the app's budgets are the contract's numbers, the sign-in reserve included", async () => {
+test("the app's budgets are the contract's numbers, the sign-in reserve and its cap included", async () => {
   const { budgets } = JSON.parse(await readFile(new URL("../../contract/routes.json", import.meta.url), "utf8"));
+  const { options } = JSON.parse(await readFile(new URL("../../contract/config/options.json", import.meta.url), "utf8"));
+  const defaultOf = (key: string) => options.find((option: { key: string }) => option.key === key).default;
   const numbers = ({ perMinute, perHour, perClientPerHour, knownBrowserPerHour }: Budget) => ({
     perMinute,
     perHour,
     perClientPerHour,
-    ...(knownBrowserPerHour === undefined ? {} : { knownBrowserPerHour }),
+    ...(knownBrowserPerHour === undefined ? {} : { knownBrowserPerHour, knownBrowserTotalPerHour: Math.min(5 * perHour, 999_999_999) }),
   });
+  assert.equal(defaultOf("limits.signIn.knownBrowserTotalPerHour"), "5 × limits.signIn.perHour, at most 999999999");
   assert.deepEqual(SIGN_IN_BUDGET, numbers(budgets.signIn));
   assert.deepEqual(REGISTER_BUDGET, numbers(budgets.register));
-  assert.deepEqual(SIGN_IN_BUDGET, { perMinute: 20, perHour: 40, perClientPerHour: 10, knownBrowserPerHour: 10 });
+  assert.deepEqual(SIGN_IN_BUDGET, { perMinute: 20, perHour: 40, perClientPerHour: 10, knownBrowserPerHour: 10, knownBrowserTotalPerHour: 200 });
   assert.deepEqual(REGISTER_BUDGET, { perMinute: 10, perHour: 30, perClientPerHour: 8 });
 });
 
-test("a reserve counts in the account's own row for the clock hour, and spends no share or global budget", async () => {
+const T = "T".repeat(43);
+const U = "U".repeat(43);
+
+test("a reserve counts in the account's own row, then in the cap on every account's reserve, for the clock hour", async () => {
   const { rows, auth } = racingAuth();
-  const tag = "T".repeat(43);
-  assert.equal(await takeReserve(auth, "/sign-in/email", 2, tag, NOW), undefined);
-  assert.equal(await takeReserve(auth, "/sign-in/email", 2, tag, NOW), undefined);
-  assert.equal(await takeReserve(auth, "/sign-in/email", 2, tag, NOW), 60 * 60 - 30);
-  assert.equal(await takeReserve(auth, "/sign-in/email", 2, "U".repeat(43), NOW), undefined);
+  const reserve = { perHour: 2, totalPerHour: 3 };
+  assert.equal(await takeReserve(auth, "/sign-in/email", { ...reserve, tag: T }, NOW), true);
+  assert.equal(await takeReserve(auth, "/sign-in/email", { ...reserve, tag: T }, NOW), true);
+  // Past its own reserve, an account spends none of the cap.
+  assert.equal(await takeReserve(auth, "/sign-in/email", { ...reserve, tag: T }, NOW), false);
+  assert.equal(await takeReserve(auth, "/sign-in/email", { ...reserve, tag: U }, NOW), true);
+  // Past the cap, the account's slot is given back.
+  assert.equal(await takeReserve(auth, "/sign-in/email", { ...reserve, tag: U }, NOW), false);
   assert.deepEqual(
     rows.map((row) => [row.key, row.count, row.lastRequest]),
     [
-      [`known|/sign-in/email|${tag}|${HOUR_END}`, 2, HOUR_END],
-      [`known|/sign-in/email|${"U".repeat(43)}|${HOUR_END}`, 1, HOUR_END],
+      [`known|/sign-in/email|${T}|${HOUR_END}`, 2, HOUR_END],
+      [`known|/sign-in/email|all|${HOUR_END}`, 3, HOUR_END],
+      [`known|/sign-in/email|${U}|${HOUR_END}`, 1, HOUR_END],
     ],
   );
-  assert.equal(await takeReserve(auth, "/sign-in/email", 2, tag, HOUR_END), undefined);
+  assert.equal(await takeReserve(auth, "/sign-in/email", { ...reserve, tag: U }, HOUR_END), true);
+  assert.deepEqual(
+    rows.slice(3).map((row) => [row.key, row.count]),
+    [
+      [`known|/sign-in/email|${U}|${HOUR_END + 60 * 60_000}`, 1],
+      [`known|/sign-in/email|all|${HOUR_END + 60 * 60_000}`, 1],
+    ],
+  );
+});
+
+test("a cap of 0 takes no try: each gives its reserve's slot back, and a reserve of 0 never reaches the cap", async () => {
+  const { rows, auth } = racingAuth();
+  for (let request = 0; request < 3; request += 1) assert.equal(await takeReserve(auth, "/social", { perHour: 2, totalPerHour: 0, tag: T }, NOW), false);
+  assert.deepEqual(
+    rows.map((row) => [row.key, row.count]),
+    [[`known|/social|${T}|${HOUR_END}`, 0]],
+  );
+  const none = racingAuth();
+  assert.equal(await takeReserve(none.auth, "/social", { perHour: 0, totalPerHour: 5, tag: T }, NOW), false);
+  assert.deepEqual(none.rows, []);
 });

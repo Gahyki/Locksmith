@@ -5,9 +5,9 @@ import { after, before, describe, test } from "node:test";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { parseAuthConfig } from "../../server/authConfig.js";
 import { createApp } from "../../server/app.js";
-import { createAuth } from "../../server/betterAuth.js";
+import { type Auth, createAuth } from "../../server/betterAuth.js";
 import { accountTag, isTagOf, KNOWN_BROWSER_MAX_AGE_DAYS, knownBrowserTag, knownBrowserValue } from "../../server/knownBrowser.js";
-import { type Budget, HOUR, SIGN_IN_BUDGET } from "../../server/signInBudget.js";
+import { type Budget, HOUR, SIGN_IN_BUDGET, takeReserve } from "../../server/signInBudget.js";
 import { createOwner } from "../../scripts/ownerSetup.js";
 import { startApiServer } from "../helpers/apiServer.js";
 import { authEnv, cookieHeader, cookiesOf, emptyMemoryDb, ORIGIN, OWNER_EMAIL, OWNER_PASSWORD, totpCode } from "../helpers/authHarness.js";
@@ -51,6 +51,21 @@ const withoutCookieValues = ({ status, headers, setCookies, body }: Awaited<Retu
   body,
 });
 
+/** The rateLimit keys this server counts a known browser's try against, in the order it takes them. */
+async function reserveKeys(name: string, tag: string, now: number) {
+  const keys: string[] = [];
+  const adapter = {
+    incrementOne: async () => null,
+    findMany: async () => [],
+    create: async ({ data }: { data: { key: string } }) => {
+      keys.push(data.key);
+      return data;
+    },
+  };
+  assert.equal(await takeReserve({ $context: Promise.resolve({ adapter }) } as unknown as Auth, name, { tag, perHour: 1, totalPerHour: 1 }, now), true);
+  return keys;
+}
+
 test("this server writes and reads the contract's known-browser vectors, with the contract's defaults", async () => {
   const { secret, name, minted, cases } = vectors;
   for (const item of minted) {
@@ -61,9 +76,8 @@ test("this server writes and reads the contract's known-browser vectors, with th
   }
   for (const item of cases) {
     const tag = knownBrowserTag(item.cookieHeader, name, secret, item.now);
-    const hourEnd = (Math.floor(item.now / HOUR) + 1) * HOUR;
-    assert.equal(tag === undefined ? null : `known|/social|${tag}|${hourEnd}`, item.social, item.name);
-    assert.equal(tag !== undefined && isTagOf(tag, secret, item.email) ? `known|/sign-in/email|${tag}|${hourEnd}` : null, item.signIn, item.name);
+    assert.deepEqual(tag === undefined ? null : await reserveKeys("/social", tag, item.now), item.social, item.name);
+    assert.deepEqual(tag !== undefined && isTagOf(tag, secret, item.email) ? await reserveKeys("/sign-in/email", tag, item.now) : null, item.signIn, item.name);
   }
   assert.ok(!isTagOf(minted[0].tag, secret, undefined));
   const { options } = JSON.parse(await readFile(new URL("../../contract/config/options.json", import.meta.url), "utf8"));
@@ -72,8 +86,8 @@ test("this server writes and reads the contract's known-browser vectors, with th
 
 describe("a known browser", () => {
   const db = emptyMemoryDb();
-  // Four clients use up the hour: the contract's shape, in small numbers.
-  const budget: Budget = { perMinute: 1_000, perHour: 8, perClientPerHour: 2, knownBrowserPerHour: 5 };
+  // Four clients use up the hour, and two accounts' reserves the cap: the contract's shape, in small numbers.
+  const budget: Budget = { perMinute: 1_000, perHour: 8, perClientPerHour: 2, knownBrowserPerHour: 5, knownBrowserTotalPerHour: 6 };
   let harness: RegistrationApi;
   let ownerURI: string;
   let member: Awaited<ReturnType<RegistrationApi["register"]>>;
@@ -86,11 +100,11 @@ describe("a known browser", () => {
   const attempt = (email: string, password = WRONG, cookie?: string, address = freshIp()) =>
     harness.post("/sign-in/email", { email, password }, { cookie, ip: address });
   /** Password and TOTP from one browser: the code step's answer and the browser's cookies after it. */
-  const signInFully = async (cookie?: string, address = freshIp()) => {
-    const first = await attempt(OWNER_EMAIL, OWNER_PASSWORD, cookie, address);
+  const signInFully = async (cookie?: string, address = freshIp(), account = { email: OWNER_EMAIL, password: OWNER_PASSWORD, totpURI: ownerURI }) => {
+    const first = await attempt(account.email, account.password, cookie, address);
     assert.equal(first.status, 200);
     const pending = cookieHeader(cookiesOf(first));
-    const second = await harness.post(TOTP, { code: totpCode(ownerURI) }, { cookie: [pending, cookie].filter(Boolean).join("; "), ip: address });
+    const second = await harness.post(TOTP, { code: totpCode(account.totpURI) }, { cookie: [pending, cookie].filter(Boolean).join("; "), ip: address });
     assert.equal(second.status, 200);
     return second;
   };
@@ -103,6 +117,11 @@ describe("a known browser", () => {
     assert.equal((await attempt(OWNER_EMAIL)).status, 429);
   };
   const ownTag = () => accountTag(harness.config.secret, OWNER_EMAIL);
+  const hourEndAt = (at: number) => (Math.floor(at / HOUR) + 1) * HOUR;
+  const shareOf = (address: string) => count(db, `client|/sign-in/email|${address}|${hourEndAt(Date.now())}`);
+  const globalHour = () => count(db, `global|/sign-in/email|hour|${hourEndAt(Date.now())}`);
+  const reserveOf = (tag: string) => count(db, `known|/sign-in/email|${tag}|${hourEndAt(Date.now())}`);
+  const cap = () => count(db, `known|/sign-in/email|all|${hourEndAt(Date.now())}`);
 
   before(async () => {
     harness = await startRegistrationApi(memoryAdapter(db), { signInBudget: budget });
@@ -123,10 +142,13 @@ describe("a known browser", () => {
     assert.equal(stranger.headers.get("x-retry-after"), String(Math.ceil((HOUR_END - NOW) / 1000)));
     const signedIn = await signInFully(known, address);
     assert.equal((await harness.me(cookieHeader(cookiesOf(signedIn)))).status, 200);
-    // The try came from the account's reserve: the global hour and the client's share didn't move.
+    // The try came from the account's reserve and the cap: the global hour and the client's share didn't move.
     assert.equal(count(db, global), 8);
     assert.equal(count(db, `client|/sign-in/email|${address}|${HOUR_END}`), 1);
-    assert.deepEqual(keysLike(db, "known|"), [[`known|/sign-in/email|${ownTag()}|${HOUR_END}`, 1]]);
+    assert.deepEqual(keysLike(db, "known|"), [
+      [`known|/sign-in/email|${ownTag()}|${HOUR_END}`, 1],
+      [`known|/sign-in/email|all|${HOUR_END}`, 1],
+    ]);
   });
 
   test("doesn't help a try for another account: that one takes the shared budget, as with no cookie", async (t) => {
@@ -145,27 +167,65 @@ describe("a known browser", () => {
     assert.equal((await attempt(OWNER_EMAIL, OWNER_PASSWORD, known)).status, 200);
   });
 
-  test("has a reserve of its own: past it, the budget's 429 and wait, logged apart, until the clock hour ends", async (t) => {
+  test("past its reserve, takes the shared path as a browser without the cookie: it signs in while that has room, then gets its 429", async (t) => {
     t.mock.timers.enable({ apis: ["Date"], now: NOW + 2 * HOUR });
     const known = knownCookie(await signInFully());
-    const reserve = `known|/sign-in/email|${ownTag()}|${HOUR_END + 2 * HOUR}`;
-    assert.equal(count(db, reserve), undefined);
-    for (let request = 0; request < 5; request += 1) assert.equal((await attempt(OWNER_EMAIL, WRONG, known)).status, 401);
-    assert.equal(count(db, reserve), 5);
+    assert.equal(reserveOf(ownTag()), undefined);
+    const spentGlobal = globalHour();
+    for (let request = 0; request < 5; request += 1) {
+      const address = freshIp();
+      assert.equal((await attempt(OWNER_EMAIL, WRONG, known, address)).status, 401);
+      // A try on the reserve spends no share and no global budget.
+      assert.equal(shareOf(address), undefined);
+    }
+    assert.equal(globalHour(), spentGlobal);
+    assert.deepEqual([reserveOf(ownTag()), cap()], [5, 5]);
     // Past Better Auth's longest window, so its clean-up runs; the reserve's count must survive it.
     t.mock.timers.tick(2 * 60_000);
-    const refused = await attempt(OWNER_EMAIL, OWNER_PASSWORD, known);
-    assert.equal(refused.status, 429);
-    assert.equal(refused.headers.get("x-retry-after"), String(Math.ceil((HOUR_END + 2 * HOUR - (NOW + 2 * HOUR + 120_000)) / 1000)));
+    const address = freshIp();
+    const fellBack = await attempt(OWNER_EMAIL, OWNER_PASSWORD, known, address);
+    assert.equal(fellBack.status, 200);
+    assert.deepEqual([shareOf(address), globalHour()], [1, (spentGlobal ?? 0) + 1]);
+    // An account past its own reserve spends none of the cap.
+    assert.deepEqual([reserveOf(ownTag()), cap()], [5, 5]);
     await flood();
-    assert.deepEqual(await refused.json(), await (await attempt(OWNER_EMAIL)).json());
+    const refused = await seen(await attempt(OWNER_EMAIL, OWNER_PASSWORD, known));
+    const stranger = await seen(await attempt(OWNER_EMAIL, OWNER_PASSWORD));
+    assert.equal(refused.status, 429);
+    assert.deepEqual(refused, stranger);
+    assert.equal(refused.headers.find(([name]) => name === "x-retry-after")?.[1], String(Math.ceil((HOUR_END + 2 * HOUR - Date.now()) / 1000)));
     const logged = (db.authEvent as unknown as Row[]).filter((row) => row.status === 429).map((row) => row.code);
-    assert.ok(logged.includes("KNOWN_BROWSER_RESERVE") && logged.includes("SIGN_IN_BUDGET"), logged.join(" "));
+    assert.deepEqual([...new Set(logged)], ["SIGN_IN_BUDGET"]);
     t.mock.timers.setTime(HOUR_END + 2 * HOUR);
     assert.equal((await attempt(OWNER_EMAIL, WRONG, known)).status, 401);
+    assert.deepEqual([reserveOf(ownTag()), cap()], [1, 1]);
   });
 
-  test("still meets the per-IP limit after its reserve, and the reserve counts the try the limit refuses", async (t) => {
+  test("past the cap on every account's reserve, takes the shared path, and gives its own reserve's slot back", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: NOW + 4 * HOUR });
+    const owner = knownCookie(await signInFully());
+    const memberTag = accountTag(harness.config.secret, member.email);
+    const memberKnown = knownCookie(await signInFully(undefined, freshIp(), member));
+    for (let request = 0; request < 5; request += 1) assert.equal((await attempt(OWNER_EMAIL, WRONG, owner)).status, 401);
+    assert.equal((await attempt(member.email, WRONG, memberKnown)).status, 401);
+    assert.deepEqual([reserveOf(ownTag()), reserveOf(memberTag), cap()], [5, 1, 6]);
+    const spentGlobal = globalHour() ?? 0;
+    for (const password of [WRONG, member.password]) {
+      const address = freshIp();
+      assert.equal((await attempt(member.email, password, memberKnown, address)).status, password === WRONG ? 401 : 200);
+      assert.equal(shareOf(address), 1);
+    }
+    assert.equal(globalHour(), spentGlobal + 2);
+    // The member's reserve has room, but the cap has none: each try gave its slot back.
+    assert.deepEqual([reserveOf(ownTag()), reserveOf(memberTag), cap()], [5, 1, 6]);
+    await flood();
+    const refused = await seen(await attempt(member.email, member.password, memberKnown));
+    assert.equal(refused.status, 429);
+    assert.deepEqual(refused, await seen(await attempt(member.email, member.password)));
+    assert.deepEqual([reserveOf(ownTag()), reserveOf(memberTag), cap()], [5, 1, 6]);
+  });
+
+  test("still meets the per-IP limit after its reserve, and the reserve and the cap count the try the limit refuses", async (t) => {
     t.mock.timers.enable({ apis: ["Date"], now: NOW + 5 * HOUR });
     const known = knownCookie(await signInFully());
     const address = freshIp();
@@ -174,13 +234,14 @@ describe("a known browser", () => {
     assert.equal(limited.status, 429);
     assert.equal(limited.headers.get("x-retry-after"), "10");
     assert.equal(count(db, `${address}|/sign-in/email`), 3);
-    assert.equal(count(db, `known|/sign-in/email|${ownTag()}|${HOUR_END + 5 * HOUR}`), 4);
+    assert.deepEqual([reserveOf(ownTag()), cap()], [4, 4]);
+    assert.equal(shareOf(address), undefined);
   });
 });
 
 describe("a cookie that isn't a valid known browser of the body's account", () => {
   const db = emptyMemoryDb();
-  const budget: Budget = { perMinute: 1_000, perHour: 1_000, perClientPerHour: 1_000, knownBrowserPerHour: 1_000 };
+  const budget: Budget = { perMinute: 1_000, perHour: 1_000, perClientPerHour: 1_000, knownBrowserPerHour: 1_000, knownBrowserTotalPerHour: 1_000 };
   let harness: RegistrationApi;
   let ownerURI: string;
   let ip = 0;
@@ -232,7 +293,7 @@ describe("a cookie that isn't a valid known browser of the body's account", () =
     t.mock.timers.setTime(expiresAt - 1);
     assert.equal((await harness.post("/sign-in/email", { email: OWNER_EMAIL, password: WRONG }, { cookie, ip: freshIp() })).status, 401);
     const reserveKeys = keysLike(db, "known|");
-    assert.equal(reserveKeys.length, 1);
+    assert.deepEqual(reserveKeys.map(([, n]) => n), [1, 1]);
     t.mock.timers.setTime(expiresAt);
     const address = freshIp();
     const sent = await seen(await harness.post("/sign-in/email", { email: OWNER_EMAIL, password: WRONG }, { cookie, ip: address }));
@@ -344,7 +405,8 @@ describe("the known-browser cookie", () => {
       const line = knownLine(second, "__Secure-better-auth.known_browser") ?? "";
       assert.match(line, /; Max-Age=2592000; Path=\/; HttpOnly; Secure; SameSite=Lax$/);
       assert.equal((await https.post("/sign-in/email", { email: OWNER_EMAIL, password: WRONG }, { origin: site, cookie: line.split(";")[0] })).status, 401);
-      assert.equal(keysLike(httpsDb, "known|").length, 1);
+      // The account's reserve and the cap, one try each.
+      assert.deepEqual(keysLike(httpsDb, "known|").map(([, n]) => n), [1, 1]);
     } finally {
       await https.api.close();
     }
@@ -363,22 +425,28 @@ describe("the known-browser cookie", () => {
       const { totpURI } = await listed.setUpOwner();
       const { second } = await listed.signIn(OWNER_EMAIL, OWNER_PASSWORD, { path: TOTP, code: totpCode(totpURI) });
       assert.equal((await listed.post("/sign-in/email", { email: OWNER_EMAIL, password: WRONG }, { cookie: knownCookie(second) })).status, 401);
-      assert.equal(keysLike(listedDb, "known|").length, 1);
+      // The account's reserve and the cap, one try each.
+      assert.deepEqual(keysLike(listedDb, "known|").map(([, n]) => n), [1, 1]);
     } finally {
       await listed.api.close();
     }
   });
 });
 
-test("the app's own reserve is 10 tries an hour per account, in the contract's key, apart from the global hour", async (t) => {
+test("the app's own reserve is 10 tries an hour per account and its cap 200 across accounts, in the contract's keys; past either, the shared budget", async (t) => {
   const db = emptyMemoryDb();
   const env = authEnv();
   t.mock.timers.enable({ apis: ["Date"], now: NOW });
   const secret = env.BETTER_AUTH_SECRET ?? "";
   const tag = accountTag(secret, OWNER_EMAIL);
-  (db.rateLimit as unknown[]).push(
-    { id: "hour", key: `global|/sign-in/email|hour|${HOUR_END}`, count: 40, lastRequest: HOUR_END },
-    { id: "reserve", key: `known|/sign-in/email|${tag}|${HOUR_END}`, count: 9, lastRequest: HOUR_END },
+  const reserve = `known|/sign-in/email|${tag}|${HOUR_END}`;
+  const cap = `known|/sign-in/email|all|${HOUR_END}`;
+  const global = `global|/sign-in/email|hour|${HOUR_END}`;
+  const rows = db.rateLimit as unknown as { id: string; key: string; count: number; lastRequest: number }[];
+  rows.push(
+    { id: "hour", key: global, count: 40, lastRequest: HOUR_END },
+    { id: "reserve", key: reserve, count: 9, lastRequest: HOUR_END },
+    { id: "cap", key: cap, count: 198, lastRequest: HOUR_END },
   );
   const settings = parseAuthConfig(env);
   assert.ok("config" in settings);
@@ -394,12 +462,26 @@ test("the app's own reserve is 10 tries an hour per account, in the contract's k
         headers: { "content-type": "application/json", origin: ORIGIN, "x-forwarded-for": ip, ...(withCookie ? { cookie } : {}) },
         body: JSON.stringify({ email: OWNER_EMAIL, password: WRONG }),
       });
+    const retryAfter = String(Math.ceil((HOUR_END - NOW) / 1000));
     assert.equal((await send("198.51.100.20", false)).status, 429);
     assert.equal((await send("198.51.100.21", true)).status, 401);
-    const refused = await send("198.51.100.22", true);
-    assert.equal(refused.status, 429);
-    assert.equal(refused.headers.get("x-retry-after"), String(Math.ceil((HOUR_END - NOW) / 1000)));
-    assert.equal(count(db, `known|/sign-in/email|${tag}|${HOUR_END}`), 10);
+    assert.deepEqual([count(db, reserve), count(db, cap)], [10, 199]);
+    // The reserve is used up: the try is one without the cookie, and the global hour is full.
+    const pastReserve = await send("198.51.100.22", true);
+    assert.deepEqual([pastReserve.status, pastReserve.headers.get("x-retry-after")], [429, retryAfter]);
+    assert.deepEqual([count(db, reserve), count(db, cap), count(db, `client|/sign-in/email|198.51.100.22|${HOUR_END}`)], [10, 199, 1]);
+    const own = rows.find((row) => row.key === reserve);
+    assert.ok(own);
+    own.count = 0;
+    assert.equal((await send("198.51.100.23", true)).status, 401);
+    assert.deepEqual([count(db, reserve), count(db, cap)], [1, 200]);
+    // The cap is used up: the reserve's slot goes back, and the try takes the shared budget.
+    const pastCap = await send("198.51.100.24", true);
+    assert.deepEqual([pastCap.status, pastCap.headers.get("x-retry-after")], [429, retryAfter]);
+    assert.deepEqual([count(db, reserve), count(db, cap), count(db, global)], [1, 200, 40]);
+    rows.splice(rows.findIndex((row) => row.key === global), 1);
+    assert.equal((await send("198.51.100.25", true)).status, 401);
+    assert.deepEqual([count(db, reserve), count(db, cap), count(db, global), count(db, `client|/sign-in/email|198.51.100.25|${HOUR_END}`)], [1, 200, 1, 1]);
   } finally {
     await api.close();
   }

@@ -64,6 +64,9 @@ test("equal effective settings give equal fingerprints, and the cases that say s
     ["today", "known-browser-off"],
     ["known-browser-max-age-1", "known-browser-max-age-400"],
     ["password-google-link", "known-browser-reserves"],
+    ["known-browser-reserves", "known-browser-caps"],
+    ["today", "known-browser-cap-below-reserve"],
+    ["password-google-link", "known-browser-cap-default-at-most-nine-digits"],
   ]) {
     assert.notEqual(by[a], by[b], `${a} and ${b}`);
   }

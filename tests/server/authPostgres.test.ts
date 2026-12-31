@@ -8,7 +8,7 @@ import { createInvite } from "../../server/inviteStore.js";
 import { REGISTER_START_PATH } from "../../server/registrationContract.js";
 import { decryptTotpSecret } from "../../server/totpSecret.js";
 import { resetOwner, UNREADABLE_SECRET_STOP } from "../../scripts/ownerSetup.js";
-import { takeBudget } from "../../server/signInBudget.js";
+import { takeBudget, takeReserve } from "../../server/signInBudget.js";
 import { SITE_NAME } from "../../server/site.js";
 import {
   authEnv,
@@ -199,6 +199,25 @@ describe("owner sign-in on Postgres", { skip: !databaseUrl && !process.env.GITHU
         ["global", 10],
       ],
     );
+  });
+
+  test("known browsers' racing tries: one account gets exactly its reserve, and the cap exactly its number, each refused try's slot given back", async () => {
+    const hourEnd = Date.UTC(2030, 0, 1, 3);
+    const now = hourEnd - 30 * 60_000;
+    const counts = async () =>
+      Object.fromEntries(
+        (await pool?.query(`select "key", "count" from "rateLimit" where "key" like 'known|/sign-in/email|%|${hourEnd}'`))?.rows.map((row) => [row.key.split("|")[2], row.count]) ?? [],
+      );
+    const [a, b, c] = ["A", "B", "C"].map((letter) => letter.repeat(43));
+    const alone = await Promise.all(Array.from({ length: 10 }, () => takeReserve(harness.scriptAuth, "/sign-in/email", { tag: a, perHour: 6, totalPerHour: 100 }, now)));
+    assert.equal(alone.filter(Boolean).length, 6);
+    assert.deepEqual(await counts(), { [a]: 6, all: 6 });
+    // Two more accounts race for the cap's last 4 slots: past it, every slot taken from an account's reserve goes back.
+    const tries = [b, c].flatMap((tag) => Array.from({ length: 10 }, () => ({ tag, taken: takeReserve(harness.scriptAuth, "/sign-in/email", { tag, perHour: 6, totalPerHour: 10 }, now) })));
+    const taken = await Promise.all(tries.map(async (item) => [item.tag, await item.taken] as const));
+    const of = (tag: string) => taken.filter(([owner, ok]) => owner === tag && ok).length;
+    assert.equal(of(b) + of(c), 4);
+    assert.deepEqual(await counts(), { [a]: 6, [b]: of(b), [c]: of(c), all: 10 });
   });
 
   test("a reset deletes the owner's rows, keeps the sign-in log, and sets the account up again", async () => {

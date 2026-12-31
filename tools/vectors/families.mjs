@@ -130,7 +130,7 @@ export async function cookieSignatureVectors() {
   };
 }
 
-/** The known_browser cookie: an account's tag and an expiry, signed as every cookie is, and the reserve key each request gets from it. */
+/** The known_browser cookie: an account's tag and an expiry, signed as every cookie is, and the reserve and cap keys each request gets from it. */
 export async function knownBrowserVectors() {
   const otherSecret = "contract-vector-other-secret-0123456789";
   const name = "__Secure-acme.known_browser";
@@ -148,8 +148,8 @@ export async function knownBrowserVectors() {
   }
   const [owner, member] = minted;
   const now = mintedAt + day;
-  /** @param {string} budget @param {string} tag @param {number} at */
-  const key = (budget, tag, at) => `known|${budget}|${tag}|${(Math.floor(at / hour) + 1) * hour}`;
+  /** The account's reserve, then the cap on every reserve of the budget. @param {string} budget @param {string} tag @param {number} at */
+  const key = (budget, tag, at) => [tag, "all"].map((owner) => `known|${budget}|${owner}|${(Math.floor(at / hour) + 1) * hour}`);
   /** @param {string} cookie */
   const sent = (cookie) => `${name}=${cookie}`;
   const valid = { signIn: key("/sign-in/email", owner.tag, now), social: key("/social", owner.tag, now) };
@@ -213,7 +213,7 @@ export async function knownBrowserVectors() {
   }
   return {
     description:
-      "The known_browser cookie (CONTRACT.md, Known browsers). tag = base64url-nopad(HMAC-SHA256(K, UTF-8 email)) with K = HMAC-SHA256(UTF-8 secret, UTF-8 \"known-browser\"), the tag's own key, email being the account's email ASCII-lowercased; value = tag + \".\" + expiresAt, expiresAt being the mint time plus maxAgeDays × 86400000, in epoch milliseconds; cookie is the value signed as cookie-signature.json describes, set with Max-Age = maxAgeDays × 86400. minted is what a writer sets for each account. A reader takes the cookie only when the Cookie header names it exactly once, its value read as better-call reads one (trimmed; cut by its first and last character when it starts with a double quote; percent-decoded, a + kept as a +, when that decodes, else kept as sent, never an error), its signature verifies, its value matches valuePattern and now < expiresAt. Then signIn is the key R4 counts the try against when the body's email, ASCII-lowercased, has the cookie's tag, else null (class A: the client share and the budget); social is the key R12, R13 and R14 count against, whichever account the tag is. A key is known|<budget key>|<tag>|<hourEndMs>, hourEndMs being the end of now's clock hour. name is the cookie's name on an https site whose cookiePrefix is acme.",
+      "The known_browser cookie (CONTRACT.md, Known browsers). tag = base64url-nopad(HMAC-SHA256(K, UTF-8 email)) with K = HMAC-SHA256(UTF-8 secret, UTF-8 \"known-browser\"), the tag's own key, email being the account's email ASCII-lowercased; value = tag + \".\" + expiresAt, expiresAt being the mint time plus maxAgeDays × 86400000, in epoch milliseconds; cookie is the value signed as cookie-signature.json describes, set with Max-Age = maxAgeDays × 86400. minted is what a writer sets for each account. A reader takes the cookie only when the Cookie header names it exactly once, its value read as better-call reads one (trimmed; cut by its first and last character when it starts with a double quote; percent-decoded, a + kept as a +, when that decodes, else kept as sent, never an error), its signature verifies, its value matches valuePattern and now < expiresAt. Then signIn is the keys R4 counts the try against when the body's email, ASCII-lowercased, has the cookie's tag, else null (class A: the client share and the budget); social is the keys R12, R13 and R14 count against, whichever account the tag is. The keys are in the order they are taken: the account's reserve, known|<budget key>|<tag>|<hourEndMs>, then the cap on all the budget's reserves, known|<budget key>|all|<hourEndMs>, hourEndMs being the end of now's clock hour. A try either can't take counts against class A's keys as one without the cookie does, and one the cap refuses gives the reserve's slot back first. name is the cookie's name on an https site whose cookiePrefix is acme.",
     secret: SECRET,
     otherSecret,
     name,

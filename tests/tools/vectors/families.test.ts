@@ -97,9 +97,9 @@ test("cookie signature: a Better Auth endpoint reads every accepted value and re
 const knownBrowserTagOf = (secret: string, email: string) =>
   createHmac("sha256", createHmac("sha256", secret).update("known-browser").digest()).update(email).digest("base64url");
 
-type KnownBrowserCase = { name: string; cookieHeader: string; now: number; email: string; signIn: string | null; social: string | null };
+type KnownBrowserCase = { name: string; cookieHeader: string; now: number; email: string; signIn: string[] | null; social: string[] | null };
 
-/** The keys a request with this Cookie header and body email counts against, by the known-browser rule written again. */
+/** The keys a request with this Cookie header and body email counts against, in order, by the known-browser rule written again. */
 async function knownBrowserKeys(cookieHeader: string, name: string, secret: string, now: number, email: string) {
   const sent = cookieHeader.split(";").flatMap((part) => {
     const at = part.indexOf("=");
@@ -114,7 +114,9 @@ async function knownBrowserKeys(cookieHeader: string, name: string, secret: stri
   const tag = parts[1];
   const hourEnd = (Math.floor(now / 3_600_000) + 1) * 3_600_000;
   const own = knownBrowserTagOf(secret, email.replace(/[A-Z]/g, (letter) => letter.toLowerCase()));
-  return { signIn: own === tag ? `known|/sign-in/email|${tag}|${hourEnd}` : null, social: `known|/social|${tag}|${hourEnd}` };
+  // The account's reserve, then the cap on every reserve of the budget.
+  const keys = (budget: string) => [`known|${budget}|${tag}|${hourEnd}`, `known|${budget}|all|${hourEnd}`];
+  return { signIn: own === tag ? keys("/sign-in/email") : null, social: keys("/social") };
 }
 
 test("known browser: each minted value is the tag and expiry, signed; the rule written again gives every case's keys", async () => {

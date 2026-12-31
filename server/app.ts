@@ -75,18 +75,18 @@ function parseInteger(
 }
 
 /**
- * The reserve a sign-in spends in place of the client's share and the global budget: its budget's, when a valid
+ * The reserve a sign-in spends first, in place of the client's share and the global budget: its budget's, when a valid
  * known_browser cookie is the account of the body's email. Any other cookie is no cookie.
  */
 async function knownBrowserReserve(auth: Auth, budget: Budget, cookieHeader: string | undefined, email: unknown) {
-  const perHour = budget.knownBrowserPerHour;
-  if (perHour === undefined) {
+  const { knownBrowserPerHour: perHour, knownBrowserTotalPerHour: totalPerHour } = budget;
+  if (perHour === undefined || totalPerHour === undefined) {
     return undefined;
   }
   // The name and secret the after hook sets it with.
   const { createAuthCookie, secret } = await auth.$context;
   const tag = knownBrowserTag(cookieHeader, createAuthCookie(KNOWN_BROWSER_COOKIE).name, secret, Date.now());
-  return tag !== undefined && isTagOf(tag, secret, email) ? { perHour, tag } : undefined;
+  return tag !== undefined && isTagOf(tag, secret, email) ? { perHour, totalPerHour, tag } : undefined;
 }
 
 export function createApp(options: AppOptions = {}) {
@@ -189,12 +189,12 @@ export function createApp(options: AppOptions = {}) {
     const shared = budgetFor(path);
     if (shared) {
       const reserve = await knownBrowserReserve(auth, shared.budget, request.headers.cookie, request.body?.email);
-      const retryAfter = reserve
-        ? await takeReserve(auth, shared.name, reserve.perHour, reserve.tag)
-        : await takeBudget(auth, shared.name, shared.budget, clientOf(auth, request.headers));
+      // A try its reserve or the reserves' cap can't take is a try without the cookie.
+      const onReserve = reserve !== undefined && (await takeReserve(auth, shared.name, reserve));
+      const retryAfter = onReserve ? undefined : await takeBudget(auth, shared.name, shared.budget, clientOf(auth, request.headers));
       if (retryAfter !== undefined) {
         // Better Auth's own 429, so clients read it the same way; only the log tells them apart.
-        loggedAuth.logCode = reserve ? "KNOWN_BROWSER_RESERVE" : shared.logCode;
+        loggedAuth.logCode = shared.logCode;
         response.setHeader("X-Retry-After", String(retryAfter));
         response.status(429).json({ message: "Too many requests. Please try again later." });
         return;
