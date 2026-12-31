@@ -16,7 +16,7 @@ import {
 import { createSignInLog, type SendAlert } from "./authLog.js";
 import { allowGetSession, createRequireAccount } from "./accountGate.js";
 import { CLIENT_IP_HEADER, clientSubnet } from "./clientIp.js";
-import { isTagOf, KNOWN_BROWSER_COOKIE, knownBrowserOf } from "./knownBrowser.js";
+import { KNOWN_BROWSER_COOKIE, knownBrowserFor } from "./knownBrowser.js";
 import { getSmtpConfig, sendOwnerAlert } from "./mailer.js";
 import { type MeResponse, REGISTER_PATHS } from "./registrationContract.js";
 import { type Budget, clientOf, REGISTER_BUDGET, SIGN_IN_BUDGET, takeRequest } from "./signInBudget.js";
@@ -85,9 +85,8 @@ async function knownBrowserReserve(auth: Auth, budget: Budget, epoch: number, co
   }
   // The name and secret the after hook sets it with; the caller passes the epoch of the same config.
   const { createAuthCookie, secret } = await auth.$context;
-  const keys = { secret, epoch };
-  const browser = knownBrowserOf(cookieHeader, createAuthCookie(KNOWN_BROWSER_COOKIE).name, keys, Date.now());
-  return browser !== undefined && isTagOf(browser.tag, keys, email) ? { ...browser, perHour, totalPerHour } : undefined;
+  const browser = knownBrowserFor(cookieHeader, createAuthCookie(KNOWN_BROWSER_COOKIE).name, { secret, epoch }, Date.now(), email);
+  return browser === undefined ? undefined : { ...browser, perHour, totalPerHour };
 }
 
 export function createApp(options: AppOptions = {}) {

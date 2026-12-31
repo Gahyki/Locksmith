@@ -8,10 +8,9 @@ import { createApp } from "../../server/app.js";
 import { type Auth, createAuth } from "../../server/betterAuth.js";
 import {
   accountTag,
-  deviceIdToMint,
-  isTagOf,
   type KnownBrowser,
   KNOWN_BROWSER_MAX_AGE_DAYS,
+  knownBrowserFor,
   knownBrowserOf,
   knownBrowserValue,
   newDeviceId,
@@ -103,16 +102,17 @@ test("this server writes, reads and mints again the contract's known-browser vec
     const keys = { secret, epoch: item.epoch };
     const browser = knownBrowserOf(item.cookieHeader, name, keys, item.now);
     assert.deepEqual(browser === undefined ? null : await reserveKeys("/social", browser, item.now), item.social, item.name);
-    assert.deepEqual(browser !== undefined && isTagOf(browser.tag, keys, item.email) ? await reserveKeys("/sign-in/email", browser, item.now) : null, item.signIn, item.name);
+    const browserForEmail = knownBrowserFor(item.cookieHeader, name, keys, item.now, item.email);
+    assert.deepEqual(browserForEmail === undefined ? null : await reserveKeys("/sign-in/email", browserForEmail, item.now), item.signIn, item.name);
   }
   for (const item of remint) {
     const keys = { secret, epoch: item.epoch };
     assert.equal(item.maxAgeDays, KNOWN_BROWSER_MAX_AGE_DAYS, item.name);
-    const deviceId = deviceIdToMint(knownBrowserOf(item.cookieHeader, name, keys, item.now), keys, item.email, () => item.drawn);
+    const deviceId = knownBrowserFor(item.cookieHeader, name, keys, item.now, item.email)?.deviceId ?? item.drawn;
     assert.equal(deviceId, item.deviceId, item.name);
     assert.equal(knownBrowserValue(keys, item.email, deviceId, item.now), item.value, item.name);
   }
-  assert.ok(!isTagOf(minted[0].tag, { secret, epoch: 1 }, undefined));
+  assert.equal(knownBrowserFor(`${name}=${minted[0].cookie}`, name, { secret, epoch: minted[0].epoch }, minted[0].mintedAt, undefined), undefined);
   const { options } = JSON.parse(await readFile(new URL("../../contract/config/options.json", import.meta.url), "utf8"));
   assert.equal(options.find((option: { key: string }) => option.key === "knownBrowser.maxAgeDays").default, KNOWN_BROWSER_MAX_AGE_DAYS);
 });

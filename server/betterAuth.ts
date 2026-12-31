@@ -7,7 +7,7 @@ import type { AuthConfig } from "./authConfig.js";
 import { CLIENT_IP_HEADER } from "./clientIp.js";
 import { cookieValues } from "./cookieHeader.js";
 import { INVITE_IDENTIFIER_PREFIX } from "./inviteStore.js";
-import { deviceIdToMint, KNOWN_BROWSER_COOKIE, KNOWN_BROWSER_MAX_AGE_DAYS, knownBrowserOf, knownBrowserValue } from "./knownBrowser.js";
+import { KNOWN_BROWSER_COOKIE, KNOWN_BROWSER_MAX_AGE_DAYS, knownBrowserFor, knownBrowserValue, newDeviceId } from "./knownBrowser.js";
 import { registration } from "./registration.js";
 import {
   type AccountRole,
@@ -230,7 +230,7 @@ export function createAuthOptions(
             const { name, attributes } = context.context.createAuthCookie(KNOWN_BROWSER_COOKIE, { maxAge: KNOWN_BROWSER_MAX_AGE_DAYS * 86_400 });
             const now = Date.now();
             // A valid cookie of this account keeps its device, and so its reserve; anything else gets a new one.
-            const deviceId = deviceIdToMint(knownBrowserOf(context.getHeader("cookie") ?? undefined, name, keys, now), keys, made.user.email);
+            const deviceId = knownBrowserFor(context.getHeader("cookie") ?? undefined, name, keys, now, made.user.email)?.deviceId ?? newDeviceId();
             await context.setSignedCookie(name, knownBrowserValue(keys, made.user.email, deviceId, now), keys.secret, attributes);
           }
           return;

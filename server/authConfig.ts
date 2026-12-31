@@ -70,7 +70,7 @@ export function parseDatabaseUrl(value: string): string {
 }
 
 /** Unset or empty is 1; else an integer of 1 to 999999999, written with no sign, leading zero or fraction. */
-export function parseKnownBrowserEpoch(value: string | undefined): number {
+function parseKnownBrowserEpoch(value: string | undefined): number {
   if (value === undefined || value === "") {
     return 1;
   }

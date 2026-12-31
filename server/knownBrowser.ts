@@ -46,13 +46,15 @@ export function knownBrowserOf(cookieHeader: string | undefined, name: string, k
 }
 
 /** Whether the email is the tag's account. One the account email rule refuses never is: every tag is of an email it passed. */
-export function isTagOf(tag: string, keys: KnownBrowserKeys, email: unknown) {
+function isTagOf(tag: string, keys: KnownBrowserKeys, email: unknown) {
   if (typeof email !== "string") {
     return false;
   }
   return timingSafeEqual(Buffer.from(tag), Buffer.from(accountTag(keys, email)));
 }
 
-/** The device a mint for `email` writes: the sent cookie's when it is a valid cookie of that account, else a new one. */
-export const deviceIdToMint = (sent: KnownBrowser | undefined, keys: KnownBrowserKeys, email: string, fresh = newDeviceId) =>
-  sent !== undefined && isTagOf(sent.tag, keys, email) ? sent.deviceId : fresh();
+/** A valid known_browser cookie of the email's account: the one R4's reserve takes, and the one a mint keeps the device of. */
+export function knownBrowserFor(cookieHeader: string | undefined, name: string, keys: KnownBrowserKeys, now: number, email: unknown): KnownBrowser | undefined {
+  const browser = knownBrowserOf(cookieHeader, name, keys, now);
+  return browser !== undefined && isTagOf(browser.tag, keys, email) ? browser : undefined;
+}
