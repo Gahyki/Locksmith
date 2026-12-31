@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { derive, type DeriveInput } from "../../src/config/derive.js";
-import { BUDGETS, KEYS } from "../../src/config/schema.js";
+import { BUDGETS, KEYS, RESERVE_BUDGETS } from "../../src/config/schema.js";
 
 const contract = (path: string) => JSON.parse(readFileSync(new URL(`../../contract/${path}`, import.meta.url), "utf8"));
 const options = contract("config/options.json");
@@ -17,14 +17,19 @@ test("src/config's key table is options.json's: every key, its homes, env names 
   );
 });
 
-test("the budgets' default limits are routes.json's", () => {
+test("the budgets' default limits and known-browser reserves are routes.json's, and the budgets with a reserve are the ones it gives one", () => {
+  type Budget = { perMinute: number; perHour: number; perClientPerHour: number; knownBrowserPerHour?: number };
   const fromContract = Object.fromEntries(
-    Object.entries(routes.budgets as Record<string, { perMinute: number; perHour: number; perClientPerHour: number }>).map(([name, { perMinute, perHour, perClientPerHour }]) => [
+    Object.entries(routes.budgets as Record<string, Budget>).map(([name, { perMinute, perHour, perClientPerHour, knownBrowserPerHour }]) => [
       name,
-      { perMinute, perHour, perClientPerHour },
+      { perMinute, perHour, perClientPerHour, ...(knownBrowserPerHour === undefined ? {} : { knownBrowserPerHour }) },
     ]),
   );
   assert.deepEqual(BUDGETS, fromContract);
+  assert.deepEqual(
+    [...RESERVE_BUDGETS],
+    Object.keys(fromContract).filter((name) => "knownBrowserPerHour" in fromContract[name]),
+  );
 });
 
 /** Every combination of the inputs the derived values read, on three roles. */

@@ -62,9 +62,16 @@ export const KEYS: readonly KeySpec[] = [
   key("password.maxLength", ["file"]),
   key("invites.days", ["file"]),
   key("invites.wrongCodes", ["file"]),
+  key("knownBrowser.enabled", ["file"]),
+  key("knownBrowser.epoch", ["file"]),
+  key("knownBrowser.maxAgeDays", ["file"]),
   key("limits.<budget>.perMinute", ["file"]),
   key("limits.<budget>.perHour", ["file"]),
   key("limits.<budget>.perClientPerHour", ["file"]),
+  key("limits.signIn.knownBrowserPerHour", ["file"]),
+  key("limits.social.knownBrowserPerHour", ["file"]),
+  key("limits.signIn.knownBrowserTotalPerHour", ["file"]),
+  key("limits.social.knownBrowserTotalPerHour", ["file"]),
   key("oidc", ["file"]),
   key("oidc.basePath", ["file"]),
   key("oidc.signingKey", ["env", "code"], "LOCKSMITH_OIDC_SIGNING_KEY", true),
@@ -86,19 +93,34 @@ export const KEYS: readonly KeySpec[] = [
 
 export type BudgetName = "signIn" | "register" | "code" | "setup" | "signUp" | "social";
 
+/** The budgets with known-browser reserves and a cap on them (CONTRACT.md, Known browsers). */
+export const RESERVE_BUDGETS = ["signIn", "social"] as const;
+export type ReserveBudget = (typeof RESERVE_BUDGETS)[number];
+export const isReserveBudget = (budget: BudgetName): budget is ReserveBudget => (RESERVE_BUDGETS as readonly string[]).includes(budget);
+
 export interface Limit {
   readonly perMinute: number;
   readonly perHour: number;
   readonly perClientPerHour: number;
 }
 
-export const BUDGETS: Readonly<Record<BudgetName, Limit>> = {
-  signIn: { perMinute: 20, perHour: 40, perClientPerHour: 10 },
+export interface Reserve {
+  readonly knownBrowserPerHour: number;
+  /** The reserves' cap. Its default is the budget's own perHour. */
+  readonly knownBrowserTotalPerHour: number;
+}
+
+/** Each budget's limits, the reserve and its cap on a budget that has them. */
+export type Limits = { readonly [B in BudgetName]: B extends ReserveBudget ? Limit & Reserve : Limit };
+
+/** routes.json's budgets: the default limits, and the default reserve of a budget that has one. */
+export const BUDGETS: { readonly [B in BudgetName]: B extends ReserveBudget ? Limit & Pick<Reserve, "knownBrowserPerHour"> : Limit } = {
+  signIn: { perMinute: 20, perHour: 40, perClientPerHour: 10, knownBrowserPerHour: 10 },
   register: { perMinute: 10, perHour: 30, perClientPerHour: 8 },
   code: { perMinute: 10, perHour: 60, perClientPerHour: 15 },
   setup: { perMinute: 10, perHour: 30, perClientPerHour: 8 },
   signUp: { perMinute: 10, perHour: 30, perClientPerHour: 8 },
-  social: { perMinute: 20, perHour: 100, perClientPerHour: 25 },
+  social: { perMinute: 20, perHour: 100, perClientPerHour: 25, knownBrowserPerHour: 25 },
 };
 
 export const BUDGET_NAMES = Object.keys(BUDGETS) as BudgetName[];

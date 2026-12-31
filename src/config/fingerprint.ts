@@ -33,6 +33,7 @@ export function effectiveOf(settings: Settings): Record<string, unknown> {
     copy: Object.fromEntries(Object.entries(settings.copy).map(([key, text]) => [key, sha256(text)])),
     google: settings.google && { clientId: settings.google.clientId, hostedDomain: settings.google.hostedDomain, link: settings.google.link },
     invites: { ...settings.invites },
+    knownBrowser: { enabled: settings.knownBrowser.enabled, epoch: settings.knownBrowser.epoch, maxAgeDays: settings.knownBrowser.maxAgeDays },
     limits: Object.fromEntries(BUDGET_NAMES.map((name) => [name, { ...settings.limits[name] }])),
     mail: { notifyAccount: settings.mail.notifyAccount },
     network: { allowedHosts: sorted(settings.network.allowedHosts), trustProxyHops: settings.network.trustProxyHops },

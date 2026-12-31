@@ -31,7 +31,7 @@ import {
   within,
 } from "./parse.js";
 import { Redacted } from "./redact.js";
-import { BUDGET_NAMES, BUDGETS, type BudgetName, type Limit } from "./schema.js";
+import { BUDGET_NAMES, BUDGETS, type BudgetName, isReserveBudget, type Limit, type Limits, type Reserve } from "./schema.js";
 import type { Listener, Mailer, MailTransport, PoolLike, Relax, Role, Settings, SignInMethod, SignUpMethod } from "./types.js";
 
 type Read<T> = { readonly value: T } | { readonly reason: string };
@@ -231,12 +231,25 @@ export function validate(collected: Collected, env: EnvPart, smtpAdapterPresent:
   if (maxLength !== undefined && passwordMin !== undefined && maxLength < passwordMin) problem("V14", "password.maxLength", "must not be below the password minimum");
   const days = value("invites.days", "V14", integer(1, 7), 7);
   const wrongCodes = value("invites.wrongCodes", "V14", integer(1, 5), 5);
-  const limits = Object.fromEntries(
+  const knownBrowser = {
+    enabled: value("knownBrowser.enabled", "V19", boolean, true),
+    epoch: value("knownBrowser.epoch", "V14", integer(1, MAX_INTEGER), 1),
+    maxAgeDays: value("knownBrowser.maxAgeDays", "V14", integer(1, 400), 30),
+  };
+  const limitField = (budget: BudgetName, name: keyof (Limit & Reserve), fallback: number | undefined) =>
+    value<number | undefined>(`limits.${budget}.${name}`, "V14", integer(1, MAX_INTEGER), fallback);
+  const limits = new Map(
     BUDGET_NAMES.map((budget) => {
-      const field = (name: keyof Limit) => value(`limits.${budget}.${name}`, "V14", integer(1, MAX_INTEGER), BUDGETS[budget][name]);
-      return [budget, { perMinute: field("perMinute"), perHour: field("perHour"), perClientPerHour: field("perClientPerHour") }];
+      const defaults = BUDGETS[budget];
+      const perHour = limitField(budget, "perHour", defaults.perHour);
+      const limit = { perMinute: limitField(budget, "perMinute", defaults.perMinute), perHour, perClientPerHour: limitField(budget, "perClientPerHour", defaults.perClientPerHour) };
+      // The reserves' cap follows the budget's perHour, as the site sets it.
+      const reserve = isReserveBudget(budget)
+        ? { knownBrowserPerHour: limitField(budget, "knownBrowserPerHour", BUDGETS[budget].knownBrowserPerHour), knownBrowserTotalPerHour: limitField(budget, "knownBrowserTotalPerHour", perHour) }
+        : null;
+      return [budget, { limit, reserve }] as const;
     }),
-  ) as Record<BudgetName, Record<keyof Limit, number | undefined>>;
+  );
 
   // Relaxations.
   const extraTrustedOrigins = value(
@@ -343,9 +356,13 @@ export function validate(collected: Collected, env: EnvPart, smtpAdapterPresent:
     cookiePrefix: must(cookiePrefix),
     password: { minLength: must(passwordMin), maxLength: must(maxLength) },
     invites: { days: must(days), wrongCodes: must(wrongCodes) },
+    knownBrowser: { enabled: must(knownBrowser.enabled), epoch: must(knownBrowser.epoch), maxAgeDays: must(knownBrowser.maxAgeDays) },
     limits: Object.fromEntries(
-      BUDGET_NAMES.map((budget) => [budget, { perMinute: must(limits[budget].perMinute), perHour: must(limits[budget].perHour), perClientPerHour: must(limits[budget].perClientPerHour) }]),
-    ) as Record<BudgetName, Limit>,
+      [...limits].map(([budget, { limit, reserve }]) => {
+        const own = { perMinute: must(limit.perMinute), perHour: must(limit.perHour), perClientPerHour: must(limit.perClientPerHour) };
+        return [budget, reserve === null ? own : { ...own, knownBrowserPerHour: must(reserve.knownBrowserPerHour), knownBrowserTotalPerHour: must(reserve.knownBrowserTotalPerHour) }];
+      }),
+    ) as Limits,
     relax,
     twoFactor: module === null ? null : { totp: { requiredFor: must(requiredFor), setup: must(module).setup, issuer: must(issuer) } },
     onEvent: must(onEvent),

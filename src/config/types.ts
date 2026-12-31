@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import type { TotpSetup, TwoFactorModule } from "../totp/module.js";
 import type { Redacted } from "./redact.js";
-import type { BudgetName, Limit } from "./schema.js";
+import type { BudgetName, Limits } from "./schema.js";
 
 export type SignInMethod = "password" | "google";
 export type SignUpMethod = "invite" | "password" | "google";
@@ -92,7 +92,8 @@ export interface Settings {
   /** minLength is relax.passwordMinLength when that is given. */
   readonly password: { readonly minLength: number; readonly maxLength: number };
   readonly invites: { readonly days: number; readonly wrongCodes: number };
-  readonly limits: Readonly<Record<BudgetName, Limit>>;
+  readonly knownBrowser: { readonly enabled: boolean; readonly epoch: number; readonly maxAgeDays: number };
+  readonly limits: Limits;
   readonly relax: Relax;
   readonly twoFactor: { readonly totp: { readonly requiredFor: readonly string[] | null; readonly setup: TotpSetup; readonly issuer: string } } | null;
   readonly onEvent: Listener | null;
