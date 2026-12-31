@@ -7,50 +7,59 @@ import { GOOGLE_ENV, OWNER_ENV, read, started } from "../helpers/config.js";
 // Password and Google with linking, so both budgets with a reserve are in use.
 const SITE = { siteName: "Acme", signIn: ["password", "google"], google: { link: true } };
 const ENV = { ...OWNER_ENV, ...GOOGLE_ENV };
-const WITH_RESERVE = ["signIn", "social"];
 const RESERVE_KEYS = ["knownBrowserPerHour", "knownBrowserTotalPerHour"];
 type Plain = Record<string, unknown>;
-const budgets = Object.keys(JSON.parse(readFileSync(new URL("../../contract/routes.json", import.meta.url), "utf8")).budgets);
+const budgets: Record<string, { perHour: number; knownBrowserPerHour?: number }> = JSON.parse(
+  readFileSync(new URL("../../contract/routes.json", import.meta.url), "utf8"),
+).budgets;
+const withReserve = Object.keys(budgets).filter((budget) => budgets[budget].knownBrowserPerHour !== undefined);
+const reserve = (budget: string) => budgets[budget].knownBrowserPerHour;
+const byDefault = (budget: string) => [budgets[budget].perHour, reserve(budget), budgets[budget].perHour];
 
 const limitsOf = (limits: Record<string, unknown>) => started(read({ ...SITE, limits }, ENV)).settings.limits;
 const reserveOf = (limit: { perHour: number; knownBrowserPerHour: number; knownBrowserTotalPerHour: number }) => [limit.perHour, limit.knownBrowserPerHour, limit.knownBrowserTotalPerHour];
 
-test("each reserves' cap defaults to its own budget's perHour as the site sets it, not to a fixed number or a multiple of the reserve", () => {
+test("each budget's reserve cap defaults to that budget's perHour as the site sets it, not to a fixed number or a multiple of the reserve", () => {
   let limits = limitsOf({});
-  assert.deepEqual([reserveOf(limits.signIn), reserveOf(limits.social)], [[40, 10, 40], [100, 25, 100]]);
+  assert.deepEqual([reserveOf(limits.signIn), reserveOf(limits.social)], [byDefault("signIn"), byDefault("social")]);
   limits = limitsOf({ signIn: { perHour: 77, knownBrowserPerHour: 7 }, social: { perHour: 333, knownBrowserPerHour: 9 } });
   assert.deepEqual([reserveOf(limits.signIn), reserveOf(limits.social)], [[77, 7, 77], [333, 9, 333]]);
   limits = limitsOf({ signIn: { perHour: 1 }, social: { perHour: 999_999_999 } });
-  assert.deepEqual([reserveOf(limits.signIn), reserveOf(limits.social)], [[1, 10, 1], [999_999_999, 25, 999_999_999]]);
+  assert.deepEqual([reserveOf(limits.signIn), reserveOf(limits.social)], [[1, reserve("signIn"), 1], [999_999_999, reserve("social"), 999_999_999]]);
   // One budget's perHour leaves the other's cap alone, and a given cap wins over its perHour.
   limits = limitsOf({ signIn: { perHour: 77, knownBrowserTotalPerHour: 5 } });
-  assert.deepEqual([reserveOf(limits.signIn), reserveOf(limits.social)], [[77, 10, 5], [100, 25, 100]]);
+  assert.deepEqual([reserveOf(limits.signIn), reserveOf(limits.social)], [[77, reserve("signIn"), 5], byDefault("social")]);
 });
 
 test("a perHour that fails its rule is the only problem: the cap that would follow it adds none", () => {
-  const result = read({ ...SITE, limits: { signIn: { perHour: 0 } } }, ENV);
-  assert.ok(!("thrown" in result) && !result.on);
-  assert.deepEqual(
-    result.problems.map(({ rule, setting }) => [rule, setting]),
-    [["V14", "limits.signIn.perHour"]],
-  );
+  for (const budget of withReserve) {
+    const result = read({ ...SITE, limits: { [budget]: { perHour: 0 } } }, ENV);
+    assert.ok(!("thrown" in result) && !result.on, budget);
+    assert.deepEqual(
+      result.problems.map(({ rule, setting }) => [rule, setting]),
+      [["V14", `limits.${budget}.perHour`]],
+    );
+  }
 });
 
-test("V19: knownBrowserPerHour and knownBrowserTotalPerHour are config keys only under signIn and social", () => {
-  assert.deepEqual(budgets, ["signIn", "register", "code", "setup", "signUp", "social"]);
-  for (const budget of budgets) {
+test("V19: knownBrowserPerHour and knownBrowserTotalPerHour are config keys only under the budgets routes.json gives a reserve", () => {
+  assert.ok(withReserve.length > 0 && withReserve.length < Object.keys(budgets).length);
+  for (const budget of Object.keys(budgets)) {
     for (const key of RESERVE_KEYS) {
       const setting = `limits.${budget}.${key}`;
       const result = read({ ...SITE, limits: { [budget]: { [key]: 5 } } }, ENV);
-      if (WITH_RESERVE.includes(budget)) {
+      if (withReserve.includes(budget)) {
         const { settings } = started(result);
         assert.equal((effectiveOf(settings).limits as Record<string, Plain>)[budget][key], 5, setting);
       } else {
         assert.ok(!("thrown" in result) && !result.on, setting);
-        assert.deepEqual(result.problems, [{ rule: "V19", setting, reason: "isn't a config key" }], setting);
+        assert.deepEqual(result.problems, [{ rule: "V19", setting, reason: `isn't a config key: only the ${withReserve.join(" and ")} budgets take it` }], setting);
       }
     }
   }
+  const typo = read({ ...SITE, limits: { signIn: { knownBrowserPerHours: 5 } } }, ENV);
+  assert.ok(!("thrown" in typo) && !typo.on);
+  assert.deepEqual(typo.problems, [{ rule: "V19", setting: "limits.signIn.knownBrowserPerHours", reason: "isn't a config key" }]);
 });
 
 const merge = (base: Plain, change: Plain): Plain =>

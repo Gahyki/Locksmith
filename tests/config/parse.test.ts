@@ -57,11 +57,16 @@ test("the integer rule on the file's number text and on env text, and nothing is
     assert.deepEqual(rules(read({ siteName: "Acme" }, { ...OWNER_ENV, LOCKSMITH_TRUST_PROXY_HOPS: text })), env, `env ${text}`);
   }
   assert.deepEqual(rules(read('{"siteName":"Acme","limits":{"signIn":{"perMinute":999999999}}}', OWNER_ENV)), []);
-  // -1 in the object fails the integer rule, as its text does, not only the range.
-  for (const file of ['{"siteName":"Acme","invites":{"days":-1}}', { siteName: "Acme", invites: { days: -1 } }]) {
+  // -1 and ten digits in the object fail the integer rule, as their text does, not only the range.
+  for (const file of [
+    '{"siteName":"Acme","invites":{"days":-1}}',
+    { siteName: "Acme", invites: { days: -1 } },
+    '{"siteName":"Acme","knownBrowser":{"epoch":1000000000}}',
+    { siteName: "Acme", knownBrowser: { epoch: 1_000_000_000 } },
+  ]) {
     const result = read(file, OWNER_ENV);
     assert.ok("on" in result && !result.on);
-    assert.deepEqual(result.problems.map(({ reason }) => reason), ["must be a whole number written in digits"], JSON.stringify(file));
+    assert.deepEqual(result.problems.map(({ reason }) => reason), ["must be a whole number written in at most nine digits, with no leading zero"], JSON.stringify(file));
   }
   assert.deepEqual(rules(read({ siteName: "Acme", invites: { days: 7.5 } }, OWNER_ENV)), ["V14"]);
   assert.deepEqual(rules(read({ siteName: "Acme", invites: { days: "7" } }, OWNER_ENV)), ["V14"]);

@@ -31,7 +31,7 @@ import {
   within,
 } from "./parse.js";
 import { Redacted } from "./redact.js";
-import { BUDGET_NAMES, BUDGETS, type BudgetName, isReserveBudget, type Limit, type Limits, type Reserve } from "./schema.js";
+import { BUDGET_NAMES, BUDGETS, type BudgetName, type Limit, type Limits, type Reserve } from "./schema.js";
 import type { Listener, Mailer, MailTransport, PoolLike, Relax, Role, Settings, SignInMethod, SignUpMethod } from "./types.js";
 
 type Read<T> = { readonly value: T } | { readonly reason: string };
@@ -47,7 +47,7 @@ const textWhere = (test: (text: string) => boolean, reason: string) => (given: G
 
 const integer = (min: number, max: number) => (given: Given): Read<number> => {
   const value = given.part === "env" ? integerFromText(String(given.value)) : isInteger(given.value) ? given.value : undefined;
-  if (value === undefined) return no("must be a whole number written in digits");
+  if (value === undefined) return no("must be a whole number written in at most nine digits, with no leading zero");
   return value >= min && value <= max ? ok(value) : no(`must be from ${min} to ${max}`);
 };
 
@@ -238,18 +238,18 @@ export function validate(collected: Collected, env: EnvPart, smtpAdapterPresent:
   };
   const limitField = (budget: BudgetName, name: keyof (Limit & Reserve), fallback: number | undefined) =>
     value<number | undefined>(`limits.${budget}.${name}`, "V14", integer(1, MAX_INTEGER), fallback);
-  const limits = new Map(
-    BUDGET_NAMES.map((budget) => {
-      const defaults = BUDGETS[budget];
-      const perHour = limitField(budget, "perHour", defaults.perHour);
-      const limit = { perMinute: limitField(budget, "perMinute", defaults.perMinute), perHour, perClientPerHour: limitField(budget, "perClientPerHour", defaults.perClientPerHour) };
-      // The reserves' cap follows the budget's perHour, as the site sets it.
-      const reserve = isReserveBudget(budget)
-        ? { knownBrowserPerHour: limitField(budget, "knownBrowserPerHour", BUDGETS[budget].knownBrowserPerHour), knownBrowserTotalPerHour: limitField(budget, "knownBrowserTotalPerHour", perHour) }
+  const limits = BUDGET_NAMES.map((budget) => {
+    const defaults = BUDGETS[budget];
+    const perMinute = limitField(budget, "perMinute", defaults.perMinute);
+    const perHour = limitField(budget, "perHour", defaults.perHour);
+    const limit = { perMinute, perHour, perClientPerHour: limitField(budget, "perClientPerHour", defaults.perClientPerHour) };
+    // The reserves' cap follows the budget's perHour, as the site sets it.
+    const reserve =
+      "knownBrowserPerHour" in defaults
+        ? { knownBrowserPerHour: limitField(budget, "knownBrowserPerHour", defaults.knownBrowserPerHour), knownBrowserTotalPerHour: limitField(budget, "knownBrowserTotalPerHour", perHour) }
         : null;
-      return [budget, { limit, reserve }] as const;
-    }),
-  );
+    return { budget, limit, reserve };
+  });
 
   // Relaxations.
   const extraTrustedOrigins = value(
@@ -358,7 +358,7 @@ export function validate(collected: Collected, env: EnvPart, smtpAdapterPresent:
     invites: { days: must(days), wrongCodes: must(wrongCodes) },
     knownBrowser: { enabled: must(knownBrowser.enabled), epoch: must(knownBrowser.epoch), maxAgeDays: must(knownBrowser.maxAgeDays) },
     limits: Object.fromEntries(
-      [...limits].map(([budget, { limit, reserve }]) => {
+      limits.map(({ budget, limit, reserve }) => {
         const own = { perMinute: must(limit.perMinute), perHour: must(limit.perHour), perClientPerHour: must(limit.perClientPerHour) };
         return [budget, reserve === null ? own : { ...own, knownBrowserPerHour: must(reserve.knownBrowserPerHour), knownBrowserTotalPerHour: must(reserve.knownBrowserTotalPerHour) }];
       }),

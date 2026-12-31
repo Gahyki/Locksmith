@@ -6,7 +6,7 @@ import { SettingsFile } from "./file.js";
 import { fingerprintOf } from "./fingerprint.js";
 import { smtpAdapterPresent } from "./mail.js";
 import { isPlainObject } from "./parse.js";
-import { CONTAINERS, type Home, KEYS, LEAVES, SMTP_ENV_NAMES } from "./schema.js";
+import { BUDGET_NAMES, CONTAINERS, type Home, KEYS, LEAVES, SMTP_ENV_NAMES } from "./schema.js";
 import type { CodeConfig, Settings } from "./types.js";
 import { validate } from "./validate.js";
 
@@ -51,6 +51,14 @@ export type ConfigResult =
 
 const WHERE: Record<Home, string> = { file: "the settings file", env: "the env", code: "code" };
 
+/** An unknown limits key that other budgets take, such as a reserve on register, names them. */
+const unknownReason = (path: string) => {
+  if (path === "mail.send") return "isn't a config key: a Mailer goes in mail.transport";
+  const field = /^limits\.[^.]+\.([^.]+)$/.exec(path)?.[1];
+  const budgets = field === undefined ? [] : BUDGET_NAMES.filter((budget) => LEAVES.has(`limits.${budget}.${field}`));
+  return budgets.length === 0 ? "isn't a config key" : `isn't a config key: only the ${budgets.join(" and ")} budgets take it`;
+};
+
 function collect(file: Readonly<Record<string, unknown>> | undefined, env: EnvPart, code: unknown): Collected {
   const given = new Map<string, Given[]>();
   const fileKeys = new Set<string>();
@@ -76,8 +84,7 @@ function collect(file: Readonly<Record<string, unknown>> | undefined, env: EnvPa
         if (isPlainObject(value)) gather(part, value, `${path}.`);
         else problems.push({ rule: path === "relax" ? "V18" : "V19", setting: path, reason: "must be an object" });
       } else {
-        const reason = path === "mail.send" ? "isn't a config key: a Mailer goes in mail.transport" : "isn't a config key";
-        problems.push({ rule: underRelax ? "V18" : "V19", setting: path, reason });
+        problems.push({ rule: underRelax ? "V18" : "V19", setting: path, reason: unknownReason(path) });
       }
     }
   };
