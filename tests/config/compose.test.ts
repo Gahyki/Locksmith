@@ -80,6 +80,45 @@ test("each part may hold only the keys whose homes include it", () => {
   assert.deepEqual(misplaced.problems, [{ rule: "V19", setting: "mail.send", reason: "isn't a config key: a Mailer goes in mail.transport" }]);
 });
 
+test("a dotted name is one key, so it is unknown at any level, and V18 only inside relax", () => {
+  const unknown = "isn't a config key";
+  const rows: [Record<string, unknown>, CodeConfig, string, string][] = [
+    [{ ...ACME, "knownBrowser.epoch": 2 }, {}, "V19", "knownBrowser.epoch"],
+    [{ ...ACME, "limits.signIn": { perHour: 5 } }, {}, "V19", "limits.signIn"],
+    [{ ...ACME, limits: { "signIn.perHour": 5 } }, {}, "V19", "limits.signIn.perHour"],
+    [{ ...ACME, "limits.signIn.knownBrowserTotalPerHour": 7 }, {}, "V19", "limits.signIn.knownBrowserTotalPerHour"],
+    [{ ...ACME, "relax.cookieDomain": "acme.example" }, {}, "V19", "relax.cookieDomain"],
+    [{ ...ACME, relax: { "cookieDomain.x": "acme.example" } }, {}, "V18", "relax.cookieDomain.x"],
+    [{ ...ACME, "oidc.basePath": "/oidc" }, {}, "V19", "oidc.basePath"],
+    // Given nested as well, the dotted name is still its own key, not a second part.
+    [{ ...ACME, knownBrowser: { epoch: 2 }, "knownBrowser.epoch": 3 }, {}, "V19", "knownBrowser.epoch"],
+    [ACME, { "database.url": BASE_ENV.LOCKSMITH_DATABASE_URL } as never, "V19", "database.url"],
+  ];
+  for (const [file, code, rule, setting] of rows) {
+    const result = read(file, OWNER_ENV, code);
+    assert.ok(!("thrown" in result) && !result.on, setting);
+    assert.deepEqual(result.problems, [{ rule, setting, reason: unknown }], JSON.stringify(file));
+  }
+});
+
+test("a problem shows its setting with \\ and every character outside printable ASCII escaped, so it stays one line", () => {
+  const forged = "x\nLocksmith config is invalid:\nsecret: forged";
+  const file = { ...ACME, [forged]: 1, "e\u007f": 1, roles: [{ name: "member", "a\u2028b": 1 }, "owner"], copy: { "c\\d\u0000": "x" } };
+  const result = read(file, OWNER_ENV, { onInvalid: "throw", twoFactor: { totp: { "t\ru": 1 } } as never });
+  assert.ok("thrown" in result);
+  assert.deepEqual(
+    result.thrown.problems.map(({ rule, setting }) => [rule, setting]),
+    [
+      ["V19", "x\\u000aLocksmith config is invalid:\\u000asecret: forged"],
+      ["V19", "e\\u007f"],
+      ["V19", "roles[0].a\\u2028b"],
+      ["V19", "copy.c\\\\d\\u0000"],
+      ["V19", "twoFactor.totp.t\\u000du"],
+    ],
+  );
+  assert.match(result.thrown.message, /^[ -~]+(\n[ -~]+){5}$/);
+});
+
 test("the required keys, and database.url not required next to a consumer pool", () => {
   const without = (name: keyof typeof BASE_ENV) => readConfig({ file: ACME, env: fromEnv({ ...BASE_ENV, ...OWNER_ENV, [name]: "" }) });
   for (const name of ["LOCKSMITH_BASE_URL", "LOCKSMITH_SECRET", "LOCKSMITH_DATABASE_URL"] as const) assert.deepEqual(rules(without(name)), ["V10"], name);

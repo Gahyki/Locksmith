@@ -71,7 +71,20 @@ test("the integer rule on the file's number text and on env text, and nothing is
   assert.deepEqual(rules(read({ siteName: "Acme", invites: { days: 7.5 } }, OWNER_ENV)), ["V14"]);
   assert.deepEqual(rules(read({ siteName: "Acme", invites: { days: "7" } }, OWNER_ENV)), ["V14"]);
   assert.deepEqual(rules(read({ siteName: "Acme" }, { ...OWNER_ENV, LOCKSMITH_TRUST_PROXY_HOPS: "auto" })), []);
-  assert.deepEqual(rules(read({ siteName: "Acme" }, { ...OWNER_ENV, LOCKSMITH_TRUST_PROXY_HOPS: "AUTO" })), ["V14"]);
+  // trustProxyHops takes auto as well, and its reason says so.
+  for (const [file, env] of [
+    [{}, { LOCKSMITH_TRUST_PROXY_HOPS: "AUTO" }],
+    [{}, { LOCKSMITH_TRUST_PROXY_HOPS: "auto " }],
+    [{}, { LOCKSMITH_TRUST_PROXY_HOPS: "01" }],
+    [{}, { LOCKSMITH_TRUST_PROXY_HOPS: "11" }],
+    [{ network: { trustProxyHops: "Auto" } }, {}],
+    [{ network: { trustProxyHops: 11 } }, {}],
+  ] as const) {
+    const result = read({ siteName: "Acme", ...file }, { ...OWNER_ENV, ...env });
+    assert.ok("on" in result && !result.on);
+    const setting = "LOCKSMITH_TRUST_PROXY_HOPS" in env ? "LOCKSMITH_TRUST_PROXY_HOPS" : "network.trustProxyHops";
+    assert.deepEqual(result.problems, [{ rule: "V14", setting, reason: "must be auto or a whole number from 0 to 10, with no leading zero" }], JSON.stringify([file, env]));
+  }
   assert.deepEqual(rules(read({ siteName: "Acme" }, { LOCKSMITH_OWNER_EMAIL: " owner@acme.example" })), ["V9"]);
   assert.equal(started(read({ siteName: " Acme " }, OWNER_ENV)).settings.siteName, " Acme ");
 });

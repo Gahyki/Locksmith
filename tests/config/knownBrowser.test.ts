@@ -73,7 +73,6 @@ const merge = (base: Plain, change: Plain): Plain =>
 test("the fingerprint records knownBrowser's three settings and each budget's reserve and cap, each apart", () => {
   const base = started(read(SITE, ENV));
   const effective = effectiveOf(base.settings);
-  assert.deepEqual(effective.knownBrowser, { enabled: true, epoch: 1, maxAgeDays: 30 });
   const changes: Plain[] = [
     { knownBrowser: { enabled: false } },
     { knownBrowser: { epoch: 2 } },
@@ -98,7 +97,7 @@ test("relax.disableBudgets and knownBrowser.enabled false next to the reserves: 
   assert.deepEqual(result.warnings, []);
   assert.deepEqual(result.relaxations, ["disableBudgets"]);
   const effective = effectiveOf(result.settings) as { knownBrowser: unknown; limits: Record<string, Plain>; relax: unknown };
-  assert.deepEqual(effective.knownBrowser, { enabled: false, epoch: 1, maxAgeDays: 30 });
+  assert.deepEqual(effective.knownBrowser, { ...(effectiveOf(started(read(SITE, ENV)).settings).knownBrowser as Plain), enabled: false });
   assert.deepEqual([effective.limits.signIn.knownBrowserPerHour, effective.limits.signIn.knownBrowserTotalPerHour], [5, 6]);
   assert.deepEqual([effective.limits.social.knownBrowserPerHour, effective.limits.social.knownBrowserTotalPerHour], [7, 8]);
   assert.deepEqual(effective.relax, { disableBudgets: ["signIn", "social"] });

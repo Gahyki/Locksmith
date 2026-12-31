@@ -51,6 +51,12 @@ export type ConfigResult =
 
 const WHERE: Record<Home, string> = { file: "the settings file", env: "the env", code: "code" };
 
+/** A setting as a problem shows it: `\` and every character outside printable ASCII escaped, so a problem stays one line. */
+const shown = (problem: ConfigProblem): ConfigProblem => ({
+  ...problem,
+  setting: problem.setting.replace(/\\|[^ -~]/g, (char) => (char === "\\" ? "\\\\" : `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`)),
+});
+
 /** An unknown limits key that other budgets take, such as a reserve on register, names them. */
 const unknownReason = (path: string) => {
   if (path === "mail.send") return "isn't a config key: a Mailer goes in mail.transport";
@@ -72,19 +78,21 @@ function collect(file: Readonly<Record<string, unknown>> | undefined, env: EnvPa
       if (value === undefined || (part === "code" && value === null)) continue;
       const path = `${prefix}${name}`;
       if (part === "file" && prefix === "") fileKeys.add(path);
-      const underRelax = path.startsWith("relax.");
-      const spec = LEAVES.get(path);
-      if (path === "oidc" || path.startsWith("oidc.")) oidc = true;
+      const underRelax = prefix.startsWith("relax.");
+      // A dotted name is one key, so "google.clientId" at the top is unknown rather than google's clientId.
+      const dotted = name.includes(".");
+      const spec = dotted ? undefined : LEAVES.get(path);
+      if (path === "oidc") oidc = true;
       if (spec !== undefined) {
         if (spec.homes.includes(part)) add(path, { part, setting: path, value });
         else if (underRelax) problems.push({ rule: "V18", setting: path, reason: `can't be given in ${WHERE[part]}` });
         else if (part === "file" && spec.secret === true) problems.push({ rule: "V22", setting: path, reason: "is secret-class: give it in the env or in code" });
         else problems.push({ rule: "V19", setting: path, reason: `can't be given in ${WHERE[part]}` });
-      } else if (CONTAINERS.has(path)) {
+      } else if (!dotted && CONTAINERS.has(path)) {
         if (isPlainObject(value)) gather(part, value, `${path}.`);
         else problems.push({ rule: path === "relax" ? "V18" : "V19", setting: path, reason: "must be an object" });
       } else {
-        problems.push({ rule: underRelax ? "V18" : "V19", setting: path, reason: unknownReason(path) });
+        problems.push({ rule: underRelax ? "V18" : "V19", setting: path, reason: dotted ? "isn't a config key" : unknownReason(path) });
       }
     }
   };
@@ -128,7 +136,7 @@ export function readConfig(parts: ConfigParts, options: ReadOptions = {}): Confi
 
   const collected = collect(isPlainObject(fileValue) ? fileValue : undefined, env, code);
   const outcome = validate(collected, env, options.smtpAdapterPresent ?? smtpAdapterPresent);
-  const problems = isPlainObject(fileValue) ? outcome.problems : [{ rule: "V19" as const, setting: "settings file", reason: "must be an object" }, ...outcome.problems];
+  const problems = (isPlainObject(fileValue) ? outcome.problems : [{ rule: "V19" as const, setting: "settings file", reason: "must be an object" }, ...outcome.problems]).map(shown);
   throws(problems, outcome.onInvalid);
   if (problems.length > 0 || outcome.settings === undefined) return { on: false, problems, warnings: outcome.warnings };
   const { settings } = outcome;

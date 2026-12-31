@@ -205,7 +205,12 @@ export function validate(collected: Collected, env: EnvPart, smtpAdapterPresent:
   }
 
   // Network.
-  const trustProxyHops = value<"auto" | number>("network.trustProxyHops", "V14", (given) => (given.value === "auto" ? ok("auto") : integer(0, 10)(given)), "auto");
+  const hopsRule = (given: Given): Read<"auto" | number> => {
+    if (given.value === "auto") return ok("auto");
+    const read = integer(0, 10)(given);
+    return "reason" in read ? no("must be auto or a whole number from 0 to 10, with no leading zero") : read;
+  };
+  const trustProxyHops = value("network.trustProxyHops", "V14", hopsRule, "auto");
   const hostList = (hosts: string[]) => (hosts.length === 0 ? no("must name a host") : hosts.every(isHost) ? ok(hosts) : no("must be lowercase host or host:port names"));
   const allowedHosts = value<string[] | null>("network.allowedHosts", "V10", (given) => then(list(given), hostList), null, sameSet);
 
