@@ -1,0 +1,40 @@
+package com.gahyki.locksmith.crypto
+
+import com.gahyki.locksmith.text.JsUri
+import com.gahyki.locksmith.validation.ConstantTime
+import java.util.Base64
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+/** better-call's signed cookies: `encodeURIComponent(value + "." + base64(HMAC-SHA256(secret, value)))`. */
+class CookieSigner(secret: String, private val compare: (ByteArray, ByteArray) -> Boolean = ConstantTime::equals) {
+    private val key = SecretKeySpec(NodeText.utf8(secret), "HmacSHA256")
+
+    private fun mac(value: String): ByteArray = Mac.getInstance("HmacSHA256").apply { init(key) }.doFinal(NodeText.utf8(value))
+
+    fun signature(value: String): String = Base64.getEncoder().encodeToString(mac(value))
+
+    /** The cookie's value on the wire. */
+    fun sign(value: String): String = JsUri.encodeComponent("$value.${signature(value)}")
+
+    /**
+     * The signed value of a cookie as parsed (already percent-decoded), or null when the signature is missing or wrong.
+     * As in better-call, the signature is decoded as atob decodes it, so the unused low bits of its last character don't count.
+     */
+    fun verify(cookie: String?): String? {
+        if (cookie.isNullOrEmpty()) return null
+        val dot = cookie.lastIndexOf('.')
+        if (dot < 1) return null
+        val value = cookie.substring(0, dot)
+        val given = cookie.substring(dot + 1)
+        if (given.length != 44 || !given.endsWith("=")) return null
+        val sent = try {
+            Base64.getDecoder().decode(given)
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        return if (compare(mac(value), sent)) value else null
+    }
+
+    override fun toString(): String = "CookieSigner"
+}

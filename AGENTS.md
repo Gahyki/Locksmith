@@ -13,6 +13,11 @@ This is the `kotlin` branch of Locksmith: the Kotlin implementation, a Spring Bo
 - `./gradlew --no-daemon check` runs what CI runs. `./gradlew help` checks the build files alone.
 - Artifacts come from Maven Central only, declared once in `settings.gradle.kts`. Build files use the Kotlin DSL (`*.gradle.kts`, no Groovy `*.gradle`) and declare no repositories and no `buildscript` block.
 
+## Modules
+
+- Each library module is a top-level `locksmith-*` folder: `locksmith-core` today; `locksmith-server`, `locksmith-mail-smtp`, `locksmith-cli` and the Spring Boot `locksmith-spring-boot-*` modules come later. Sample apps live under `samples/`.
+- Packages are `com.gahyki.locksmith.*`. `locksmith-core` holds no server, HTTP or database code.
+
 ## Dependency verification
 
 `gradle/verification-metadata.xml` has Gradle check every artifact it resolves, plugins included: its PGP signature against the trusted keys (`--export-keys` writes them to `gradle/verification-keyring.keys`), and its sha256 where one is listed. Keep both checks on. `./gradlew repoRules`, part of `check`, reads the file with Gradle's own reader, so it sees what Gradle sees: a check left out or commented out takes Gradle's default (verify-metadata on, verify-signatures off). It fails if the file is missing (Gradle then verifies nothing), if either check is off, if it trusts artifacts, if verification runs in any mode but strict, or if a build file turns it off.
@@ -52,7 +57,7 @@ The repo is public, so pull requests from forks run this workflow, and GitHub gi
 
 ## Public repo
 
-- Everything committed is public: code, tests, resources and commit messages. None of it names a local path, a machine's host name, an internal tool or a work email.
+- Everything committed is public: code, tests, resources and commit messages. None of it names a local path, a machine's host name, an internal tool or a work email. `gradle/verification-keyring.keys` is the exception for emails: Gradle exports each signing key with its signer's public user id.
 - Library code, defaults, resources and samples are site-neutral: no owner's name, domain or email. Package coordinates and publishing metadata are the exception.
 - Test secrets are generated per run or are obvious dummies.
 
