@@ -73,14 +73,15 @@ const merge = (base: Plain, change: Plain): Plain =>
 test("the fingerprint records knownBrowser's three settings and each budget's reserve and cap, each apart", () => {
   const base = started(read(SITE, ENV));
   const effective = effectiveOf(base.settings);
+  const known = effective.knownBrowser as { enabled: boolean; epoch: number; maxAgeDays: number };
+  const limits = effective.limits as Record<string, Record<string, number>>;
+  // One below each value, or 2 at 1: every one of these ranges starts at 1.
+  const other = (value: number) => (value > 1 ? value - 1 : value + 1);
   const changes: Plain[] = [
-    { knownBrowser: { enabled: false } },
-    { knownBrowser: { epoch: 2 } },
-    { knownBrowser: { maxAgeDays: 31 } },
-    { limits: { signIn: { knownBrowserPerHour: 11 } } },
-    { limits: { signIn: { knownBrowserTotalPerHour: 41 } } },
-    { limits: { social: { knownBrowserPerHour: 26 } } },
-    { limits: { social: { knownBrowserTotalPerHour: 101 } } },
+    { knownBrowser: { enabled: !known.enabled } },
+    { knownBrowser: { epoch: other(known.epoch) } },
+    { knownBrowser: { maxAgeDays: other(known.maxAgeDays) } },
+    ...withReserve.flatMap((budget) => RESERVE_KEYS.map((key) => ({ limits: { [budget]: { [key]: other(limits[budget][key]) } } }))),
   ];
   const fingerprints = new Set([base.fingerprint]);
   for (const change of changes) {

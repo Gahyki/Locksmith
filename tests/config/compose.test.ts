@@ -101,22 +101,30 @@ test("a dotted name is one key, so it is unknown at any level, and V18 only insi
   }
 });
 
-test("a problem shows its setting with \\ and every character outside printable ASCII escaped, so it stays one line", () => {
+test("a problem shows its setting with \\ and every character outside printable ASCII escaped, so it stays one line, off or thrown", () => {
   const forged = "x\nLocksmith config is invalid:\nsecret: forged";
   const file = { ...ACME, [forged]: 1, "e\u007f": 1, roles: [{ name: "member", "a\u2028b": 1 }, "owner"], copy: { "c\\d\u0000": "x" } };
-  const result = read(file, OWNER_ENV, { onInvalid: "throw", twoFactor: { totp: { "t\ru": 1 } } as never });
-  assert.ok("thrown" in result);
+  const escaped = [
+    ["V19", "x\\u000aLocksmith config is invalid:\\u000asecret: forged"],
+    ["V19", "e\\u007f"],
+    ["V19", "roles[0].a\\u2028b"],
+    ["V19", "copy.c\\\\d\\u0000"],
+    ["V19", "twoFactor.totp.t\\u000du"],
+  ];
+  const twoFactor = { totp: { "t\ru": 1 } } as never;
+  const off = read(file, OWNER_ENV, { twoFactor });
+  assert.ok(!("thrown" in off) && !off.on);
   assert.deepEqual(
-    result.thrown.problems.map(({ rule, setting }) => [rule, setting]),
-    [
-      ["V19", "x\\u000aLocksmith config is invalid:\\u000asecret: forged"],
-      ["V19", "e\\u007f"],
-      ["V19", "roles[0].a\\u2028b"],
-      ["V19", "copy.c\\\\d\\u0000"],
-      ["V19", "twoFactor.totp.t\\u000du"],
-    ],
+    off.problems.map(({ rule, setting }) => [rule, setting]),
+    escaped,
   );
-  assert.match(result.thrown.message, /^[ -~]+(\n[ -~]+){5}$/);
+  const thrown = read(file, OWNER_ENV, { onInvalid: "throw", twoFactor });
+  assert.ok("thrown" in thrown);
+  assert.deepEqual(
+    thrown.thrown.problems.map(({ rule, setting }) => [rule, setting]),
+    escaped,
+  );
+  assert.match(thrown.thrown.message, /^[ -~]+(\n[ -~]+){5}$/);
 });
 
 test("the required keys, and database.url not required next to a consumer pool", () => {
