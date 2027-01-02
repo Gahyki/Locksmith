@@ -6189,6 +6189,38 @@
       }
     },
     {
+      "id": "v19-dotted-relax-name",
+      "description": "relax.cookieDomain written at the top as one dotted name: a name holding a dot is one key, so it is an unknown top-level key (V19), not one under relax (V18).",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "relax.cookieDomain": "acme.example"
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V19"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V19"
+        ]
+      }
+    },
+    {
       "id": "v20-google-without-roles",
       "description": "Google sign-in with no Google sign-up, no Google invites and no linking.",
       "input": {

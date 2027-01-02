@@ -28,7 +28,7 @@ MUST, MUST NOT, SHOULD and MAY are normative. Where this text and a JSON file di
 - cookie names, attributes, signing, and the per-outcome Set-Cookie sets (their order is not shared);
 - stored rows, the typed pending and invite rows included, the migrations and the ledger;
 - the settings file, the env names, and the module choices (TOTP, OIDC) as the fingerprint records them;
-- a startup problem's setting as shown (Startup validation), though not the rest of its log line;
+- the form a startup problem's setting is shown in (Startup validation), though not the rest of its log line;
 - CLI names, flags and exit codes;
 - event names and fields;
 - the fingerprint;
@@ -687,7 +687,7 @@ There are no invite or setup tables: invites are typed `verification` rows, and 
 - **Verification identifiers:** `invite:` and `pending:` identifiers stored as `base64url-nopad(SHA-256(UTF-8 identifier))`, Better Auth's hashed form; other identifiers plain.
 - **Pending and invite values:** the typed JSON of the pending row and of `invite-rows.json`, in that key order.
 - **Known browser:** the `known_browser` value `<tag>.<deviceId>.<expiresAt>.<epoch>` and its tag (Known browsers; `known-browser.json`).
-- **otpauth:** `otpauth://totp/<enc(issuer)>:<enc(email)>?secret=<base32, no padding>&issuer=<enc(issuer)>&digits=6&period=30`, `enc` = `encodeURIComponent`, so a space is `%20` in both places. The secret is the base32 of the key the stored secret gives (TOTP): a plain secret's UTF-8, or a `base32:` secret's decoded bytes, written again in upper case. A stored secret that gives no key, such as an empty one or `base32:` text that doesn't decode, has no URI.
+- **otpauth:** `otpauth://totp/<enc(issuer)>:<enc(email)>?secret=<base32, no padding>&issuer=<enc(issuer)>&digits=6&period=30`, `enc` = `encodeURIComponent`, so a space is `%20` in both places. The secret is the base32 of the key the stored secret gives (TOTP): a plain secret's UTF-8, or a `base32:` secret's decoded bytes, written again in upper case. A stored secret whose key would be empty (an empty secret, or `base32:` alone) or whose `base32:` text doesn't decode gives no key, so it has no URI.
 - **Ids:** 32 letters and digits.
 
 **Migrations** (`migrations/`, pinned by `SHA256SUMS` in `sha256sum` format):

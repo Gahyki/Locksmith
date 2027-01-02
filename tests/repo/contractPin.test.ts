@@ -1009,11 +1009,11 @@ test("cases.json: known verdicts, routes and env names; a fingerprint exactly wh
     for (const [reader, expect] of [["ts", item.ts], ["kotlin", item.kotlin]] as const) {
       if (expect === null) continue;
       assert.deepEqual(expect.problems, [...expect.problems].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))), `${item.id} ${reader}: sorted`);
-      // A problem's setting is shown escaped (Startup validation), so each is printable ASCII.
+      // A problem's setting is shown escaped (Startup validation): printable ASCII but `\` as is, `\` as `\\`, and any other code unit as `\u` and four lowercase hex digits.
       if (expect.settings !== undefined) {
         assert.ok(expect.problems.length > 0, `${item.id} ${reader}: settings only with problems`);
         assert.deepEqual(expect.settings, [...new Set(expect.settings)].sort(), `${item.id} ${reader}: settings distinct and sorted`);
-        for (const setting of expect.settings) assert.match(setting, /^[ -~]+$/, `${item.id} ${reader}: ${setting}`);
+        for (const setting of expect.settings) assert.match(setting, /^(?:[ -[\]-~]|\\\\|\\u(?!00[2-6]|007[0-9a-e])[0-9a-f]{4})+$/, `${item.id} ${reader}: ${setting}`);
       }
       for (const id of [...expect.problems, ...(expect.warnings ?? []), ...(expect.oidcOff ?? [])]) assert.ok(options.readers[reader].includes(id), `${item.id} ${reader}: ${id}`);
       for (const id of expect.routes ?? []) assert.ok(routeIds.has(id), `${item.id}: ${id}`);

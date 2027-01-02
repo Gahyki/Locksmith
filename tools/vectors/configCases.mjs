@@ -567,6 +567,12 @@ export const CONFIG_CASES = [
     { both: off("V19") },
   ),
   configCase(
+    "v19-dotted-relax-name",
+    "relax.cookieDomain written at the top as one dotted name: a name holding a dot is one key, so it is an unknown top-level key (V19), not one under relax (V18).",
+    { file: { siteName: "Acme", "relax.cookieDomain": "acme.example" }, env: OWNER_ENV },
+    { both: off("V19") },
+  ),
+  configCase(
     "v20-google-without-roles",
     "Google sign-in with no Google sign-up, no Google invites and no linking.",
     { file: { siteName: "Acme", signIn: ["password", "google"], signUp: ["password"] }, env: { ...SMTP_ENV, ...GOOGLE_ENV } },

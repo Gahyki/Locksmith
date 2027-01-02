@@ -211,4 +211,7 @@ test("a body that was already read, or is locked by another reader, is a mistake
   const unframedRead = unframed(["{}"]);
   await unframedRead.text();
   await assert.rejects(readJsonBody(unframedRead), TypeError);
+  const lockedGet = streamOf(["x"]);
+  lockedGet.getReader();
+  await assert.rejects(get({}, lockedGet), TypeError);
 });
