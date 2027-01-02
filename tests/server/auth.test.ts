@@ -653,6 +653,8 @@ describe("the pre-filter's Origin and body checks", () => {
         ["no Origin", path, {}, valid, "MISSING_OR_NULL_ORIGIN"],
         ["no Origin, with the sign-in cookies", path, { cookie }, valid, "MISSING_OR_NULL_ORIGIN"],
         ["Origin null", path, { origin: "null" }, valid, "MISSING_OR_NULL_ORIGIN"],
+        ["Origin null sent same-origin", path, { origin: "null", "sec-fetch-site": "same-origin" }, valid, "MISSING_OR_NULL_ORIGIN"],
+        ["another site sent same-origin", path, { origin: evil, "sec-fetch-site": "same-origin" }, valid, "INVALID_ORIGIN"],
         ["the site's Origin sent cross-site", path, { origin: ORIGIN, "sec-fetch-site": "cross-site" }, valid, "INVALID_ORIGIN"],
         ["a wrong type", path, { origin: ORIGIN }, wrongType, "VALIDATION_ERROR"],
         // The Origin check comes first.
@@ -661,9 +663,12 @@ describe("the pre-filter's Origin and body checks", () => {
       ]),
       ["no body at all", "/sign-in/email", { origin: ORIGIN }, undefined, "VALIDATION_ERROR"],
     ];
-    // Better Auth alone refuses these Origins with these codes; it passes a missing one and the site's sent cross-site.
-    // With a cookie, it checks the Origin before the body, as the contract does.
-    const refusedOrigin: Record<string, string> = { INVALID_ORIGIN: evil, MISSING_OR_NULL_ORIGIN: "null", VALIDATION_ERROR: ORIGIN };
+    // Better Auth alone passes the site's Origin sent cross-site, and Origin null sent same-origin (it takes the site from the URL),
+    // so it is given these headers in their place. With a cookie, it checks the Origin before the body, as the contract does.
+    const refusedOrigin: Record<string, Record<string, string>> = {
+      INVALID_ORIGIN: { origin: evil },
+      MISSING_OR_NULL_ORIGIN: { origin: "null", "sec-fetch-site": "cross-site" },
+    };
     for (const [index, [label, path, headers, body, code]] of cases.entries()) {
       t.mock.timers.tick(60_000);
       const logged = errors.mock.callCount();
@@ -672,7 +677,7 @@ describe("the pre-filter's Origin and body checks", () => {
       const expected = await alone.handler(
         new Request(`${ORIGIN}/api/auth${path}`, {
           method: "POST",
-          headers: { "content-type": "application/json", [CLIENT_IP_HEADER]: `198.51.100.${index}`, cookie: "a=b", ...headers, origin: refusedOrigin[code] },
+          headers: { "content-type": "application/json", [CLIENT_IP_HEADER]: `198.51.100.${index}`, cookie: "a=b", ...headers, ...refusedOrigin[code] },
           body,
         }),
       );
