@@ -92,6 +92,17 @@ export function parseOwnerEmail(value: string): string {
 }
 
 /**
+ * src/config's V11 line for each of BETTER_AUTH_SECRETS and BETTER_AUTH_TRUSTED_ORIGINS set in `env` or in the
+ * process env Better Auth reads itself: one replaces the secret, the other widens the origins. Empty is unset there too.
+ */
+export function refusedBetterAuthEnv(env: NodeJS.ProcessEnv): string | undefined {
+  const lines = BETTER_AUTH_ONLY.filter((name) => env[name] || betterAuthEnv[name]).map(
+    (name) => `${name}: must not be set: Better Auth would read it (V11)`,
+  );
+  return lines.length > 0 ? lines.join("\n") : undefined;
+}
+
+/**
  * Reads the sign-in settings. All four unset means sign-in is simply off;
  * any of them set but incomplete or invalid is an error, and sign-in stays off,
  * as it does with BETTER_AUTH_SECRETS or BETTER_AUTH_TRUSTED_ORIGINS set.
@@ -105,10 +116,9 @@ export function parseAuthConfig(env: NodeJS.ProcessEnv): AuthConfigResult {
   if (missing.length > 0) {
     return { error: `Missing ${missing.join(", ")}.` };
   }
-  // Better Auth reads these from the process env itself: one replaces the secret, the other widens the origins. Empty is unset there too.
-  const refused = BETTER_AUTH_ONLY.find((name) => env[name] || betterAuthEnv[name]);
+  const refused = refusedBetterAuthEnv(env);
   if (refused) {
-    return { error: `${refused}: must not be set: Better Auth would read it (V11)` };
+    return { error: refused };
   }
   try {
     const baseURL = parseBaseUrl(env.BETTER_AUTH_URL as string);

@@ -3,7 +3,14 @@ import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline/promises";
 import { type Readable, Writable } from "node:stream";
 import type { BetterAuthOptions } from "better-auth";
-import { parseAuthConfig, parseBaseUrl, parseDatabaseUrl, parseOwnerEmail, parseSecret } from "../server/authConfig.js";
+import {
+  parseAuthConfig,
+  parseBaseUrl,
+  parseDatabaseUrl,
+  parseOwnerEmail,
+  parseSecret,
+  refusedBetterAuthEnv,
+} from "../server/authConfig.js";
 import { createAuth, createPool } from "../server/betterAuth.js";
 import { APP_HOST } from "../server/site.js";
 import { ownerEmailOf, type Prompts, wantsNewSecret } from "./ownerSetup.js";
@@ -134,8 +141,12 @@ export async function openScriptAuth(
   }
 }
 
-/** Checks the values exported in the shell. */
+/** Checks the values exported in the shell, and that the two Better Auth would read itself (V11) are not. */
 function checkExported(env: NodeJS.ProcessEnv, secret: ScriptOptions["secret"]) {
+  const refused = refusedBetterAuthEnv(env);
+  if (refused) {
+    throw new Error(refused);
+  }
   const exported: [string | undefined, (value: string) => string][] = [
     [env.BETTER_AUTH_URL, parseBaseUrl],
     [env.DATABASE_URL_UNPOOLED || env.DATABASE_URL, parseDatabaseUrl],

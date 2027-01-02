@@ -143,7 +143,7 @@ function passwordStepProblem(answer: Answer, { ownerEmail: email, baseURL: url, 
     return new LiveCheckError(
       `Production isn't running with these settings: it answers "Sign-in is not configured."${idOf(answer)}.` +
         " Set BETTER_AUTH_URL, BETTER_AUTH_SECRET, DATABASE_URL and AUTH_OWNER_EMAIL in Vercel (Production)," +
-        ` redeploy, ${RECHECK}. If they are set, Vercel's runtime logs name the one that is missing or wrong.`,
+        ` redeploy, ${RECHECK}. If they are set, Vercel's runtime logs name the one that is missing or wrong, or one that must not be set.`,
     );
   }
   if (answer.status === 404) {

@@ -28,6 +28,7 @@ import {
   signOutEverywhere,
   UNREADABLE_SECRET_STOP,
 } from "../../scripts/ownerSetup.js";
+import { problemText } from "../../src/config/errors.js";
 import { startApiServer } from "../helpers/apiServer.js";
 import {
   authEnv,
@@ -46,6 +47,7 @@ import {
   startAuthApi,
   totpCode,
 } from "../helpers/authHarness.js";
+import { OWNER_ENV, read } from "../helpers/config.js";
 import { entryOf } from "../helpers/qrRead.js";
 
 describe("auth settings", () => {
@@ -105,24 +107,31 @@ describe("auth settings", () => {
     assert.deepEqual(result.config.trustedOrigins, [ORIGIN]);
   });
 
-  test("BETTER_AUTH_SECRETS or BETTER_AUTH_TRUSTED_ORIGINS, in the env given or in the process env Better Auth reads, is V11 and keeps sign-in off", async (t) => {
-    for (const [name, value] of [
-      ["BETTER_AUTH_SECRETS", "2:hunter2"],
-      ["BETTER_AUTH_TRUSTED_ORIGINS", "https://other.example"],
-    ] as const) {
-      const refused = { error: `${name}: must not be set: Better Auth would read it (V11)` };
+  test("BETTER_AUTH_SECRETS or BETTER_AUTH_TRUSTED_ORIGINS, in the env given or in the process env Better Auth reads, is V11 with src/config's text, after the unset and missing checks, and keeps sign-in off", async (t) => {
+    /** src/config's text for what it reports with `env` next to a valid config, a line each. */
+    const v11 = (env: Record<string, string>) => {
+      const result = read({ siteName: "Acme" }, { ...OWNER_ENV, ...env });
+      assert.ok(!("thrown" in result) && !result.on);
+      return { error: result.problems.map(problemText).join("\n") };
+    };
+    const names = { BETTER_AUTH_SECRETS: "2:hunter2", BETTER_AUTH_TRUSTED_ORIGINS: "https://other.example" };
+    for (const [name, value] of Object.entries(names)) {
+      const refused = v11({ [name]: value });
       assert.equal(process.env[name], undefined, name);
       assert.deepEqual(parseAuthConfig({ ...valid, [name]: value }), refused, name);
       assert.ok("config" in parseAuthConfig({ ...valid, [name]: "" }), name);
       try {
         process.env[name] = value;
         assert.deepEqual(parseAuthConfig(valid), refused, name);
+        assert.deepEqual(parseAuthConfig({}), { unset: true }, name);
+        assert.deepEqual(parseAuthConfig({ ...valid, BETTER_AUTH_SECRET: undefined }), { error: "Missing BETTER_AUTH_SECRET." }, name);
         process.env[name] = "";
         assert.ok("config" in parseAuthConfig(valid), name);
       } finally {
         delete process.env[name];
       }
     }
+    assert.deepEqual(parseAuthConfig({ ...valid, ...names }), v11(names));
     const errors = t.mock.method(console, "error", () => {});
     const api = await startApiServer(createApp({ env: { ...valid, BETTER_AUTH_SECRETS: "2:hunter2" }, authDatabase: memoryAdapter(emptyMemoryDb()) }));
     try {

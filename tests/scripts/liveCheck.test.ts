@@ -293,7 +293,7 @@ describe("the live check", () => {
       await check(await site(t, unset), client()),
       `Production isn't running with these settings: it answers "Sign-in is not configured.". Set BETTER_AUTH_URL,` +
         " BETTER_AUTH_SECRET, DATABASE_URL and AUTH_OWNER_EMAIL in Vercel (Production), redeploy, then run npm run owner:check." +
-        " If they are set, Vercel's runtime logs name the one that is missing or wrong.",
+        " If they are set, Vercel's runtime logs name the one that is missing or wrong, or one that must not be set.",
     );
   });
 
@@ -476,7 +476,7 @@ describe("the live check", () => {
         () => Response.json({ error: "Sign-in is not configured." }, { status: 503, headers: { "x-vercel-id": "iad1::n0t-c0nf" } }),
         `Production isn't running with these settings: it answers "Sign-in is not configured." (Vercel request ID iad1::n0t-c0nf).` +
           " Set BETTER_AUTH_URL, BETTER_AUTH_SECRET, DATABASE_URL and AUTH_OWNER_EMAIL in Vercel (Production), redeploy," +
-          ` ${after} If they are set, Vercel's runtime logs name the one that is missing or wrong.`,
+          ` ${after} If they are set, Vercel's runtime logs name the one that is missing or wrong, or one that must not be set.`,
       ],
       [
         verifyPath,
