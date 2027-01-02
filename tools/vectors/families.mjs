@@ -9,6 +9,7 @@ import * as z from "zod";
 import { base64url, sha256 } from "./canonical.mjs";
 import { canonical as canonicalIp, clientAddress, subnet } from "./ip.mjs";
 import { withPinnedRandom } from "./pinnedRandom.mjs";
+import { BETTER_AUTH, BETTER_CALL } from "./versions.mjs";
 
 /** The secret every stored-format vector is signed or encrypted with. */
 export const SECRET = "contract-vector-secret-0123456789-abcdef";
@@ -32,7 +33,7 @@ export function passwordVectors() {
   ];
   return {
     description:
-      "Better Auth 1.7.32's scrypt password hash. key = scrypt(UTF-8 of NFKC(password), UTF-8 of the 32-character hex salt text, N=16384, r=16, p=1, dkLen=64); stored is `<salt>:<hex key>`. The salt is never hex-decoded.",
+      `Better Auth ${BETTER_AUTH}'s scrypt password hash. key = scrypt(UTF-8 of NFKC(password), UTF-8 of the 32-character hex salt text, N=16384, r=16, p=1, dkLen=64); stored is \`<salt>:<hex key>\`. The salt is never hex-decoded.`,
     params: SCRYPT,
     cases: cases.map(({ password, salt }) => {
       const nfkc = password.normalize("NFKC");
@@ -52,7 +53,7 @@ export async function encryptionVectors() {
   }
   return {
     description:
-      "Better Auth 1.7.32's symmetricEncrypt with a plain string secret: key = SHA-256(UTF-8 secret); stored = lowercase hex of the 24-byte nonce, the ciphertext and the 16-byte tag, so its length is 2 × (40 + UTF-8 length). A `$ba$` envelope is refused (V11). The nonces here are pinned; a writer draws a fresh one.",
+      `Better Auth ${BETTER_AUTH}'s symmetricEncrypt with a plain string secret: key = SHA-256(UTF-8 secret); stored = lowercase hex of the 24-byte nonce, the ciphertext and the 16-byte tag, so its length is 2 × (40 + UTF-8 length). A \`$ba$\` envelope is refused (V11). The nonces here are pinned; a writer draws a fresh one.`,
     secret: SECRET,
     key: sha256(SECRET).toString("hex"),
     cases,
@@ -122,7 +123,7 @@ export async function cookieSignatureVectors() {
   ];
   return {
     description:
-      "Signed cookies as Better Auth 1.7.32's endpoints set them (better-call 1.4.6's setSignedCookie). The Set-Cookie value is encodeURIComponent(value + \".\" + base64(HMAC-SHA256(UTF-8 secret, UTF-8 value))). A reader decodes it, splits at the last dot, needs a value of at least one character and a signature of exactly 44 characters ending in =, decodes the signature as standard base64 with the 2 unused low bits of its 43rd character ignored, as atob does, and compares those bytes with the HMAC in constant time. So otherSpellings, the first accepted cookie with those bits changed, are accepted too. The signature covers the value only, never the cookie name.",
+      `Signed cookies as Better Auth ${BETTER_AUTH}'s endpoints set them (better-call ${BETTER_CALL}'s setSignedCookie). The Set-Cookie value is encodeURIComponent(value + "." + base64(HMAC-SHA256(UTF-8 secret, UTF-8 value))). A reader decodes it, splits at the last dot, needs a value of at least one character and a signature of exactly 44 characters ending in =, decodes the signature as standard base64 with the 2 unused low bits of its 43rd character ignored, as atob does, and compares those bytes with the HMAC in constant time. So otherSpellings, the first accepted cookie with those bits changed, are accepted too. The signature covers the value only, never the cookie name.`,
     secret: SECRET,
     accepted,
     otherSpellings,

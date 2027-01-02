@@ -1,6 +1,6 @@
 // Writes the generated files of contract/:
 //   NODE_ENV=production node tools/vectors/generate.mjs [<contract dir to write>]
-// vectors/*, config/cases.json, schema/better-auth-1.7.32.json and migrations/SHA256SUMS. The migrations are
+// vectors/*, config/cases.json, schema/better-auth-<version>.json and migrations/SHA256SUMS. The migrations are
 // read from this repo's contract/. Every run writes the same bytes: the values that would be random are fixed
 // literals in families.mjs, and the encryption nonces come from withPinnedRandom. It runs only on Node 26.
 // nfkc-node.txt also names the Node, ICU and Unicode versions that made it, so on another 26.x release only its
@@ -26,6 +26,7 @@ import {
   surrogateVectors,
 } from "./families.mjs";
 import { betterAuthSchema, CONTRACT, jsonText, migrationSums } from "./schema.mjs";
+import { BETTER_AUTH } from "./versions.mjs";
 
 /** contract/config/cases.json: each case with the fingerprint of its effective settings filled in. */
 export function configCases() {
@@ -44,7 +45,7 @@ export async function generatedFiles() {
   return {
     "config/cases.json": jsonText(configCases()),
     "migrations/SHA256SUMS": migrationSums(CONTRACT),
-    "schema/better-auth-1.7.32.json": jsonText(betterAuthSchema()),
+    [`schema/better-auth-${BETTER_AUTH}.json`]: jsonText(betterAuthSchema()),
     "vectors/callback-query.json": jsonText(callbackQueryVectors()),
     "vectors/cookie-signature.json": jsonText(await cookieSignatureVectors()),
     "vectors/email.json": jsonText(emailVectors()),

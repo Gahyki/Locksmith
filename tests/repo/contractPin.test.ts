@@ -72,6 +72,21 @@ test("VERSION stays 0.1.x until the first release", () => {
   assert.match(read("VERSION"), /^0\.1\.(0|[1-9][0-9]*)\n$/);
 });
 
+test("outside its migrations, the contract names the Better Auth and better-call versions the lockfile installs", () => {
+  const lock = JSON.parse(readFileSync(join(root, "package-lock.json"), "utf8"));
+  const betterAuth: string = lock.packages["node_modules/better-auth"].version;
+  const installed: Record<string, string> = { "Better Auth ": betterAuth, "better-auth-": betterAuth, "better-call ": lock.packages["node_modules/better-call"].version };
+  assert.deepEqual(readdirSync(join(contract, "schema")).sort(), [`better-auth-${betterAuth}.json`, "migrated.json"]);
+  assert.equal(json(`schema/better-auth-${betterAuth}.json`).betterAuth, betterAuth);
+  const mentions = readdirSync(contract, { recursive: true, encoding: "utf8" })
+    .filter((file) => /\.(md|json)$/.test(file) && !file.startsWith("migrations"))
+    .flatMap((file) => [...read(file).matchAll(/(Better Auth |better-auth-|better-call )v?([0-9]+\.[0-9]+\.[0-9]+)/g)].map((match) => ({ file, match })));
+  assert.ok(mentions.length > 0);
+  for (const { file, match: [mention, name, version] } of mentions) {
+    assert.equal(version, installed[name], `${file}: ${mention}`);
+  }
+});
+
 test("SHA256SUMS lists every migration with its digest, in name order, and nothing else", () => {
   const names = readdirSync(join(contract, "migrations")).filter((name) => name.endsWith(".sql")).sort();
   assert.deepEqual(
