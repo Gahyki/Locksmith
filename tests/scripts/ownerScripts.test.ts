@@ -508,7 +508,7 @@ function ownerScopingTests(open: () => Promise<BetterAuthOptions["database"]>) {
       await assert.rejects(signOutEverywhere(opened.auth, opened.config.ownerEmail), notOwner(member));
     });
 
-    test("off a terminal, a missing setting is an error as before, and nothing is asked or read", async () => {
+    test("off a terminal, a missing setting is an error as before, then BETTER_AUTH_SECRETS or BETTER_AUTH_TRUSTED_ORIGINS, and nothing is asked or read", async () => {
       const env = { BETTER_AUTH_URL: ORIGIN, BETTER_AUTH_SECRET: config.secret, DATABASE_URL_UNPOOLED: PASTED_DATABASE, AUTH_OWNER_EMAIL: OWNER_EMAIL };
       const missing: [NodeJS.ProcessEnv, string][] = [
         [{}, "Set BETTER_AUTH_URL, BETTER_AUTH_SECRET, DATABASE_URL and AUTH_OWNER_EMAIL."],
@@ -529,6 +529,14 @@ function ownerScopingTests(open: () => Promise<BetterAuthOptions["database"]>) {
           const secret = async (exported: string | undefined) => (await chooseResetSecret(reset, exported)).secret;
           await assert.rejects(script(reset, { owner: "database", env: shell, secret }), { message });
           assert.deepEqual(reset.log, []);
+        }
+      }
+      for (const [refused, message] of [[{ BETTER_AUTH_SECRETS: "2:hunter2" }, V11_SECRETS], [{ BETTER_AUTH_TRUSTED_ORIGINS: "https://other.example" }, V11_ORIGINS]] as const) {
+        for (const owner of ["ask", "database"] as const) {
+          const prompts = typed([], false);
+          await assert.rejects(script(prompts, { owner, env: { ...env, ...refused } }), { message });
+          await assert.rejects(script(prompts, { owner, env: { ...env, AUTH_OWNER_EMAIL: undefined, ...refused } }), { message: "Missing AUTH_OWNER_EMAIL." });
+          assert.deepEqual(prompts.log, []);
         }
       }
       assert.deepEqual([connected, ended], [[], 0]);
