@@ -1,5 +1,6 @@
+import { BASE_ERROR_CODES } from "@better-auth/core/error";
 import type { BetterAuthOptions } from "better-auth";
-import { toNodeHandler } from "better-auth/node";
+import { fromNodeHeaders, toNodeHandler } from "better-auth/node";
 import { TWO_FACTOR_ERROR_CODES } from "better-auth/plugins/two-factor";
 import express, { type ErrorRequestHandler } from "express";
 import helmet from "helmet";
@@ -18,6 +19,7 @@ import { allowGetSession, createRequireAccount } from "./accountGate.js";
 import { CLIENT_IP_HEADER, clientSubnet } from "./clientIp.js";
 import { KNOWN_BROWSER_COOKIE, knownBrowserFor } from "./knownBrowser.js";
 import { getSmtpConfig, sendOwnerAlert } from "./mailer.js";
+import { originRefusal } from "./origin.js";
 import { type MeResponse, REGISTER_PATHS } from "./registrationContract.js";
 import { type Budget, clientOf, REGISTER_BUDGET, SIGN_IN_BUDGET, takeRequest } from "./signInBudget.js";
 
@@ -34,6 +36,15 @@ type AppOptions = {
   /** Replaces the Postgres pool, e.g. with an in-memory adapter in tests. */
   authDatabase?: BetterAuthOptions["database"];
 };
+
+type Issue = { readonly message: string; readonly path?: readonly (PropertyKey | { readonly key: PropertyKey })[] };
+type BodySchema = { readonly "~standard": { validate: (value: unknown) => { issues?: readonly Issue[] } | Promise<{ issues?: readonly Issue[] }> } };
+
+/** better-call 1.4.6's message for a body the route's schema refuses (dist/validator.mjs), so the early 400 reads as Better Auth's. */
+const bodyMessage = (issues: readonly Issue[]) =>
+  issues
+    .map(({ path, message }) => `[${path?.length ? `body.${path.map((key) => (typeof key === "object" ? key.key : key)).join(".")}` : "body"}] ${message}`)
+    .join("; ");
 
 const withoutTokens = (value: unknown): unknown =>
   Array.isArray(value)
@@ -170,6 +181,29 @@ export function createApp(options: AppOptions = {}) {
       return;
     }
     const path = request.path.slice(AUTH_PATH.length);
+    // Pre-filter steps 5 and 6 (CONTRACT.md): what they refuse reaches no budget, no Better Auth and no sign-in log.
+    if (request.method === "POST") {
+      const headers = fromNodeHeaders(request.headers);
+      const refusal = originRefusal(headers, { baseURL: authConfig.baseURL, extraTrustedOrigins: authConfig.trustedOrigins });
+      if (refusal) {
+        const origin = headers.get("origin") ?? "";
+        // Better Auth's own line for an origin it doesn't trust, which docs/sign-in.md quotes.
+        if (refusal === "INVALID_ORIGIN" && !authConfig.trustedOrigins.includes(origin)) {
+          console.error(`Invalid origin: ${origin}`);
+        }
+        const { message, code } = BASE_ERROR_CODES[refusal];
+        response.status(403).json({ message, code });
+        return;
+      }
+      // Better Auth's own schema for the path, so a body it would refuse gets the same 400.
+      const endpoint = Object.values(auth.api).find((candidate) => candidate.path === path);
+      const schema: BodySchema | undefined = endpoint && "body" in endpoint.options ? endpoint.options.body : undefined;
+      const issues = (await schema?.["~standard"].validate(request.body))?.issues;
+      if (issues) {
+        response.status(400).json({ message: bodyMessage(issues), code: "VALIDATION_ERROR" });
+        return;
+      }
+    }
     if (path === "/get-session" && !(await allowGetSession(auth, authConfig.ownerEmail, request, response))) {
       return;
     }

@@ -77,8 +77,9 @@ describe("registration and members in the sign-in log", () => {
     await harness.check(token, { ip: "198.51.100.200" });
     await harness.check(token, { ip: "198.51.100.200" });
     await harness.start(newInviteToken(), { ip: "198.51.100.200" });
-    await harness.start(`${newInviteToken()}x`, { ip: "198.51.100.200" });
-    await harness.start(newInviteToken(), { ip: "198.51.100.200", origin: "https://evil.example" });
+    // Refused before the log, so neither has a row.
+    assert.equal((await harness.start(`${newInviteToken()}x`, { ip: "198.51.100.200" })).status, 400);
+    assert.equal((await harness.start(newInviteToken(), { ip: "198.51.100.200", origin: "https://evil.example" })).status, 403);
     const ended = await harness.invite("ended@example.com");
     const endedURI = await harness.startSetup(ended.token);
     for (let index = 0; index < 5; index += 1) {
@@ -104,8 +105,6 @@ describe("registration and members in the sign-in log", () => {
       [finish, 200, null, "member", "own", 1],
       [check, 401, "INVALID_INVITE", null, "counted", 2],
       [start, 401, "INVALID_INVITE", null, "counted", 1],
-      [start, 400, "VALIDATION_ERROR", null, "counted", 1],
-      [start, 403, "INVALID_ORIGIN", null, "counted", 1],
       [start, 200, null, null, "own", 1],
       ...Array.from({ length: 4 }, () => [finish, 401, "INVALID_SETUP_CODE", null, "own", 1]),
       [finish, 403, "TOO_MANY_SETUP_CODES", null, "own", 1],

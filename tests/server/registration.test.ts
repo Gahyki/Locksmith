@@ -476,7 +476,7 @@ describe("the registration routes", () => {
         JSON.stringify(body),
       );
       assert.equal(navigation.status, 403, path);
-      assert.equal(JSON.parse(navigation.body).code, "CROSS_SITE_NAVIGATION_LOGIN_BLOCKED");
+      assert.equal(JSON.parse(navigation.body).code, "MISSING_OR_NULL_ORIGIN");
     }
     assert.equal(stored(db), before);
   });
