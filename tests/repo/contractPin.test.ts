@@ -1009,7 +1009,7 @@ test("cases.json: known verdicts, routes and env names; a fingerprint exactly wh
     for (const [reader, expect] of [["ts", item.ts], ["kotlin", item.kotlin]] as const) {
       if (expect === null) continue;
       assert.deepEqual(expect.problems, [...expect.problems].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))), `${item.id} ${reader}: sorted`);
-      // A problem's setting is shown escaped (Startup validation): printable ASCII but `\` as is, `\` as `\\`, and any other code unit as `\u` and four lowercase hex digits.
+      // A problem's setting is shown escaped (Startup validation): printable ASCII other than `\` as is, `\` as `\\`, and any other code unit as `\u` and four lowercase hex digits.
       if (expect.settings !== undefined) {
         assert.ok(expect.problems.length > 0, `${item.id} ${reader}: settings only with problems`);
         assert.deepEqual(expect.settings, [...new Set(expect.settings)].sort(), `${item.id} ${reader}: settings distinct and sorted`);
