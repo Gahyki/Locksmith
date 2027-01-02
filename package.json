@@ -43,7 +43,7 @@
   },
   "dependencies": {
     "@better-auth/core": "1.7.32",
-    "@better-auth/utils": "0.5.2",
+    "@better-auth/utils": "0.5.3",
     "better-auth": "1.7.32",
     "dotenv": "18.0.10",
     "emailjs": "6.1.0",

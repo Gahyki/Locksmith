@@ -178,7 +178,7 @@ export function createAuthOptions(
         create: {
           before: async (_session, context) => ({
             data: {
-              // Outside an endpoint, context is undefined.
+              // Outside an endpoint, context is null.
               twoFactorVerified:
                 context != null &&
                 SECOND_FACTOR_PATHS.has(context.path) &&
