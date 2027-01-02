@@ -131,7 +131,7 @@ TEST_DATABASE_URL=postgres://postgres:localtest@127.0.0.1:5433/postgres npm test
 | `tests/config/cases.test.ts`, `schema.test.ts` | `src/config/` and `contract/config/`: every case's verdicts, routes, effective settings and fingerprint; the key table against `options.json`; the budgets, their known-browser reserves and accounts' shares included, and the route predicates against `routes.json`; `derive()` against `CONTRACT.md`'s derived values, which the test writes out again. |
 | `tests/tools/sync/` | `tools/sync/` on two fixture `contract/` trees (`fixtures/before`, `fixtures/after`) in local git repos: case ids, `pending.txt`, the sync commit, its pack and the drift list. It also runs the contract sync's `run:` scripts from the workflow with bash, against a local origin and a stand-in `gh`, including a push step that refuses a commit the sync wouldn't make. |
 | `tests/scripts/ownerScripts.test.ts` | `APP_HOST` and `docs/sign-in.md`'s `BETTER_AUTH_URL` line. |
-| Tests that read `docs/sign-in.md` | Its quoted prompts, log lines, answers and SQL (`auth.test.ts`, `noTokenBodies.test.ts`, `ownerScripts*.test.ts`, `registrationPostgres.test.ts`, `migrationsPostgres.test.ts`). |
+| Tests that read `docs/sign-in.md` | Its quoted prompts, log lines, answers and SQL (`auth.test.ts`, `authPostgres.test.ts`, `noTokenBodies.test.ts`, `ownerScripts*.test.ts`, `registrationPostgres.test.ts`, `migrationsPostgres.test.ts`). |
 | `auth.test.ts`, `registrationLog.test.ts`, `liveCheck.test.ts`, `ownerTerminal.test.ts`, `ownerScripts.test.ts` | The exact alert and error texts, which name `docs/sign-in.md` sections. |
 
 ## 7. Gotchas
