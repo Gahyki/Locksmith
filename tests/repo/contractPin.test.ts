@@ -685,6 +685,7 @@ test("signIn and social have a known-browser reserve, an account's share and a c
   );
   assert.ok(known.includes("All of a budget's reserves together take at most `limits.<budget>.knownBrowserTotalPerHour` per clock hour, in the key `known|<name>|all|<hourEndMs>`"), "the cap's key");
   assert.ok(known.includes("The cap defaults to the budget's `perHour`: 40 for signIn and 100 for social."), "the cap's default");
+  assert.ok(known.includes("By default the cap follows `perHour` and the account's share doesn't, so a site that lowers `perHour` or the cap should lower the account's share with it"), "a lower perHour");
   assert.deepEqual(
     withReserve.map(([, budget]) => budget.perHour),
     [40, 100],

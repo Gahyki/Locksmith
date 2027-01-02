@@ -80,7 +80,7 @@ function parseInteger(
  */
 async function knownBrowserReserve(auth: Auth, budget: Budget, epoch: number, cookieHeader: string | undefined, email: unknown) {
   const { knownBrowserPerHour: perHour, knownBrowserPerAccountPerHour: perAccountPerHour, knownBrowserTotalPerHour: totalPerHour } = budget;
-  if (perHour === undefined || perAccountPerHour === undefined || totalPerHour === undefined) {
+  if (perHour === undefined) {
     return undefined;
   }
   // The name and secret the after hook sets it with; the caller passes the epoch of the same config.

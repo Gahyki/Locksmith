@@ -519,7 +519,7 @@
         "file"
       ],
       "type": "integer",
-      "rule": "at least 1; the requests per clock hour that all of one account's signIn reserves get together on R4, the account's share of the cap; a try past it takes the client share and the global signIn budget as without the cookie, its reserve's slot given back (CONTRACT.md, Known browsers). The other budgets have no reserve",
+      "rule": "at least 1; the requests per clock hour that all of one account's signIn reserves get together on R4, the account's share of the cap; a try past it takes the client share and the global signIn budget as without the cookie, its reserve's slot given back (CONTRACT.md, Known browsers); unlike the cap's default it doesn't follow perHour, so a site that lowers perHour or the cap should lower it too. The other budgets have no reserve",
       "default": "routes.json budgets",
       "fingerprint": true
     },
@@ -529,7 +529,7 @@
         "file"
       ],
       "type": "integer",
-      "rule": "at least 1; the requests per clock hour that all of one account's social reserves get together on R12, R13 and R14, the account's share of the cap; a request past it takes the client share and the global social budget as without the cookie, its reserve's slot given back (CONTRACT.md, Known browsers). The other budgets have no reserve",
+      "rule": "at least 1; the requests per clock hour that all of one account's social reserves get together on R12, R13 and R14, the account's share of the cap; a request past it takes the client share and the global social budget as without the cookie, its reserve's slot given back (CONTRACT.md, Known browsers); unlike the cap's default it doesn't follow perHour, so a site that lowers perHour or the cap should lower it too. The other budgets have no reserve",
       "default": "routes.json budgets",
       "fingerprint": true
     },

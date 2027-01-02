@@ -4,20 +4,14 @@ import { fromNodeHeaders } from "better-auth/node";
 import type { Auth, AuthAdapter } from "./betterAuth.js";
 import type { KnownBrowser } from "./knownBrowser.js";
 
+type ReserveLimits = { knownBrowserPerHour: number; knownBrowserPerAccountPerHour: number; knownBrowserTotalPerHour: number };
 /**
  * Requests allowed across every client in each clock minute and hour, and to one client in each clock hour.
  * With knownBrowserPerHour, each known browser of an account gets that many an hour of its own first (knownBrowser.ts),
  * all known browsers of one account together at most knownBrowserPerAccountPerHour, and all known browsers together
- * at most knownBrowserTotalPerHour.
+ * at most knownBrowserTotalPerHour. A budget sets all three or none.
  */
-export type Budget = {
-  perMinute: number;
-  perHour: number;
-  perClientPerHour: number;
-  knownBrowserPerHour?: number;
-  knownBrowserPerAccountPerHour?: number;
-  knownBrowserTotalPerHour?: number;
-};
+export type Budget = { perMinute: number; perHour: number; perClientPerHour: number } & (ReserveLimits | { [limit in keyof ReserveLimits]?: never });
 /** At most perHour + knownBrowserTotalPerHour password checks an hour, 80; what one costs in CPU isn't measured. */
 export const SIGN_IN_BUDGET: Budget = {
   perMinute: 20,
@@ -118,22 +112,22 @@ type Reserve = KnownBrowser & { perHour: number; perAccountPerHour: number; tota
 export async function takeReserve(auth: Auth, name: string, reserve: Reserve, now = Date.now()) {
   const { adapter } = await auth.$context;
   const hourEnd = (Math.floor(now / HOUR) + 1) * HOUR;
-  const own = `known|${name}|${reserve.tag}:${reserve.deviceId}|${hourEnd}`;
-  if (!(await takeSlot(adapter, own, reserve.perHour, hourEnd))) {
-    return false;
+  // A tag has no ':' and isn't 'all', so the account's key is never a device's or the cap's.
+  const steps: [string, number][] = [
+    [`${reserve.tag}:${reserve.deviceId}`, reserve.perHour],
+    [reserve.tag, reserve.perAccountPerHour],
+    ["all", reserve.totalPerHour],
+  ];
+  const taken: string[] = [];
+  for (const [part, max] of steps) {
+    const key = `known|${name}|${part}|${hourEnd}`;
+    if (!(await takeSlot(adapter, key, max, hourEnd))) {
+      for (const slot of taken.reverse()) await giveSlot(adapter, slot);
+      return false;
+    }
+    taken.push(key);
   }
-  // A tag has no ':' and isn't 'all', so this key is never a device's or the cap's.
-  const account = `known|${name}|${reserve.tag}|${hourEnd}`;
-  if (!(await takeSlot(adapter, account, reserve.perAccountPerHour, hourEnd))) {
-    await giveSlot(adapter, own);
-    return false;
-  }
-  if (await takeSlot(adapter, `known|${name}|all|${hourEnd}`, reserve.totalPerHour, hourEnd)) {
-    return true;
-  }
-  await giveSlot(adapter, account);
-  await giveSlot(adapter, own);
-  return false;
+  return true;
 }
 
 /** Spends a request on its reserve when it has one and the reserve, its account's share and the cap take it, else as takeBudget does. */

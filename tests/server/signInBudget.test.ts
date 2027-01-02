@@ -198,6 +198,12 @@ test("the app's budgets are the contract's numbers, the sign-in reserve, its acc
   assert.deepEqual(REGISTER_BUDGET, { perMinute: 10, perHour: 30, perClientPerHour: 8 });
 });
 
+test("a budget sets the reserve, the account's share and the cap all together or none of them", () => {
+  const budgets: Budget[] = [ROOMY, SIGN_IN_BUDGET];
+  // @ts-expect-error a reserve and a cap with no account's share
+  budgets.push({ perMinute: 20, perHour: 40, perClientPerHour: 10, knownBrowserPerHour: 10, knownBrowserTotalPerHour: 40 });
+});
+
 const T = "T".repeat(43);
 const U = "U".repeat(43);
 const D = "D".repeat(22);
