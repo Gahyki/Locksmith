@@ -634,7 +634,7 @@
         "signUp",
         "social"
       ],
-      "rule": "the budgets of routes.json to switch off, each with its known-browser reserves and their cap; per-IP limits stay",
+      "rule": "the budgets of routes.json to switch off, each with its known-browser reserves, their accounts' shares and their cap; per-IP limits stay",
       "fingerprint": true
     },
     {

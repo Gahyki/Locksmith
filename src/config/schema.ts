@@ -120,7 +120,7 @@ export const BUDGETS = {
 
 type ReserveBudget = { [B in BudgetName]: "knownBrowserPerHour" extends keyof (typeof BUDGETS)[B] ? B : never }[BudgetName];
 
-/** Each budget's limits, and the reserve and its cap on a budget whose defaults hold a reserve. */
+/** Each budget's limits, and the reserve, the account's share and the cap on a budget whose defaults hold a reserve. */
 export type Limits = { readonly [B in BudgetName]: B extends ReserveBudget ? Limit & Reserve : Limit };
 
 export const BUDGET_NAMES = Object.keys(BUDGETS) as BudgetName[];

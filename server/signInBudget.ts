@@ -136,7 +136,7 @@ export async function takeReserve(auth: Auth, name: string, reserve: Reserve, no
   return false;
 }
 
-/** Spends a request on its reserve when it has one and the reserve and the cap take it, else as takeBudget does. */
+/** Spends a request on its reserve when it has one and the reserve, its account's share and the cap take it, else as takeBudget does. */
 export async function takeRequest(auth: Auth, name: string, budget: Budget, client: string, reserve: Reserve | undefined, now = Date.now()) {
   return reserve !== undefined && (await takeReserve(auth, name, reserve, now)) ? undefined : takeBudget(auth, name, budget, client, now);
 }

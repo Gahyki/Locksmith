@@ -182,6 +182,7 @@ describe("a known browser", () => {
   const globalHour = () => count(db, `global|/sign-in/email|hour|${hourEndAt(Date.now())}`);
   /** The reserve of a cookie's account and device. */
   const reserveOf = (cookie: string) => count(db, `known|/sign-in/email|${pairOf(cookie)}|${hourEndAt(Date.now())}`);
+  const accountOf = (cookie: string) => count(db, `known|/sign-in/email|${partsOf(cookie)[0]}|${hourEndAt(Date.now())}`);
   const cap = () => count(db, `known|/sign-in/email|all|${hourEndAt(Date.now())}`);
 
   before(async () => {
@@ -203,7 +204,7 @@ describe("a known browser", () => {
     assert.equal(stranger.headers.get("x-retry-after"), String(Math.ceil((HOUR_END - NOW) / 1000)));
     const signedIn = await signInFully(known, address);
     assert.equal((await harness.me(cookieHeader(cookiesOf(signedIn)))).status, 200);
-    // The try came from the browser's reserve and the cap: the global hour and the client's share didn't move.
+    // The try came from the browser's reserve, its account's share and the cap: the global hour and the client's share didn't move.
     assert.equal(count(db, global), 8);
     assert.equal(count(db, `client|/sign-in/email|${address}|${HOUR_END}`), 1);
     assert.deepEqual(keysLike(db, "known|"), [
@@ -292,7 +293,7 @@ describe("a known browser", () => {
     assert.deepEqual([reserveOf(owner), reserveOf(memberKnown), cap()], [5, 1, 6]);
   });
 
-  test("still meets the per-IP limit after its reserve, and the reserve and the cap count the try the limit refuses", async (t) => {
+  test("still meets the per-IP limit after its reserve, and the reserve, its account's share and the cap count the try the limit refuses", async (t) => {
     t.mock.timers.enable({ apis: ["Date"], now: NOW + 5 * HOUR });
     const known = knownCookie(await signInFully());
     const address = freshIp();
@@ -301,7 +302,7 @@ describe("a known browser", () => {
     assert.equal(limited.status, 429);
     assert.equal(limited.headers.get("x-retry-after"), "10");
     assert.equal(count(db, `${address}|/sign-in/email`), 3);
-    assert.deepEqual([reserveOf(known), cap()], [4, 4]);
+    assert.deepEqual([reserveOf(known), accountOf(known), cap()], [4, 4, 4]);
     assert.equal(shareOf(address), undefined);
   });
 

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { after, before, describe, type TestContext, test } from "node:test";
 import { UNREADABLE_MEMBER_TOTP_SECRET, UNREADABLE_TOTP_SECRET } from "../../server/authLog.js";
 import { createAuth, createPool } from "../../server/betterAuth.js";
@@ -240,6 +241,23 @@ describe("owner sign-in on Postgres", { skip: !databaseUrl && !process.env.GITHU
       [c]: ofC,
       all: 10,
     });
+  });
+
+  test("the docs' delete clears a known browser's sign-in rows, its account's share and the cap included, and no other row", async () => {
+    const hourEnd = Date.UTC(2030, 0, 1, 4);
+    const now = hourEnd - 30 * 60_000;
+    const ofHour = async () => (await pool?.query(`select "key" from "rateLimit" where "key" like $1 order by "key"`, [`%|${hourEnd}`]))?.rows.map((row) => row.key) ?? [];
+    const reserve = { tag: "G".repeat(43), deviceId: "H".repeat(22), perHour: 1, perAccountPerHour: 1, totalPerHour: 1 };
+    assert.equal(await takeBudget(harness.scriptAuth, "/sign-in/email", { perMinute: 1, perHour: 1, perClientPerHour: 1 }, "198.51.100.9", now), undefined);
+    assert.equal(await takeReserve(harness.scriptAuth, "/social", reserve, now), true);
+    const others = await ofHour();
+    assert.equal(await takeReserve(harness.scriptAuth, "/sign-in/email", reserve, now), true);
+    assert.equal((await ofHour()).length, others.length + 3);
+    const docs = await readFile(new URL("../../docs/sign-in.md", import.meta.url), "utf8");
+    const [clear] = docs.match(/delete from "rateLimit" where key like 'known\|[^`]*/) ?? [];
+    assert.ok(clear, "the docs' SQL is missing");
+    await pool?.query(clear);
+    assert.deepEqual(await ofHour(), others);
   });
 
   test("a reset deletes the owner's rows, keeps the sign-in log, and sets the account up again", async () => {

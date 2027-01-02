@@ -720,6 +720,11 @@ test("signIn and social have a known-browser reserve, an account's share and a c
   assert.deepEqual(without[1].split(" and "), withReserve.map(([name]) => name));
   assert.deepEqual(without[2].split(/, | and /), Object.keys(budgets).filter((name) => budgets[name].knownBrowserPerHour === undefined));
   assert.match(text, /^- `disableBudgets`: budgets switched off by name, each with its known-browser reserves, their accounts' shares and their cap \(Known browsers\); per-IP limits stay;$/m);
+  assert.ok(known.includes("- `relax.disableBudgets` naming signIn or social turns that budget's reserves, their accounts' shares and their cap off too"), "disableBudgets in Known browsers");
+  assert.match(
+    (options.options as (Option & { rule?: string })[]).find((option) => option.key === "relax.disableBudgets")?.rule ?? "",
+    /, each with its known-browser reserves, their accounts' shares and their cap; per-IP limits stay$/,
+  );
   const vectors = vector("known-browser.json");
   assert.ok(known.includes(`a value that matches \`${vectors.valuePattern}\`, now < \`<expiresAt>\`, and \`<epoch>\` equal to \`knownBrowser.epoch\``), "the value pattern and the epoch");
   assert.ok(known.includes("- **Value:** `<tag>.<deviceId>.<expiresAt>.<epoch>`."), "the value");
@@ -779,7 +784,7 @@ test("routes.json's class orders are CONTRACT.md's, and each class names exactly
   }
 });
 
-test("a known browser past its reserve or the cap is a request without the cookie: no case, wait or log code of its own", () => {
+test("a known browser past its reserve, its account's share or the cap is a request without the cookie: no case, wait or log code of its own", () => {
   assert.deepEqual(
     Object.keys(errorCases).filter((name) => /KNOWN|RESERVE/.test(name)),
     [],
