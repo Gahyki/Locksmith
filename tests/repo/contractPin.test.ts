@@ -888,9 +888,10 @@ test("the bodies CONTRACT.md spells out are routes.json's", () => {
   assert.equal(bodyOf("R9"), "token, password, code?");
 });
 
-test("CONTRACT.md writes out the installed zod's email pattern as the account email rule", () => {
+test("CONTRACT.md and vectors/email.json write out the installed zod's email pattern as the account email rule", () => {
   const zod: string = lock.packages["node_modules/zod"].version;
   assert.ok(text.includes(`**The account email rule** is zod ${zod}'s \`z.email()\` pattern, \`${z.regexes.email.source}\`.`));
+  assert.ok(vector("email.json").description.startsWith(`The account email rule is zod ${zod}'s z.email() pattern, ${z.regexes.email.source}.`));
 });
 
 test("options.json: unique keys and env names, secrets never in the file, every env name and V-rule in CONTRACT.md", () => {

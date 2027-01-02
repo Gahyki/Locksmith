@@ -666,7 +666,7 @@ export function emailVectors() {
   const item = (email, newEmail, why) => ({ email, account: z.email().safeParse(email).success, newEmail, why });
   return {
     description:
-      `The account email rule is zod ${ZOD}'s z.email() pattern, ^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$. The new-email rule is the account email rule plus: at most 254 characters, a local part of at most 64, every domain label before the last matching [A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?, and a last label of 2-63 letters. Both accept only printable ASCII. Each pattern matches the whole value, so a line break at the end fails it. Emails are stored and compared ASCII-lowercased; nothing is trimmed.`,
+      `The account email rule is zod ${ZOD}'s z.email() pattern, ${z.regexes.email.source}. The new-email rule is the account email rule plus: at most 254 characters, a local part of at most 64, every domain label before the last matching [A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?, and a last label of 2-63 letters. Both accept only printable ASCII. Each pattern matches the whole value, so a line break at the end fails it. Emails are stored and compared ASCII-lowercased; nothing is trimmed.`,
     cases: [
       item("ana@acme.example", true, "plain"),
       item("Ana.Lee@Acme.Example", true, "upper case is kept here and lowercased where it is stored"),
