@@ -6,3 +6,4 @@ const installed = (name) => JSON.parse(readFileSync(new URL(`../../node_modules/
 
 export const BETTER_AUTH = installed("better-auth");
 export const BETTER_CALL = installed("better-call");
+export const ZOD = installed("zod");

@@ -12,6 +12,7 @@ const read = (path: string) => readFileSync(join(contract, path), "utf8");
 const json = (path: string) => JSON.parse(read(path));
 const vector = (name: string) => json(join("vectors", name));
 const text = read("CONTRACT.md");
+const lock = JSON.parse(readFileSync(join(root, "package-lock.json"), "utf8"));
 
 type Field = { type: string; optional?: boolean; pattern?: string; keys?: Record<string, Field> };
 type Route = {
@@ -72,16 +73,20 @@ test("VERSION stays 0.1.x until the first release", () => {
   assert.match(read("VERSION"), /^0\.1\.(0|[1-9][0-9]*)\n$/);
 });
 
-test("outside its migrations, the contract names the Better Auth and better-call versions the lockfile installs", () => {
-  const lock = JSON.parse(readFileSync(join(root, "package-lock.json"), "utf8"));
+test("outside its migrations, the contract names the Better Auth, better-call and zod versions the lockfile installs", () => {
   const betterAuth: string = lock.packages["node_modules/better-auth"].version;
-  const installed: Record<string, string> = { "Better Auth ": betterAuth, "better-auth-": betterAuth, "better-call ": lock.packages["node_modules/better-call"].version };
+  const installed: Record<string, string> = {
+    "Better Auth ": betterAuth,
+    "better-auth-": betterAuth,
+    "better-call ": lock.packages["node_modules/better-call"].version,
+    "zod ": lock.packages["node_modules/zod"].version,
+  };
   assert.deepEqual(readdirSync(join(contract, "schema")).sort(), [`better-auth-${betterAuth}.json`, "migrated.json"]);
   assert.equal(json(`schema/better-auth-${betterAuth}.json`).betterAuth, betterAuth);
   const mentions = readdirSync(contract, { recursive: true, encoding: "utf8" })
     .filter((file) => /\.(md|json)$/.test(file) && !file.startsWith("migrations"))
-    .flatMap((file) => [...read(file).matchAll(/(Better Auth |better-auth-|better-call )v?([0-9]+\.[0-9]+\.[0-9]+)/g)].map((match) => ({ file, match })));
-  assert.ok(mentions.length > 0);
+    .flatMap((file) => [...read(file).matchAll(/(Better Auth |better-auth-|better-call |zod )v?([0-9]+\.[0-9]+\.[0-9]+)/g)].map((match) => ({ file, match })));
+  assert.deepEqual(new Set(mentions.map(({ match }) => match[1])), new Set(Object.keys(installed)));
   for (const { file, match: [mention, name, version] } of mentions) {
     assert.equal(version, installed[name], `${file}: ${mention}`);
   }
@@ -883,8 +888,9 @@ test("the bodies CONTRACT.md spells out are routes.json's", () => {
   assert.equal(bodyOf("R9"), "token, password, code?");
 });
 
-test("CONTRACT.md writes out zod 4.6.7's email pattern as the account email rule", () => {
-  assert.ok(text.includes(`**The account email rule** is zod 4.6.7's \`z.email()\` pattern, \`${z.regexes.email.source}\`.`));
+test("CONTRACT.md writes out the installed zod's email pattern as the account email rule", () => {
+  const zod: string = lock.packages["node_modules/zod"].version;
+  assert.ok(text.includes(`**The account email rule** is zod ${zod}'s \`z.email()\` pattern, \`${z.regexes.email.source}\`.`));
 });
 
 test("options.json: unique keys and env names, secrets never in the file, every env name and V-rule in CONTRACT.md", () => {

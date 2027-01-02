@@ -34,7 +34,7 @@ export const slug = (name: string) =>
     .slice(0, 32)
     .replace(/^-+|-+$/g, "");
 
-/** zod 4.6.7's z.email() pattern, the account email rule. */
+/** zod's z.email() pattern, the account email rule. */
 const ACCOUNT_EMAIL = /^(?:[A-Za-z0-9_'+-]+\.)*[A-Za-z0-9_'+-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$/;
 const DOMAIN_LABEL = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
 const LAST_LABEL = /^[A-Za-z]{2,63}$/;
