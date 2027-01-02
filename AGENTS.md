@@ -81,11 +81,13 @@ This is security work, and TypeScript flags none of it. Find every place by hand
 | `server/mailer.ts` | SMTP settings and `sendOwnerAlert`. |
 | `server/totpSecret.ts` | Decrypts a stored TOTP secret, to tell a wrong `BETTER_AUTH_SECRET`. |
 | `server/index.ts` | The long-running API (`dev:api`, `start:api`). Loads `.env`. Binds `127.0.0.1` unless `HOST` names another address. |
+| `src/config/` | The library's config reader, not wired into `server/` yet: the settings file as strict JSON, `fromEnv`, the code part, every V-rule `contract/config/options.json` gives the TypeScript reader, the derived values and routes, the fingerprint, and settings that print no secret. |
+| `src/totp/module.ts` | `totp()`, the TOTP module's options. No behaviour yet. |
 | `db/migrations/` | The schema, applied in name order by `npm run db:migrate`. |
 | `scripts/create-owner.ts`, `reset-owner.ts`, `check-owner.ts`, `sign-out-owner.ts`, `invite.ts` | The `owner:*` entry points. |
 | `scripts/ownerSetup.ts`, `ownerScript.ts`, `inviteCommand.ts`, `liveCheck.ts`, `terminalQr.ts` | What the owner scripts do: setup, prompts, invites, the live check, the terminal QR code. |
 | `scripts/db-migrate.ts`, `db-generate-migration.ts` | `npm run db:migrate` and `npm run db:generate`. |
-| `tests/` | Unit and Postgres tests, one folder per source folder, plus `tests/config/` and `tests/repo/` (pins). |
+| `tests/` | Unit and Postgres tests, one folder per source folder, plus the pins in `tests/repo/` and `tests/config/` (which also holds `src/config/`'s tests). |
 | `contract/` | The contract both branches build to: `CONTRACT.md`, the routes, codes and config data, the shared migrations, schema snapshots and vectors. The owner signs off its text. |
 | `tools/vectors/` | Writes `contract/`'s generated files: `NODE_ENV=production node tools/vectors/generate.mjs` on Node 26, and `node tools/vectors/schema.mjs <loopback Postgres URL>` for `schema/migrated.json`. |
 | `tools/gate/betterAuthTree.mjs` | Lists the packages in Better Auth's dependency tree from `package-lock.json`, and the ones two lockfiles differ on. Plain Node, no dependencies. Security rule 13. |
@@ -122,6 +124,7 @@ TEST_DATABASE_URL=postgres://postgres:localtest@127.0.0.1:5433/postgres npm test
 | `tests/server/signInBudget.test.ts` | `SIGN_IN_BUDGET`, its reserve and cap included, and `REGISTER_BUDGET` against `contract/routes.json`'s budgets and the cap's default in `contract/config/options.json`. |
 | `tests/server/knownBrowser.test.ts` | `server/knownBrowser.ts` and `takeRequest` against `contract/vectors/known-browser.json`, its cookies, its re-mints and its counts; the cookie's 30 days and `contract/config/options.json`'s default. |
 | `tests/tools/vectors/` | `contract/`'s generated files and a fresh run of `tools/vectors`; the migrations on Postgres and `schema/migrated.json`. |
+| `tests/config/cases.test.ts`, `schema.test.ts` | `src/config/` and `contract/config/`: every case's verdicts, routes, effective settings and fingerprint; the key table against `options.json`; the budgets, their known-browser reserves included, and the route predicates against `routes.json`; `derive()` against `CONTRACT.md`'s derived values, which the test writes out again. |
 | `tests/tools/sync/` | `tools/sync/` on two fixture `contract/` trees (`fixtures/before`, `fixtures/after`) in local git repos: case ids, `pending.txt`, the sync commit, its pack and the drift list. It also runs the contract sync's `run:` scripts from the workflow with bash, against a local origin and a stand-in `gh`, including a push step that refuses a commit the sync wouldn't make. |
 | `tests/scripts/ownerScripts.test.ts` | `APP_HOST` and `docs/sign-in.md`'s `BETTER_AUTH_URL` line. |
 | Tests that read `docs/sign-in.md` | Its quoted prompts, log lines, answers and SQL (`auth.test.ts`, `noTokenBodies.test.ts`, `ownerScripts*.test.ts`, `registrationPostgres.test.ts`, `migrationsPostgres.test.ts`). |
