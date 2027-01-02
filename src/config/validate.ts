@@ -251,7 +251,11 @@ export function validate(collected: Collected, env: EnvPart, smtpAdapterPresent:
     // The reserves' cap follows the budget's perHour, as the site sets it.
     const reserve =
       "knownBrowserPerHour" in defaults
-        ? { knownBrowserPerHour: limitField(budget, "knownBrowserPerHour", defaults.knownBrowserPerHour), knownBrowserTotalPerHour: limitField(budget, "knownBrowserTotalPerHour", perHour) }
+        ? {
+            knownBrowserPerHour: limitField(budget, "knownBrowserPerHour", defaults.knownBrowserPerHour),
+            knownBrowserPerAccountPerHour: limitField(budget, "knownBrowserPerAccountPerHour", defaults.knownBrowserPerAccountPerHour),
+            knownBrowserTotalPerHour: limitField(budget, "knownBrowserTotalPerHour", perHour),
+          }
         : null;
     return { budget, limit, reserve };
   });
@@ -365,7 +369,12 @@ export function validate(collected: Collected, env: EnvPart, smtpAdapterPresent:
     limits: Object.fromEntries(
       limits.map(({ budget, limit, reserve }) => {
         const own = { perMinute: must(limit.perMinute), perHour: must(limit.perHour), perClientPerHour: must(limit.perClientPerHour) };
-        return [budget, reserve === null ? own : { ...own, knownBrowserPerHour: must(reserve.knownBrowserPerHour), knownBrowserTotalPerHour: must(reserve.knownBrowserTotalPerHour) }];
+        const reserved = reserve && {
+          knownBrowserPerHour: must(reserve.knownBrowserPerHour),
+          knownBrowserPerAccountPerHour: must(reserve.knownBrowserPerAccountPerHour),
+          knownBrowserTotalPerHour: must(reserve.knownBrowserTotalPerHour),
+        };
+        return [budget, { ...own, ...reserved }];
       }),
     ) as Limits,
     relax,

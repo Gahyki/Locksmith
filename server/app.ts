@@ -79,14 +79,14 @@ function parseInteger(
  * and device of a valid known_browser cookie, when that account is the body email's. Any other cookie is no cookie.
  */
 async function knownBrowserReserve(auth: Auth, budget: Budget, epoch: number, cookieHeader: string | undefined, email: unknown) {
-  const { knownBrowserPerHour: perHour, knownBrowserTotalPerHour: totalPerHour } = budget;
-  if (perHour === undefined || totalPerHour === undefined) {
+  const { knownBrowserPerHour: perHour, knownBrowserPerAccountPerHour: perAccountPerHour, knownBrowserTotalPerHour: totalPerHour } = budget;
+  if (perHour === undefined || perAccountPerHour === undefined || totalPerHour === undefined) {
     return undefined;
   }
   // The name and secret the after hook sets it with; the caller passes the epoch of the same config.
   const { createAuthCookie, secret } = await auth.$context;
   const browser = knownBrowserFor(cookieHeader, createAuthCookie(KNOWN_BROWSER_COOKIE).name, { secret, epoch }, Date.now(), email);
-  return browser === undefined ? undefined : { ...browser, perHour, totalPerHour };
+  return browser === undefined ? undefined : { ...browser, perHour, perAccountPerHour, totalPerHour };
 }
 
 export function createApp(options: AppOptions = {}) {

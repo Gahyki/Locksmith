@@ -70,6 +70,8 @@ export const KEYS: readonly KeySpec[] = [
   key("limits.<budget>.perClientPerHour", ["file"]),
   key("limits.signIn.knownBrowserPerHour", ["file"]),
   key("limits.social.knownBrowserPerHour", ["file"]),
+  key("limits.signIn.knownBrowserPerAccountPerHour", ["file"]),
+  key("limits.social.knownBrowserPerAccountPerHour", ["file"]),
   key("limits.signIn.knownBrowserTotalPerHour", ["file"]),
   key("limits.social.knownBrowserTotalPerHour", ["file"]),
   key("oidc", ["file"]),
@@ -99,21 +101,22 @@ export interface Limit {
   readonly perClientPerHour: number;
 }
 
-/** A known-browser reserve and the cap on the reserves (CONTRACT.md, Known browsers). */
+/** A known-browser reserve, each account's share of the cap, and the cap on the reserves (CONTRACT.md, Known browsers). */
 export interface Reserve {
   readonly knownBrowserPerHour: number;
+  readonly knownBrowserPerAccountPerHour: number;
   readonly knownBrowserTotalPerHour: number;
 }
 
-/** routes.json's budgets: the default limits, and the default reserve of a budget that has one. */
+/** routes.json's budgets: the default limits, and the default reserve and account's share of a budget that has them. */
 export const BUDGETS = {
-  signIn: { perMinute: 20, perHour: 40, perClientPerHour: 10, knownBrowserPerHour: 10 },
+  signIn: { perMinute: 20, perHour: 40, perClientPerHour: 10, knownBrowserPerHour: 10, knownBrowserPerAccountPerHour: 20 },
   register: { perMinute: 10, perHour: 30, perClientPerHour: 8 },
   code: { perMinute: 10, perHour: 60, perClientPerHour: 15 },
   setup: { perMinute: 10, perHour: 30, perClientPerHour: 8 },
   signUp: { perMinute: 10, perHour: 30, perClientPerHour: 8 },
-  social: { perMinute: 20, perHour: 100, perClientPerHour: 25, knownBrowserPerHour: 25 },
-} as const satisfies { readonly [B in BudgetName]: Limit & Partial<Pick<Reserve, "knownBrowserPerHour">> };
+  social: { perMinute: 20, perHour: 100, perClientPerHour: 25, knownBrowserPerHour: 25, knownBrowserPerAccountPerHour: 50 },
+} as const satisfies { readonly [B in BudgetName]: Limit & Partial<Pick<Reserve, "knownBrowserPerHour" | "knownBrowserPerAccountPerHour">> };
 
 type ReserveBudget = { [B in BudgetName]: "knownBrowserPerHour" extends keyof (typeof BUDGETS)[B] ? B : never }[BudgetName];
 

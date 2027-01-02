@@ -7,9 +7,9 @@ import { GOOGLE_ENV, OWNER_ENV, read, started } from "../helpers/config.js";
 // Password and Google with linking, so both budgets with a reserve are in use.
 const SITE = { siteName: "Acme", signIn: ["password", "google"], google: { link: true } };
 const ENV = { ...OWNER_ENV, ...GOOGLE_ENV };
-const RESERVE_KEYS = ["knownBrowserPerHour", "knownBrowserTotalPerHour"];
+const RESERVE_KEYS = ["knownBrowserPerHour", "knownBrowserPerAccountPerHour", "knownBrowserTotalPerHour"];
 type Plain = Record<string, unknown>;
-const budgets: Record<string, { perHour: number; knownBrowserPerHour?: number }> = JSON.parse(
+const budgets: Record<string, { perHour: number; knownBrowserPerHour?: number; knownBrowserPerAccountPerHour?: number }> = JSON.parse(
   readFileSync(new URL("../../contract/routes.json", import.meta.url), "utf8"),
 ).budgets;
 const withReserve = Object.keys(budgets).filter((budget) => budgets[budget].knownBrowserPerHour !== undefined);
@@ -31,6 +31,17 @@ test("each budget's reserve cap defaults to that budget's perHour as the site se
   assert.deepEqual([reserveOf(limits.signIn), reserveOf(limits.social)], [[77, reserve("signIn"), 5], byDefault("social")]);
 });
 
+test("each account's share defaults to routes.json's number for its budget, whatever perHour, the reserve or the cap the site sets, and a given share wins", () => {
+  const share = (budget: string) => budgets[budget].knownBrowserPerAccountPerHour;
+  const sharesOf = (limits: ReturnType<typeof limitsOf>) => [limits.signIn.knownBrowserPerAccountPerHour, limits.social.knownBrowserPerAccountPerHour];
+  assert.deepEqual([share("signIn"), share("social")], [20, 50]);
+  assert.deepEqual(sharesOf(limitsOf({})), [20, 50]);
+  const others = { perHour: 77, knownBrowserPerHour: 7, knownBrowserTotalPerHour: 5 };
+  assert.deepEqual(sharesOf(limitsOf({ signIn: others, social: others })), [20, 50]);
+  assert.deepEqual(sharesOf(limitsOf({ signIn: { knownBrowserPerAccountPerHour: 3 } })), [3, 50]);
+  assert.deepEqual(sharesOf(limitsOf({ social: { knownBrowserPerAccountPerHour: 1_000 } })), [20, 1_000]);
+});
+
 test("a perHour that fails its rule is the only problem: the cap that would follow it adds none", () => {
   for (const budget of withReserve) {
     const result = read({ ...SITE, limits: { [budget]: { perHour: 0 } } }, ENV);
@@ -42,7 +53,7 @@ test("a perHour that fails its rule is the only problem: the cap that would foll
   }
 });
 
-test("V19: knownBrowserPerHour and knownBrowserTotalPerHour are config keys only under the budgets routes.json gives a reserve", () => {
+test("V19: knownBrowserPerHour, knownBrowserPerAccountPerHour and knownBrowserTotalPerHour are config keys only under the budgets routes.json gives a reserve", () => {
   assert.ok(withReserve.length > 0 && withReserve.length < Object.keys(budgets).length);
   for (const budget of Object.keys(budgets)) {
     for (const key of RESERVE_KEYS) {
@@ -70,7 +81,7 @@ const merge = (base: Plain, change: Plain): Plain =>
     ]),
   );
 
-test("the fingerprint records knownBrowser's three settings and each budget's reserve and cap, each apart", () => {
+test("the fingerprint records knownBrowser's three settings and each budget's reserve, account's share and cap, each apart", () => {
   const base = started(read(SITE, ENV));
   const effective = effectiveOf(base.settings);
   const known = effective.knownBrowser as { enabled: boolean; epoch: number; maxAgeDays: number };
@@ -93,13 +104,16 @@ test("the fingerprint records knownBrowser's three settings and each budget's re
 });
 
 test("relax.disableBudgets and knownBrowser.enabled false next to the reserves: no problem, no warning, every value recorded as given", () => {
-  const reserves = { signIn: { knownBrowserPerHour: 5, knownBrowserTotalPerHour: 6 }, social: { knownBrowserPerHour: 7, knownBrowserTotalPerHour: 8 } };
+  const reserves = {
+    signIn: { knownBrowserPerHour: 5, knownBrowserPerAccountPerHour: 9, knownBrowserTotalPerHour: 6 },
+    social: { knownBrowserPerHour: 7, knownBrowserPerAccountPerHour: 10, knownBrowserTotalPerHour: 8 },
+  };
   const result = started(read({ ...SITE, knownBrowser: { enabled: false }, limits: reserves, relax: { disableBudgets: ["social", "signIn"] } }, ENV));
   assert.deepEqual(result.warnings, []);
   assert.deepEqual(result.relaxations, ["disableBudgets"]);
   const effective = effectiveOf(result.settings) as { knownBrowser: unknown; limits: Record<string, Plain>; relax: unknown };
   assert.deepEqual(effective.knownBrowser, { ...(effectiveOf(started(read(SITE, ENV)).settings).knownBrowser as Plain), enabled: false });
-  assert.deepEqual([effective.limits.signIn.knownBrowserPerHour, effective.limits.signIn.knownBrowserTotalPerHour], [5, 6]);
-  assert.deepEqual([effective.limits.social.knownBrowserPerHour, effective.limits.social.knownBrowserTotalPerHour], [7, 8]);
+  assert.deepEqual(RESERVE_KEYS.map((key) => effective.limits.signIn[key]), [5, 9, 6]);
+  assert.deepEqual(RESERVE_KEYS.map((key) => effective.limits.social[key]), [7, 10, 8]);
   assert.deepEqual(effective.relax, { disableBudgets: ["signIn", "social"] });
 });

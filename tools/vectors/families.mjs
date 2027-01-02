@@ -131,7 +131,7 @@ export async function cookieSignatureVectors() {
   };
 }
 
-/** The known_browser cookie: an account's tag, a device, an expiry and the epoch, signed as every cookie is; the reserve and cap keys each request gets from it, and the device each mint writes. */
+/** The known_browser cookie: an account's tag, a device, an expiry and the epoch, signed as every cookie is; the reserve, account's share and cap keys each request gets from it, and the device each mint writes. */
 export async function knownBrowserVectors() {
   const otherSecret = "contract-vector-other-secret-0123456789";
   const name = "__Secure-acme.known_browser";
@@ -158,8 +158,8 @@ export async function knownBrowserVectors() {
   const nextEpoch = await mint("owner@acme.example", devices.tablet, 2);
   const minted = [owner, phone, member, nextEpoch];
   const now = mintedAt + day;
-  /** The reserve of the account and device, then the cap on every reserve of the budget. @param {string} budget @param {{ tag: string, deviceId: string }} item @param {number} at */
-  const key = (budget, item, at) => [`${item.tag}:${item.deviceId}`, "all"].map((part) => `known|${budget}|${part}|${(Math.floor(at / hour) + 1) * hour}`);
+  /** The reserve of the account and device, the account's share, then the cap on every reserve of the budget. @param {string} budget @param {{ tag: string, deviceId: string }} item @param {number} at */
+  const key = (budget, item, at) => [`${item.tag}:${item.deviceId}`, item.tag, "all"].map((part) => `known|${budget}|${part}|${(Math.floor(at / hour) + 1) * hour}`);
   /** @param {{ tag: string, deviceId: string }} item */
   const keysOf = (item, at = now) => ({ signIn: key("/sign-in/email", item, at), social: key("/social", item, at) });
   /** @param {string} cookie */
@@ -263,8 +263,8 @@ export async function knownBrowserVectors() {
   ];
   // A try on a reserve against rateLimit's counts, at the contract's defaults, each count written by hand.
   const limits = {
-    "/sign-in/email": { perMinute: 20, perHour: 40, perClientPerHour: 10, knownBrowserPerHour: 10, knownBrowserTotalPerHour: 40 },
-    "/social": { perMinute: 20, perHour: 100, perClientPerHour: 25, knownBrowserPerHour: 25, knownBrowserTotalPerHour: 100 },
+    "/sign-in/email": { perMinute: 20, perHour: 40, perClientPerHour: 10, knownBrowserPerHour: 10, knownBrowserPerAccountPerHour: 20, knownBrowserTotalPerHour: 40 },
+    "/social": { perMinute: 20, perHour: 100, perClientPerHour: 25, knownBrowserPerHour: 25, knownBrowserPerAccountPerHour: 50, knownBrowserTotalPerHour: 100 },
   };
   const client = "203.0.113.7";
   const minuteEnd = (Math.floor(now / 60_000) + 1) * 60_000;
@@ -279,6 +279,8 @@ export async function knownBrowserVectors() {
     const keys = {
       reserve: `known|${budget}|${device.tag}:${device.deviceId}|${hourEnd}`,
       firstDevice: `known|${budget}|${owner.tag}:${owner.deviceId}|${hourEnd}`,
+      account: `known|${budget}|${device.tag}|${hourEnd}`,
+      otherAccount: `known|${budget}|${member.tag}|${hourEnd}`,
       cap: `known|${budget}|all|${hourEnd}`,
       client: `client|${budget}|${client}|${hourEnd}`,
       minute: `global|${budget}|minute|${minuteEnd}`,
@@ -289,19 +291,49 @@ export async function knownBrowserVectors() {
     return { name, budget, tag: device.tag, deviceId: device.deviceId, client, now, before: keyed(before), after: keyed(after), retryAfter };
   };
   const counting = [
-    counted("the reserve and the cap have room: the try is on them, with no share and no budget spent", "/sign-in/email", {}, { reserve: 1, cap: 1 }),
-    counted("the reserve's last slot and the cap's last slot", "/sign-in/email", { reserve: 9, cap: 39 }, { reserve: 10, cap: 40 }),
-    counted("the reserve used up: class A, as without the cookie, with none of the cap spent", "/sign-in/email", { reserve: 10, cap: 10 }, { reserve: 10, cap: 10, client: 1, minute: 1, hour: 1 }),
+    counted("the reserve, the account's share and the cap have room: the try is on them, with no client share and no budget spent", "/sign-in/email", {}, { reserve: 1, account: 1, cap: 1 }),
+    counted("the reserve's, the account's share's and the cap's last slots", "/sign-in/email", { reserve: 9, account: 19, cap: 39 }, { reserve: 10, account: 20, cap: 40 }),
     counted(
-      "the same account's second device, its first device's reserve used up: on its own reserve and the cap",
+      "the reserve used up: class A, as without the cookie, with none of the account's share or the cap spent",
       "/sign-in/email",
-      { firstDevice: 10, cap: 10 },
-      { firstDevice: 10, reserve: 1, cap: 11 },
+      { reserve: 10, account: 10, cap: 10 },
+      { reserve: 10, account: 10, cap: 10, client: 1, minute: 1, hour: 1 },
+    ),
+    counted(
+      "the same account's second device, its first device's reserve used up: on its own reserve, the account's share and the cap",
+      "/sign-in/email",
+      { firstDevice: 10, account: 10, cap: 10 },
+      { firstDevice: 10, reserve: 1, account: 11, cap: 11 },
       null,
       phone,
     ),
-    counted("the cap full: the reserve's slot given back, then class A", "/sign-in/email", { reserve: 3, cap: 40 }, { reserve: 3, cap: 40, client: 1, minute: 1, hour: 1 }),
-    counted("the cap full and the reserve not yet counted this hour: its slot given back to 0, then class A", "/sign-in/email", { cap: 40 }, { cap: 40, client: 1, minute: 1, hour: 1 }),
+    counted(
+      "the account's share used up by its other devices: the reserve's slot given back, then class A, with none of the cap spent",
+      "/sign-in/email",
+      { reserve: 3, account: 20, cap: 20 },
+      { reserve: 3, account: 20, cap: 20, client: 1, minute: 1, hour: 1 },
+    ),
+    counted(
+      "the account's share used up and the reserve not yet counted this hour: its slot given back to 0, then class A",
+      "/sign-in/email",
+      { firstDevice: 10, account: 20, cap: 20 },
+      { firstDevice: 10, account: 20, cap: 20, client: 1, minute: 1, hour: 1 },
+      null,
+      phone,
+    ),
+    counted(
+      "another account's share used up: this account's reserve, its own share and the cap take the try",
+      "/sign-in/email",
+      { otherAccount: 20, cap: 20 },
+      { otherAccount: 20, reserve: 1, account: 1, cap: 21 },
+    ),
+    counted(
+      "the cap full: the account's share's slot and the reserve's given back, then class A",
+      "/sign-in/email",
+      { reserve: 3, account: 5, cap: 40 },
+      { reserve: 3, account: 5, cap: 40, client: 1, minute: 1, hour: 1 },
+    ),
+    counted("the cap full and the reserve and the account's share not yet counted this hour: both slots given back to 0, then class A", "/sign-in/email", { cap: 40 }, { cap: 40, client: 1, minute: 1, hour: 1 }),
     counted("the reserve used up and the client's share used up: class A's refusal, to the hour's end", "/sign-in/email", { reserve: 10, client: 10 }, { reserve: 10, client: 10 }, hourWait),
     counted(
       "the reserve used up and the minute used up: the client's share spent, as without the cookie, to the minute's end",
@@ -311,18 +343,19 @@ export async function knownBrowserVectors() {
       Math.ceil((minuteEnd - now) / 1000),
     ),
     counted(
-      "the cap full and the hour used up: the slot given back, the share and the minute spent, to the hour's end",
+      "the cap full and the hour used up: the slots given back, the client's share and the minute spent, to the hour's end",
       "/sign-in/email",
-      { reserve: 3, cap: 40, hour: 40 },
-      { reserve: 3, cap: 40, client: 1, minute: 1, hour: 40 },
+      { reserve: 3, account: 3, cap: 40, hour: 40 },
+      { reserve: 3, account: 3, cap: 40, client: 1, minute: 1, hour: 40 },
       hourWait,
     ),
     counted("social, the reserve used up: class A on the social budget", "/social", { reserve: 25 }, { reserve: 25, client: 1, minute: 1, hour: 1 }),
-    counted("social, the cap full: the reserve's slot given back, then class A", "/social", { reserve: 24, cap: 100 }, { reserve: 24, cap: 100, client: 1, minute: 1, hour: 1 }),
+    counted("social, the account's share used up: the reserve's slot given back, then class A", "/social", { reserve: 24, account: 50, cap: 50 }, { reserve: 24, account: 50, cap: 50, client: 1, minute: 1, hour: 1 }),
+    counted("social, the cap full: the account's share's slot and the reserve's given back, then class A", "/social", { reserve: 24, account: 24, cap: 100 }, { reserve: 24, account: 24, cap: 100, client: 1, minute: 1, hour: 1 }),
   ];
   return {
     description:
-      "The known_browser cookie (CONTRACT.md, Known browsers). tag = base64url-nopad(HMAC-SHA256(K, UTF-8 email)) with K = HMAC-SHA256(UTF-8 secret, UTF-8 (\"known-browser:\" + epoch in decimal)), the tag's own key for each epoch, email being the account's email ASCII-lowercased; value = tag + \".\" + deviceId + \".\" + expiresAt + \".\" + epoch, deviceId being base64url-nopad of 16 bytes the writer draws from a CSPRNG (literals here), expiresAt the mint time plus maxAgeDays × 86400000, in epoch milliseconds, and epoch knownBrowser.epoch, in decimal; cookie is the value signed as cookie-signature.json describes, set with Max-Age = maxAgeDays × 86400. minted is what a writer sets for each account and device: the owner on two devices, a member, and the owner at epoch 2 on a device drawn then, since no cookie of epoch 1 is valid at epoch 2 to keep one (remint). A reader takes the cookie only when the Cookie header names it exactly once, its value read as better-call reads one (trimmed; cut by its first and last character when it starts with a double quote; percent-decoded, a + kept as a +, when that decodes, else kept as sent, never an error), its signature verifies, its value matches valuePattern, now < expiresAt, and its epoch is the reader's, the case's epoch. Then signIn is the keys R4 counts the try against when the body's email, ASCII-lowercased, has the cookie's tag under that epoch, else null (class A: the client share and the budget); social is the keys R12, R13 and R14 count against, whichever account the tag is. The keys are in the order they are taken: the reserve of the account and device, known|<budget key>|<tag>:<deviceId>|<hourEndMs>, then the cap on all the budget's reserves, known|<budget key>|all|<hourEndMs>, hourEndMs being the end of now's clock hour. A try either can't take counts against class A's keys as one without the cookie does, and one the cap refuses gives the reserve's slot back first. name is the cookie's name on an https site whose cookiePrefix is acme. remint is what a mint for the account of email writes at now under epoch, with maxAgeDays and maxAge as in minted: the deviceId of the cookie the request sends when a reader takes that cookie (as above) and its tag is email's tag under epoch (kept), else drawn, the id the writer draws (one literal here); value and cookie are what it sets. counting is what one try on a reserve (a valid cookie of the account and device tag and deviceId name) does to the rateLimit counts, under limits, each budget's at the contract's defaults: before is the counts it finds, after the counts it leaves, a key in neither having a count of 0, and retryAfter the seconds, rounded up, until the refusing window ends, or null when the try goes on to the per-IP limit. client is the client's key part (ip-normalize.json), and the class A keys are client|<budget key>|<client>|<hourEndMs>, global|<budget key>|minute|<minuteEndMs> and global|<budget key>|hour|<hourEndMs>.",
+      "The known_browser cookie (CONTRACT.md, Known browsers). tag = base64url-nopad(HMAC-SHA256(K, UTF-8 email)) with K = HMAC-SHA256(UTF-8 secret, UTF-8 (\"known-browser:\" + epoch in decimal)), the tag's own key for each epoch, email being the account's email ASCII-lowercased; value = tag + \".\" + deviceId + \".\" + expiresAt + \".\" + epoch, deviceId being base64url-nopad of 16 bytes the writer draws from a CSPRNG (literals here), expiresAt the mint time plus maxAgeDays × 86400000, in epoch milliseconds, and epoch knownBrowser.epoch, in decimal; cookie is the value signed as cookie-signature.json describes, set with Max-Age = maxAgeDays × 86400. minted is what a writer sets for each account and device: the owner on two devices, a member, and the owner at epoch 2 on a device drawn then, since no cookie of epoch 1 is valid at epoch 2 to keep one (remint). A reader takes the cookie only when the Cookie header names it exactly once, its value read as better-call reads one (trimmed; cut by its first and last character when it starts with a double quote; percent-decoded, a + kept as a +, when that decodes, else kept as sent, never an error), its signature verifies, its value matches valuePattern, now < expiresAt, and its epoch is the reader's, the case's epoch. Then signIn is the keys R4 counts the try against when the body's email, ASCII-lowercased, has the cookie's tag under that epoch, else null (class A: the client share and the budget); social is the keys R12, R13 and R14 count against, whichever account the tag is. The keys are in the order they are taken: the reserve of the account and device, known|<budget key>|<tag>:<deviceId>|<hourEndMs>, then the account's share of the cap, known|<budget key>|<tag>|<hourEndMs>, then the cap on all the budget's reserves, known|<budget key>|all|<hourEndMs>, hourEndMs being the end of now's clock hour. A try any of them can't take counts against class A's keys as one without the cookie does: one the account's share refuses gives the reserve's slot back first, and one the cap refuses gives back the account's share's slot and the reserve's. name is the cookie's name on an https site whose cookiePrefix is acme. remint is what a mint for the account of email writes at now under epoch, with maxAgeDays and maxAge as in minted: the deviceId of the cookie the request sends when a reader takes that cookie (as above) and its tag is email's tag under epoch (kept), else drawn, the id the writer draws (one literal here); value and cookie are what it sets. counting is what one try on a reserve (a valid cookie of the account and device tag and deviceId name) does to the rateLimit counts, under limits, each budget's at the contract's defaults: before is the counts it finds, after the counts it leaves, a key in neither having a count of 0, and retryAfter the seconds, rounded up, until the refusing window ends, or null when the try goes on to the per-IP limit. client is the client's key part (ip-normalize.json), and the class A keys are client|<budget key>|<client>|<hourEndMs>, global|<budget key>|minute|<minuteEndMs> and global|<budget key>|hour|<hourEndMs>.",
     secret: SECRET,
     otherSecret,
     name,

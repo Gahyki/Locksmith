@@ -35,7 +35,15 @@ type Expect = { problems: string[]; settings?: string[]; oidcOff?: string[]; war
 type Totp = { requiredFor?: string[]; setup?: string; issuer?: string };
 type Input = { file: Record<string, unknown>; fileText?: string; env: Record<string, string>; code: { oidc: boolean; twoFactor: { totp: Totp } | null } };
 type ConfigCase = { id: string; input: Input; effective?: Record<string, unknown>; fingerprint?: string; ts: Expect; kotlin: Expect };
-type Budget = { key: string; perMinute: number; perHour: number; perClientPerHour: number; knownBrowserPerHour?: number; covers: string[] };
+type Budget = {
+  key: string;
+  perMinute: number;
+  perHour: number;
+  perClientPerHour: number;
+  knownBrowserPerHour?: number;
+  knownBrowserPerAccountPerHour?: number;
+  covers: string[];
+};
 
 const errors = json("errors.json");
 const routes = json("routes.json");
@@ -486,13 +494,27 @@ test("CONTRACT.md's budget table, cookie table and Set-Cookie sets are routes.js
     [...cell.replace(/\(.*\)/, "").matchAll(/R([0-9]+)(?:-R([0-9]+))?/g)].flatMap(([, from, to]) =>
       to ? ids.slice(ids.indexOf(`R${from}`), ids.indexOf(`R${to}`) + 1) : [`R${from}`],
     );
-  const budgetRows = tableRows("| Budget | Default per minute / per hour | Per-client share per hour (per /64) | Known-browser reserve per hour (per account and device) |");
+  const budgetRows = tableRows(
+    "| Budget | Default per minute / per hour | Per-client share per hour (per /64) | Known-browser reserve per hour (per account and device) | Known-browser share per hour (per account) |",
+  );
+  const numberOrNone = (cell: string) => (cell === "none" ? null : Number(cell));
   assert.deepEqual(
-    Object.fromEntries(budgetRows.map(([name, limits, share, reserve, covers]) => [name, { limits, share: Number(share), reserve: reserve === "none" ? null : Number(reserve), covers: span(covers) }])),
+    Object.fromEntries(
+      budgetRows.map(([name, limits, share, reserve, accountShare, covers]) => [
+        name,
+        { limits, share: Number(share), reserve: numberOrNone(reserve), accountShare: numberOrNone(accountShare), covers: span(covers) },
+      ]),
+    ),
     Object.fromEntries(
       Object.entries(budgets).map(([name, budget]) => [
         name,
-        { limits: `${budget.perMinute} / ${budget.perHour}`, share: budget.perClientPerHour, reserve: budget.knownBrowserPerHour ?? null, covers: budget.covers },
+        {
+          limits: `${budget.perMinute} / ${budget.perHour}`,
+          share: budget.perClientPerHour,
+          reserve: budget.knownBrowserPerHour ?? null,
+          accountShare: budget.knownBrowserPerAccountPerHour ?? null,
+          covers: budget.covers,
+        },
       ]),
     ),
   );
@@ -607,20 +629,31 @@ test("known_browser is set with every session mint, only with knownBrowser.enabl
   );
 });
 
-test("signIn and social have a known-browser reserve and a cap on their reserves, each with its option; the keys table and Known browsers name their keys and the budgets without one", () => {
+test("signIn and social have a known-browser reserve, an account's share and a cap on their reserves, each with its option; the keys table and Known browsers name their keys and the budgets without one", () => {
   const withReserve = Object.entries(budgets).filter(([, budget]) => budget.knownBrowserPerHour !== undefined);
   assert.deepEqual(
-    withReserve.map(([name, budget]) => [name, budget.knownBrowserPerHour]),
+    withReserve.map(([name, budget]) => [name, budget.knownBrowserPerHour, budget.knownBrowserPerAccountPerHour]),
     [
-      ["signIn", 10],
-      ["social", 25],
+      ["signIn", 10, 20],
+      ["social", 25, 50],
     ],
   );
-  const reserveOptions = (options.options as (Option & { type?: string; default?: unknown; fingerprint?: unknown })[]).filter((item) => item.key.endsWith(".knownBrowserPerHour"));
+  // An account's share is a budget's only where it has a reserve.
   assert.deepEqual(
-    reserveOptions.map((item) => [item.key, item.homes, item.type, item.default, item.fingerprint]),
-    withReserve.map(([name]) => [`limits.${name}.knownBrowserPerHour`, ["file"], "integer", "routes.json budgets", true]),
+    Object.entries(budgets).filter(([, budget]) => budget.knownBrowserPerAccountPerHour !== undefined),
+    withReserve,
   );
+  const optionsOf = (field: string) =>
+    (options.options as (Option & { type?: string; default?: unknown; fingerprint?: unknown })[])
+      .filter((item) => item.key.endsWith(`.${field}`))
+      .map((item) => [item.key, item.homes, item.type, item.default, item.fingerprint]);
+  for (const field of ["knownBrowserPerHour", "knownBrowserPerAccountPerHour"]) {
+    assert.deepEqual(
+      optionsOf(field),
+      withReserve.map(([name]) => [`limits.${name}.${field}`, ["file"], "integer", "routes.json budgets", true]),
+      field,
+    );
+  }
   // The cap defaults to its budget's perHour.
   const capOptions = (options.options as (Option & { type?: string; default?: unknown; fingerprint?: unknown })[]).filter((item) => item.key.endsWith(".knownBrowserTotalPerHour"));
   assert.deepEqual(
@@ -635,13 +668,23 @@ test("signIn and social have a known-browser reserve and a cap on their reserves
     return format;
   };
   assert.equal(keyRow("Known-browser reserves"), "known|<name>|<tag>:<deviceId>|<hourEndMs>");
+  assert.equal(keyRow("Known-browser accounts' shares"), "known|<name>|<tag>|<hourEndMs>");
   assert.equal(keyRow("Known-browser reserves' cap"), "known|<name>|all|<hourEndMs>");
   const known = section("### Known browsers");
   for (const [name, budget] of withReserve) {
-    assert.ok(known.includes(`the key \`known|${budget.key}|<tag>:<deviceId>|<hourEndMs>\`, at most \`limits.${name}.knownBrowserPerHour\` per clock hour, then the cap, then the per-IP limit`), name);
+    assert.ok(
+      known.includes(`the key \`known|${budget.key}|<tag>:<deviceId>|<hourEndMs>\`, at most \`limits.${name}.knownBrowserPerHour\` per clock hour, then the account's share, then the cap, then the per-IP limit`),
+      name,
+    );
   }
+  assert.ok(
+    known.includes(
+      "All of one account's reserves of a budget together take at most `limits.<budget>.knownBrowserPerAccountPerHour` per clock hour, in the key `known|<name>|<tag>|<hourEndMs>`: 20 for signIn and 50 for social by default.",
+    ),
+    "the account's share's key and default",
+  );
   assert.ok(known.includes("All of a budget's reserves together take at most `limits.<budget>.knownBrowserTotalPerHour` per clock hour, in the key `known|<name>|all|<hourEndMs>`"), "the cap's key");
-  assert.ok(known.includes("It defaults to the budget's `perHour`: 40 for signIn and 100 for social."), "the cap's default");
+  assert.ok(known.includes("The cap defaults to the budget's `perHour`: 40 for signIn and 100 for social."), "the cap's default");
   assert.deepEqual(
     withReserve.map(([, budget]) => budget.perHour),
     [40, 100],
@@ -661,9 +704,9 @@ test("signIn and social have a known-browser reserve and a cap on their reserves
   // Each route a reserve covers says which reserve it takes where its own limits are written.
   const takes: Record<string, string> = {
     signIn:
-      "with a valid `known_browser` cookie of the body email's account, the signIn reserve of that account and the cookie's device, then the signIn reserves' cap, then the per-IP limit, and as without the cookie when the reserve or the cap can't take",
+      "with a valid `known_browser` cookie of the body email's account, the signIn reserve of that account and the cookie's device, then that account's signIn share, then the signIn reserves' cap, then the per-IP limit, and as without the cookie when the reserve, the account's share or the cap can't take",
     social:
-      "with a valid `known_browser` cookie the social reserve of its account and device and the social reserves' cap, then the per-IP limit, and as without the cookie when the reserve or the cap can't take",
+      "with a valid `known_browser` cookie the social reserve of its account and device, its account's social share and the social reserves' cap, then the per-IP limit, and as without the cookie when the reserve, the account's share or the cap can't take",
   };
   assert.deepEqual(Object.keys(takes), withReserve.map(([name]) => name));
   for (const [name, budget] of withReserve) {
@@ -676,7 +719,7 @@ test("signIn and social have a known-browser reserve and a cap on their reserves
   assert.ok(without, "the budgets without a reserve");
   assert.deepEqual(without[1].split(" and "), withReserve.map(([name]) => name));
   assert.deepEqual(without[2].split(/, | and /), Object.keys(budgets).filter((name) => budgets[name].knownBrowserPerHour === undefined));
-  assert.match(text, /^- `disableBudgets`: budgets switched off by name, each with its known-browser reserves and their cap \(Known browsers\); per-IP limits stay;$/m);
+  assert.match(text, /^- `disableBudgets`: budgets switched off by name, each with its known-browser reserves, their accounts' shares and their cap \(Known browsers\); per-IP limits stay;$/m);
   const vectors = vector("known-browser.json");
   assert.ok(known.includes(`a value that matches \`${vectors.valuePattern}\`, now < \`<expiresAt>\`, and \`<epoch>\` equal to \`knownBrowser.epoch\``), "the value pattern and the epoch");
   assert.ok(known.includes("- **Value:** `<tag>.<deviceId>.<expiresAt>.<epoch>`."), "the value");
@@ -692,19 +735,29 @@ test("signIn and social have a known-browser reserve and a cap on their reserves
   );
   // Raising the epoch revokes, and says why the epoch is in the value too.
   assert.ok(known.includes("To revoke every `known_browser` cookie, raise `knownBrowser.epoch`: every cookie of an older epoch is then invalid on every route"), "the epoch revokes");
-  // The reserve of the account and device, then the cap, under the budget's key.
-  const reserveThenCap = (keys: string[], budget: string) => keys.length === 2 && keys[0].startsWith(`known|${budget}|`) && keys[1].startsWith(`known|${budget}|all|`) && !keys[0].includes("|all|");
+  // The reserve of the account and device, then the account's share, then the cap, under the budget's key.
+  const reserveShareCap = (keys: string[], budget: string) => {
+    const parts = keys.map((key) => key.split("|"));
+    const [device, account, cap] = parts.map((part) => part[2]);
+    return (
+      parts.length === 3 &&
+      parts.every((part) => part.length === 4 && part[0] === "known" && part[1] === budget && part[3] === parts[0][3]) &&
+      /^[A-Za-z0-9_-]{43}$/.test(account) &&
+      device.startsWith(`${account}:`) &&
+      cap === "all"
+    );
+  };
   for (const item of vectors.cases as { name: string; signIn: string[] | null; social: string[] | null }[]) {
-    if (item.signIn !== null) assert.ok(reserveThenCap(item.signIn, budgets.signIn.key), item.name);
-    if (item.social !== null) assert.ok(reserveThenCap(item.social, budgets.social.key), item.name);
+    if (item.signIn !== null) assert.ok(reserveShareCap(item.signIn, budgets.signIn.key), item.name);
+    if (item.social !== null) assert.ok(reserveShareCap(item.social, budgets.social.key), item.name);
   }
   // The counting vectors' limits are the contract's defaults.
   assert.deepEqual(
     vectors.limits,
     Object.fromEntries(
-      withReserve.map(([, { key, perMinute, perHour, perClientPerHour, knownBrowserPerHour }]) => [
+      withReserve.map(([, { key, perMinute, perHour, perClientPerHour, knownBrowserPerHour, knownBrowserPerAccountPerHour }]) => [
         key,
-        { perMinute, perHour, perClientPerHour, knownBrowserPerHour, knownBrowserTotalPerHour: perHour },
+        { perMinute, perHour, perClientPerHour, knownBrowserPerHour, knownBrowserPerAccountPerHour, knownBrowserTotalPerHour: perHour },
       ]),
     ),
   );
@@ -739,15 +792,16 @@ test("a known browser past its reserve or the cap is a request without the cooki
   assert.ok(known.includes("The cookie only ever adds: a request that sends one is never refused where it would pass without it."));
   assert.ok(
     known.includes(
-      "- **Past a reserve.** A request that its reserve or the cap can't take takes class A as a request without the cookie does: the client share, then the global budget, then the per-IP limit. A reserve's refusal is no answer of its own",
+      "- **Past a reserve.** A request that its reserve, its account's share or the cap can't take takes class A as a request without the cookie does: the client share, then the global budget, then the per-IP limit. None of the three refusals is an answer of its own",
     ),
   );
-  assert.ok(known.includes("When the cap refuses, the request gives the reserve's slot back, `UPDATE … count − 1 WHERE key = ? AND count > 0` on the key it took, before it goes on."));
-  // The class A order: only a request a reserve covers (on R4 the body email's account) takes the reserve, then the cap,
-  // and the shared path after either refuses, with the reserve's slot given back.
+  assert.ok(known.includes("When the account's share refuses, the request gives the reserve's slot back, `UPDATE … count − 1 WHERE key = ? AND count > 0` on the key it took, before it goes on."));
+  assert.ok(known.includes("When the cap refuses, the request gives back the slot it took of the account's share, then the reserve's, the same way, before it goes on."));
+  // The class A order: only a request a reserve covers (on R4 the body email's account) takes the reserve, then the account's
+  // share, then the cap, and the shared path after any refuses, with the slots it took given back.
   assert.equal(
     routes.classes.A,
-    "client share → global budget → per-IP limit. A request that a valid known_browser cookie puts on a reserve (Known browsers: on R4 a cookie of the body email's account, on R12-R14 any account's) takes the reserve of its account and device → the reserves' cap → per-IP limit instead, and spends no client share and no global budget. When the reserve or the cap refuses, it takes client share → global budget → per-IP limit, as without the cookie, and spends nothing of the reserve: a cap refusal gives the reserve's slot back.",
+    "client share → global budget → per-IP limit. A request that a valid known_browser cookie puts on a reserve (Known browsers: on R4 a cookie of the body email's account, on R12-R14 any account's) takes the reserve of its account and device → its account's share → the reserves' cap → per-IP limit instead, and spends no client share and no global budget. When the reserve, the account's share or the cap refuses, it takes client share → global budget → per-IP limit, as without the cookie, and spends nothing of the reserve or the account's share: a refusal of the account's share gives the reserve's slot back, and a cap refusal gives both slots back.",
   );
 });
 
@@ -1263,10 +1317,10 @@ function effectiveOf({ file, env, code }: Input) {
       maxAgeDays: f.knownBrowser?.maxAgeDays ?? fallback("knownBrowser.maxAgeDays"),
     },
     limits: Object.fromEntries(
-      Object.entries(budgets).map(([name, { perMinute, perHour, perClientPerHour, knownBrowserPerHour }]) => {
+      Object.entries(budgets).map(([name, { perMinute, perHour, perClientPerHour, knownBrowserPerHour, knownBrowserPerAccountPerHour }]) => {
         const limits = { perClientPerHour, perHour, perMinute, ...f.limits?.[name] };
         // A budget with a reserve caps its reserves at its perHour unless given.
-        const reserve = knownBrowserPerHour === undefined ? {} : { knownBrowserPerHour, knownBrowserTotalPerHour: limits.perHour };
+        const reserve = knownBrowserPerHour === undefined ? {} : { knownBrowserPerHour, knownBrowserPerAccountPerHour, knownBrowserTotalPerHour: limits.perHour };
         return [name, { ...reserve, ...limits }];
       }),
     ),

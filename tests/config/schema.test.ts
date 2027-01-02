@@ -17,12 +17,18 @@ test("src/config's key table is options.json's: every key, its homes, env names 
   );
 });
 
-test("the budgets' default limits and known-browser reserves are routes.json's, a reserve on exactly the budgets it gives one", () => {
-  type Budget = { perMinute: number; perHour: number; perClientPerHour: number; knownBrowserPerHour?: number };
+test("the budgets' default limits, known-browser reserves and accounts' shares are routes.json's, a reserve and a share on exactly the budgets it gives them", () => {
+  type Budget = { perMinute: number; perHour: number; perClientPerHour: number; knownBrowserPerHour?: number; knownBrowserPerAccountPerHour?: number };
   const fromContract = Object.fromEntries(
-    Object.entries(routes.budgets as Record<string, Budget>).map(([name, { perMinute, perHour, perClientPerHour, knownBrowserPerHour }]) => [
+    Object.entries(routes.budgets as Record<string, Budget>).map(([name, { perMinute, perHour, perClientPerHour, knownBrowserPerHour, knownBrowserPerAccountPerHour }]) => [
       name,
-      { perMinute, perHour, perClientPerHour, ...(knownBrowserPerHour === undefined ? {} : { knownBrowserPerHour }) },
+      {
+        perMinute,
+        perHour,
+        perClientPerHour,
+        ...(knownBrowserPerHour === undefined ? {} : { knownBrowserPerHour }),
+        ...(knownBrowserPerAccountPerHour === undefined ? {} : { knownBrowserPerAccountPerHour }),
+      },
     ]),
   );
   assert.deepEqual(BUDGETS, fromContract);
