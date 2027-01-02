@@ -7,7 +7,7 @@ plugins {
 
 val repoRules = tasks.register("repoRules") {
     group = LifecycleBasePlugin.VERIFICATION_GROUP
-    description = "Checks that dependency verification stays on and that the workflows stay safe for pull requests from forks."
+    description = "Checks that dependency verification stays on, that the workflows stay safe for pull requests from forks, and that contract-pin runs."
     val root = layout.projectDirectory.asFile
     val buildScripts = fileTree(root) {
         include("**/*.gradle.kts", "**/*.gradle")
@@ -112,10 +112,10 @@ val repoRules = tasks.register("repoRules") {
             )
             rule(!Regex("\\$\\{\\{[^}]*\\bsecrets\\b|^\\s*secrets:", RegexOption.MULTILINE).containsMatchIn(ciRaw), "ci-kotlin.yml uses a secret")
             val checkJob = Regex("^jobs:\n(?: .*\n)*?  check:\n((?: {4}.*\n)*)", RegexOption.MULTILINE).find(ci)?.groupValues?.get(1).orEmpty()
+            val skippable = Regex("^ {4}(?:if|needs|continue-on-error|defaults):", RegexOption.MULTILINE)
             rule(
-                !Regex("^ {4}(?:if|continue-on-error|defaults):", RegexOption.MULTILINE).containsMatchIn(checkJob) &&
-                    !Regex("^defaults:", RegexOption.MULTILINE).containsMatchIn(ci),
-                "ci-kotlin.yml: the check job has if:, continue-on-error or defaults, or the workflow has defaults",
+                !skippable.containsMatchIn(checkJob) && !Regex("^defaults:", RegexOption.MULTILINE).containsMatchIn(ci),
+                "ci-kotlin.yml: the check job has if:, needs:, continue-on-error or defaults, or the workflow has defaults",
             )
             val arg = "(?:--no-daemon|--stacktrace|--info|--continue|--warning-mode=\\w+|\\w[\\w:-]*)"
             val gradle = Regex("(?:name: .*\n {8})?run: \\./gradlew(?: $arg)*? (?:check|build)(?: $arg)*\n(?: {8}name: .*\n)?")
@@ -123,12 +123,54 @@ val repoRules = tasks.register("repoRules") {
                 checkJob.split(steps).drop(1).any { gradle.matches(it) },
                 "ci-kotlin.yml: no step in the check job runs only `./gradlew check` (or build) with no flag but --no-daemon, --stacktrace, --info, --continue or --warning-mode=",
             )
+
+            val pinJob = Regex("^jobs:\n(?: .*\n)*?  contract-pin:\n((?: {4}.*\n)*)", RegexOption.MULTILINE).find(ci)?.groupValues?.get(1).orEmpty()
+            rule(pinJob.isNotEmpty(), "ci-kotlin.yml has no contract-pin job")
+            rule(!skippable.containsMatchIn(pinJob), "ci-kotlin.yml: the contract-pin job has if:, needs:, continue-on-error or defaults")
+            rule(pinJob.split(steps).drop(1).any { it == "run: tools/contract-pin.sh\n" }, "ci-kotlin.yml: no step in the contract-pin job runs only tools/contract-pin.sh")
+            val checkout = Regex("(?:name: .*\n {8})?uses: actions/checkout@[0-9a-f]{40} # v\\d+\\.\\d+\\.\\d+\n {8}with:\n {10}persist-credentials: false\n")
+            rule(
+                listOf(checkJob, pinJob).flatMap { it.split(steps).drop(1) }.filter { it.contains("actions/checkout@", ignoreCase = true) }.all { checkout.matches(it) },
+                "ci-kotlin.yml: a checkout step in check or contract-pin has an input other than persist-credentials: false, so it may not check out the commit under test",
+            )
         }
 
         if (problems.isNotEmpty()) throw GradleException(problems.joinToString("\n", "Broken repo rules (see AGENTS.md):\n") { "- $it" })
     }
 }
 
+val verifyContract = tasks.register("verifyContract") {
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    description = "Checks contract/migrations/SHA256SUMS against the migrations, and that contract/UPSTREAM names one commit."
+    val contract = layout.projectDirectory.dir("contract").asFile
+    doLast {
+        val problems = mutableListOf<String>()
+        val migrations = contract.resolve("migrations")
+        val names = migrations.list { _, name -> name.endsWith(".sql") }.orEmpty().sorted()
+        val sums = names.joinToString("") { name ->
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(migrations.resolve(name).readBytes())
+            "${java.util.HexFormat.of().formatHex(digest)}  $name\n"
+        }
+        if (names.isEmpty()) problems += "contract/migrations holds no migration"
+        if (migrations.resolve("SHA256SUMS").takeIf { it.isFile }?.readText() != sums) {
+            problems += "contract/migrations/SHA256SUMS doesn't list exactly the migrations with their sha256, in name order"
+        }
+        if (!Regex("[0-9a-f]{40}\n").matches(contract.resolve("UPSTREAM").takeIf { it.isFile }?.readText().orEmpty())) {
+            problems += "contract/UPSTREAM doesn't hold one full commit id from main, in lowercase hex, and a line end"
+        }
+        if (problems.isNotEmpty()) throw GradleException(problems.joinToString("\n", "Broken contract copy (see AGENTS.md):\n") { "- $it" })
+    }
+}
+
+val contractPinTest = tasks.register<Exec>("contractPinTest") {
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    description = "Runs tools/contract-pin.sh in throwaway repos and checks what it accepts and refuses."
+    commandLine("bash", "tools/contract-pin-test.sh")
+    // As under a hook or `git rebase -x`. The script must clear them; if it doesn't, its git calls fail here.
+    environment("GIT_DIR", "/dev/null")
+    environment("GIT_INDEX_FILE", "/dev/null")
+}
+
 tasks.check {
-    dependsOn(repoRules)
+    dependsOn(repoRules, verifyContract, contractPinTest)
 }
