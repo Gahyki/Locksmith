@@ -315,22 +315,26 @@ test("invite rows: tokens, Better Auth's identifier hash, links, values a reader
   for (const { value, reason } of refusedValues) assert.ok(!inviteValue(value), reason);
 });
 
-test("otpauth: both issuer parts percent-encoded, the secret's base32, and TOTP codes RFC 6238 agrees with", () => {
+test("otpauth: both issuer parts percent-encoded, the base32 of the key the stored secret gives, and TOTP codes RFC 6238 agrees with", () => {
   const { uris, codes } = vector("otpauth.json");
+  /** The HMAC key a stored secret gives: after base32: the bytes the rest decodes to, else its UTF-8. */
+  const keyOf = (stored: string) => (stored.startsWith("base32:") ? Buffer.from(base32.decode(stored.slice(7).toUpperCase())) : Buffer.from(stored, "utf8"));
   for (const { issuer, email, secret, uri } of uris) {
-    assert.match(secret, /^[a-zA-Z0-9_-]{32}$/);
+    assert.match(secret, /^([a-zA-Z0-9_-]{32}|base32:[a-z2-7]{32})$/);
     const url = new URL(uri);
     assert.equal(url.protocol, "otpauth:");
     assert.equal(url.host, "totp");
     assert.equal(decodeURIComponent(url.pathname.slice(1)), `${issuer}:${email}`);
     assert.equal(url.pathname.slice(1), `${encodeURIComponent(issuer)}:${encodeURIComponent(email)}`);
     assert.ok(uri.includes(`?secret=`) && uri.includes(`&issuer=${encodeURIComponent(issuer)}&digits=6&period=30`), uri);
-    assert.equal(Buffer.from(base32.decode(url.searchParams.get("secret") ?? "")).toString("utf8"), secret);
+    assert.match(url.searchParams.get("secret") ?? "", /^[A-Z2-7]+$/);
+    assert.deepEqual(Buffer.from(base32.decode(url.searchParams.get("secret") ?? "")), keyOf(secret), secret);
     assert.doesNotMatch(uri, /\+/);
   }
   assert.ok(uris.some(({ issuer }: { issuer: string }) => issuer.includes(" ")) && uris.some(({ issuer }: { issuer: string }) => issuer.includes("&")));
+  assert.ok(uris.some(({ secret }: { secret: string }) => secret.startsWith("base32:")), "a base32: secret's URI");
   for (const { stored, time, step, code } of codes) {
-    const key = stored.startsWith("base32:") ? Buffer.from(base32.decode(stored.slice(7).toUpperCase())) : Buffer.from(stored, "utf8");
+    const key = keyOf(stored);
     assert.equal(step, Math.floor(time / 30_000));
     assert.equal(code, hotp(key, step), `${stored} at ${time}`);
   }

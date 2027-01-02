@@ -1,5 +1,5 @@
 {
-  "description": "Every config key, where it may come from, its rule and default, whether it is secret-class (V22: never in the settings file) and whether the fingerprint records it. homes: file is locksmith.json, env the env name given, code a part passed in code. A key in two homes with different values is V23. Any key not listed here, at any level, is V19, and so is a listed key in the settings file without file among its homes, unless it is secret-class (secret: true; V22). Under relax both are V18 instead. A key whose secret lists env names, as mail.transport's does, isn't secret-class: only those env names are.",
+  "description": "Every config key, where it may come from, its rule and default, whether it is secret-class (V22: never in the settings file) and whether the fingerprint records it. homes: file is locksmith.json, env the env name given, code a part passed in code. A key in two homes with different values is V23. Each key is written as its dotted path; in the settings file and in code it is nested objects, and a name holding a . is one key, so unknown. Any key not listed here, at any level, is V19, and so is a listed key in the settings file without file among its homes, unless it is secret-class (secret: true; V22). Under relax both are V18 instead. A key whose secret lists env names, as mail.transport's does, isn't secret-class: only those env names are.",
   "valueRules": {
     "integer": "In the file's text a JSON number whose text matches ^(0|[1-9][0-9]{0,8})$, so 10.0, 1e1 and -1 are refused; in a settings object passed in TypeScript code, which has no text, an integer from 0 to 999999999; in env text matching the same pattern. Then the key's range. A failure of either is V14.",
     "boolean": "In the file true or false; in env exactly the text true or false.",
@@ -741,7 +741,7 @@
     "V15": "google.hostedDomain is a lowercase domain",
     "V16": "the TOTP module with setup at-sign-in while no role needs TOTP",
     "V18": "a relax key that is unknown, in a home it doesn't have, or failing its own rule, and relax.passwordMinLength next to password.minLength; every problem under relax is V18, never V14 or V19, except password.maxLength below relax.passwordMinLength, which is V14",
-    "V19": "outside relax: an unknown key at any level, or a listed key in the settings file that has no file home and isn't secret-class",
+    "V19": "outside relax: an unknown key at any level, a name holding a . included, or a listed key in the settings file that has no file home and isn't secret-class",
     "V20": "signIn ∋ google while googleRoles is empty and linking is off",
     "V21": "warning: google.hostedDomain with signUp ∋ password",
     "V22": "a secret-class key in the settings file",

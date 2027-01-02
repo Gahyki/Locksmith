@@ -11,6 +11,12 @@ import { type ConfigCase, codeOf, contractCases, OWNER_ENV, read, readParts, rul
 const cases = contractCases();
 const options: { readers: { ts: string[] } } = JSON.parse(readFileSync(new URL("../../contract/config/options.json", import.meta.url), "utf8"));
 
+/** The verdict fields these tests read. A field added to cases.json fails the first test until it is read here. */
+const READ_FIELDS = ["problems", "settings", "warnings", "routes", "throws"];
+
+/** The distinct settings of a list of problems, sorted, as cases.json's settings gives them. */
+const settingsOf = (problems: readonly { setting: string }[]) => [...new Set(problems.map((problem) => problem.setting))].sort();
+
 /** Each way a case's file reaches the TypeScript reader: its text, as readSettingsFile reads it, and, without fileText, the parsed object. */
 function partsOf({ input }: ConfigCase): [string, ConfigParts][] {
   const shared = { env: fromEnv(input.env), code: codeOf(input.code) };
@@ -18,13 +24,18 @@ function partsOf({ input }: ConfigCase): [string, ConfigParts][] {
   return input.fileText === undefined ? [text, ["object", { ...shared, file: input.file }]] : [text];
 }
 
-test("every case in cases.json: TypeScript's problems, warnings, routes, effective settings and fingerprint", () => {
+test("every case in cases.json: TypeScript's problems and their settings as shown, warnings, routes, effective settings and fingerprint", () => {
   let started = 0;
   let refused = 0;
   const reported = new Set<string>();
   for (const item of cases) {
     const expect = item.ts;
     if (expect === null) continue;
+    assert.deepEqual(
+      Object.keys(expect).filter((field) => !READ_FIELDS.includes(field)),
+      [],
+      `${item.id}: verdict fields this test doesn't read`,
+    );
     for (const [form, parts] of partsOf(item)) {
       const at = `${item.id} (${form})`;
       const result = readParts(parts);
@@ -33,12 +44,14 @@ test("every case in cases.json: TypeScript's problems, warnings, routes, effecti
       if (expect.throws) {
         assert.ok("thrown" in result, `${at}: throws`);
         assert.deepEqual(rulesOf(result.thrown.problems), expect.problems, at);
+        if (expect.settings !== undefined) assert.deepEqual(settingsOf(result.thrown.problems), expect.settings, at);
         continue;
       }
       assert.ok(!("thrown" in result), `${at}: no throw under onInvalid off`);
       if (expect.problems.length > 0) {
         assert.equal(result.on, false, at);
         if (!result.on) assert.deepEqual(rulesOf(result.problems), expect.problems, at);
+        if (!result.on && expect.settings !== undefined) assert.deepEqual(settingsOf(result.problems), expect.settings, at);
         refused += 1;
         continue;
       }
@@ -55,13 +68,14 @@ test("every case in cases.json: TypeScript's problems, warnings, routes, effecti
   assert.deepEqual([...reported].sort(), [...options.readers.ts].sort());
 });
 
-test("under onInvalid throw every refused case throws, with the same problems", () => {
+test("under onInvalid throw every refused case throws, with the same problems and settings", () => {
   for (const item of cases) {
     if (item.ts === null || item.ts.problems.length === 0) continue;
     for (const [form, parts] of partsOf(item)) {
       const result = readParts({ ...parts, code: { ...parts.code, onInvalid: "throw" } });
       assert.ok("thrown" in result, `${item.id} (${form})`);
       assert.deepEqual(rulesOf(result.thrown.problems), item.ts.problems, `${item.id} (${form})`);
+      if (item.ts.settings !== undefined) assert.deepEqual(settingsOf(result.thrown.problems), item.ts.settings, `${item.id} (${form})`);
     }
   }
 });

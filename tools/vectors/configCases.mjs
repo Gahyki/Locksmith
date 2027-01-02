@@ -86,7 +86,7 @@ const ALL_ROUTES = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R11",
 const span = (from, to) => ALL_ROUTES.slice(ALL_ROUTES.indexOf(from), ALL_ROUTES.indexOf(to) + 1);
 
 /**
- * @typedef {{ problems: string[], oidcOff?: string[], warnings?: string[], routes?: string[], throws?: boolean } | null} Expect
+ * @typedef {{ problems: string[], settings?: string[], oidcOff?: string[], warnings?: string[], routes?: string[], throws?: boolean } | null} Expect
  * @typedef {{ twoFactor: unknown, mailer: boolean, oidc: boolean, consumerDatabase: boolean }} Code
  * @typedef {{
  *   id: string,
@@ -541,6 +541,24 @@ export const CONFIG_CASES = [
     "An unknown key inside the knownBrowser block.",
     { file: { siteName: "Acme", knownBrowser: { maxAgeSeconds: 86400 } }, env: OWNER_ENV },
     { both: off("V19") },
+  ),
+  configCase(
+    "v19-key-shown-escaped",
+    "Unknown keys holding a line feed, a backslash, a letter outside ASCII and an emoji: each problem shows its setting escaped, so it stays one line.",
+    { file: { siteName: "Acme", "sign\nIn": ["password"], "a\\b": 1, "caf\u00e9": 1, "\u{1f600}": 1 }, env: OWNER_ENV },
+    { both: { ...off("V19"), settings: ["\\ud83d\\ude00", "a\\\\b", "caf\\u00e9", "sign\\u000aIn"] } },
+  ),
+  configCase(
+    "v19-dotted-secret-key",
+    "database.url written as one dotted name: a name holding a dot is one key, so it is unknown (V19), not the secret-class database.url (V22).",
+    { file: { siteName: "Acme", "database.url": ENV.LOCKSMITH_DATABASE_URL }, env: OWNER_ENV },
+    { both: off("V19") },
+  ),
+  configCase(
+    "v19-dotted-file-key",
+    "google.clientId written as one dotted name: an unknown key (V19), not google's clientId, so Google sign-in has no client id (V4).",
+    { file: { siteName: "Acme", signIn: ["password", "google"], "google.clientId": GOOGLE_ENV.LOCKSMITH_GOOGLE_CLIENT_ID }, env: { ...OWNER_ENV, LOCKSMITH_GOOGLE_CLIENT_SECRET: GOOGLE_ENV.LOCKSMITH_GOOGLE_CLIENT_SECRET } },
+    { both: off("V4", "V19") },
   ),
   configCase(
     "v20-google-without-roles",

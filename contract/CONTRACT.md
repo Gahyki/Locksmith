@@ -56,6 +56,7 @@ A config is merged from three parts:
 Rules:
 - A key given in two parts with different values is V23. Nothing wins silently. Values are compared as each part's rules read them, so the number `1` in the file and the text `1` in the env are equal, and emails are compared lowercased (Emails).
 - The settings file is text in strict JSON: UTF-8 with no BOM, one JSON object, no key twice in any object, and nothing after it but JSON whitespace. Anything else is V28. Both CLIs, Kotlin, and TypeScript's `readSettingsFile(path)` read the text. A settings object passed in TypeScript code, such as a JSON import, is already parsed: V28 and the integer rule's text part can't see it, so an integer there is checked by its value. Every other rule applies, and `locksmith check`, which reads the text, reports the rest.
+- A key's dotted name, as `config/options.json` writes it, is a path through nested objects: `google.clientId` is `{"google": {"clientId": …}}`, in the settings file and in TypeScript's code part. Nested objects are the only shape. A name holding a `.` is one key at any level, never a path, so `{"google.clientId": …}` and `{"database.url": …}` are unknown keys: V19, V18 under `relax`, never V22.
 - The settings file never holds a secret-class key (V22): `secret`, `database.url`, `database.migrationUrl`, `google.clientSecret`, `oidc.signingKey` and `oidc.clients`, the keys `config/options.json` marks `secret: true`. `mail.transport` isn't one: only its env name `LOCKSMITH_SMTP_PASSWORD` is secret-class. Any other key the file holds without the file among its homes is V19, as an unknown key is, and V18 under `relax`.
 - Kotlin reads no `locksmith.*` Spring properties. With any present, Locksmith is off with "move locksmith.* settings into locksmith.json". Only `EnumerablePropertySource` names that literally start with `locksmith.` count, and the `systemEnvironment` source is skipped.
 - Value rules: an integer's text matches `^(0|[1-9][0-9]{0,8})$`, in env text and as the number's own text in the file, so `10.0`, `1e1`, `-1` and ten digits are refused (V14); booleans exactly `true` or `false`; lists with no duplicates; nothing trimmed; U+FFFD and unpaired UTF-16 surrogates refused in every string (`vectors/surrogate-refusal.json`); unknown keys refused at any level (V19, and V18 under `relax`).
@@ -122,7 +123,7 @@ In answers (R1, R7 and `Account`), a list of sign-in methods is in the order `pa
 
 ### Startup validation
 
-Any failure turns the instance off: every request Locksmith owns (Wire conventions, Paths) answers 503 `UNAVAILABLE` (`NOT_CONFIGURED`); the account check and the guards refuse with `NOT_CONFIGURED`; one log line per problem, `Locksmith is off: <setting>: <reason>`, never a value. With `onInvalid: throw`, startup throws instead, listing every problem. The CLI, tests and conformance use `throw`. Two rules differ: V24 on TypeScript always throws, and V27 on Kotlin turns only OIDC off.
+Any failure turns the instance off: every request Locksmith owns (Wire conventions, Paths) answers 503 `UNAVAILABLE` (`NOT_CONFIGURED`); the account check and the guards refuse with `NOT_CONFIGURED`; one log line per problem, `Locksmith is off: <setting>: <reason>`, never a value. The setting is shown escaped, so the line stays one line: `\` as `\\`, and each UTF-16 code unit outside U+0020-U+007E as `\u` and four lowercase hex digits. So a key `sign`, line feed, `In` shows as `sign\u000aIn`, `é` as `\u00e9`, and an emoji as its two surrogates, `\ud83d\ude00`. With `onInvalid: throw`, startup throws instead, listing every problem, each setting shown the same way. `settings` in a `config/cases.json` verdict lists them as shown. The CLI, tests and conformance use `throw`. Two rules differ: V24 on TypeScript always throws, and V27 on Kotlin turns only OIDC off.
 
 - **V1** `signIn` is non-empty and holds only `password` and `google`; `signUp` holds only `invite`, `password` and `google`.
 - **V2** `signUp ∋ password` requires `signIn ∋ password` and mail.
@@ -142,7 +143,7 @@ Any failure turns the instance off: every request Locksmith owns (Wire conventio
 - **V16** The TOTP module with `setup: "at-sign-in"` while `totpUsed` is false.
 - **V17** Retired.
 - **V18** A key under `relax` that is unknown, sits in a home it doesn't have (`relax.consumerDatabase` in the settings file), or fails its own rule, and `relax.passwordMinLength` next to `password.minLength`. Every problem with a key under `relax` is V18, never V14 or V19, except that `password.maxLength` below `relax.passwordMinLength` is V14.
-- **V19** Outside `relax`: an unknown config key at any level, or a key in the settings file whose homes don't include the file and that isn't secret-class.
+- **V19** Outside `relax`: an unknown config key at any level, a name holding a `.` included, or a key in the settings file whose homes don't include the file and that isn't secret-class.
 - **V20** `signIn ∋ google` while `googleRoles` is empty and `!linkOn`.
 - **V21 (warning)** `google.hostedDomain` with `signUp ∋ password`.
 - **V22** A secret-class key in the settings file.
@@ -268,8 +269,8 @@ A **case** is one reason for a refusal. `errors.json` gives each case its code, 
 
 ### Body rule
 
-- A request has no body when it carries neither `Content-Length` nor `Transfer-Encoding`.
-- A declared body needs `Content-Type: application/json` (optionally `; charset=utf-8`), even with `Content-Length: 0`. An empty JSON-typed body reads as `{}`. Clients send `Content-Type: application/json` on every POST, R3 and R15 included.
+- A request declares a body when it carries `Content-Length` or `Transfer-Encoding`. One that carries neither has a body when its body stream yields a byte, since HTTP/2 and HTTP/3 frame a body without either header. An adapter hands Locksmith the body stream as the server received it, or none; an empty stream is no body.
+- A body needs `Content-Type: application/json` (optionally `; charset=utf-8`): a declared one even with `Content-Length: 0`, an undeclared one once a byte is read. An empty JSON-typed declared body reads as `{}`, and so does an undeclared empty stream of any type. Clients send `Content-Type: application/json` on every POST, R3 and R15 included.
 
 ### Times
 
@@ -323,8 +324,8 @@ Both branches, in this order:
 | 0 | The instance is off | 503 `UNAVAILABLE` (`NOT_CONFIGURED`) |
 | 1 | `Host` not in `allowedHosts` (every method) | 404 `NOT_FOUND`; a log line at most once a minute |
 | 2 | (method, path) not on the derived table: HEAD, OPTIONS, case, trailing slash, encoding, dot segments, a feature that is off | 404 `NOT_FOUND` |
-| 3 | GET with `Content-Length > 0` or any `Transfer-Encoding` | 400 `BAD_REQUEST` (`BODY_NOT_ALLOWED`) |
-| 4 | POST with a declared body: type not `application/json` (optional `charset=utf-8`), encoding not identity, more than 10240 bytes, or not strict JSON (bad UTF-8, a BOM, a duplicate key, trailing data, depth > 8, not an object) | 415 `BAD_REQUEST` (`UNSUPPORTED_MEDIA_TYPE`), 415 `BAD_REQUEST` (`UNSUPPORTED_MEDIA_TYPE`), 413 `BAD_REQUEST` (`BODY_TOO_LARGE`), 400 `BAD_REQUEST` (`INVALID_JSON`) |
+| 3 | GET with `Content-Length > 0` or any `Transfer-Encoding`, or with neither and a body stream that yields a byte (read no further than the chunk that holds it) | 400 `BAD_REQUEST` (`BODY_NOT_ALLOWED`) |
+| 4 | POST with a body (Body rule): type not `application/json` (optional `charset=utf-8`), encoding not identity, more than 10240 bytes, or not strict JSON (bad UTF-8, a BOM, a duplicate key, trailing data, depth > 8, not an object). A declared body's type, encoding and `Content-Length` are checked before it is read; an undeclared stream is read first, up to 10241 bytes | 415 `BAD_REQUEST` (`UNSUPPORTED_MEDIA_TYPE`), 415 `BAD_REQUEST` (`UNSUPPORTED_MEDIA_TYPE`), 413 `BAD_REQUEST` (`BODY_TOO_LARGE`), 400 `BAD_REQUEST` (`INVALID_JSON`) |
 | 5 | POST: `Origin` missing or `null`; not `baseURL`'s origin and not in `extraTrustedOrigins`; or equal to `baseURL`'s origin with `Sec-Fetch-Site` present and not `same-origin`. `Referer` is never read. | 403 `FORBIDDEN` (`MISSING_OR_NULL_ORIGIN` / `INVALID_ORIGIN`) |
 | 6 | The route's schema (`routes.json`: body keys, or a GET's query) | 400 `BAD_REQUEST` (`VALIDATION_ERROR`); R13: 302 `#error=sign_in_failed` (`invalid_request`) |
 | 7 | Signature-only early answers: R2 and R14 need a valid `session_token` (else R2 answers `null`, R14 401 `SIGNED_OUT`); R3 needs a valid `session_token` or a valid `pending` (else `{success:true}`, with R3's cookie set when either name was sent); R5, R6, R15 and R16 need a valid `pending` (else 401 `SIGNED_OUT` (`NO_PENDING_STEP`)); R13 needs a valid `state` equal to the query's `state`. A name sent twice counts as no cookie. | the route's cookieless answer; R13: 302 `#error=sign_in_failed` (`state_mismatch`) |
@@ -378,7 +379,7 @@ Every sign-in and sign-up answer names the next screen. The JSON answers of R4, 
 | `{"next":"backup-codes","codes":[10 × "xxxxx-xxxxx"]}` | R9 with TOTP, R16 | sets `session_token` and `known_browser` |
 | `{"next":"done","account":Account}` | The sign-in or sign-up is complete | sets `session_token` and `known_browser` (R2 sets nothing) |
 
-- `qr` is the `otpauth://` URI for the page to draw; `key` is the same secret in base32 without padding, for typing.
+- `qr` is the `otpauth://` URI for the page to draw; `key` is the URI's secret, for typing.
 - `Account` is the public part of the account check: exactly `{email, emailVerified, role, roleLabel, twoFactorEnabled, methods, session: {createdAt, expiresAt, twoFactorVerified}}`. `methods` lists what the account can sign in with now: `password` when it has a `credential` account row with a password and `signIn ∋ password`, then `google` when it has a Google account row and `signIn ∋ google`. So it is `[]`, `["password"]`, `["google"]` or `["password","google"]`.
 - Start answers are not screens: R12 and R14 answer `{url}`, R11 `{}`, R7 `{email, methods, totp}`, R3 `{success:true}`.
 - **No body carries a token. A session cookie is set only with `done` or `backup-codes`** (R13: only with its done and link-done redirects).
@@ -685,7 +686,7 @@ There are no invite or setup tables: invites are typed `verification` rows, and 
 - **Verification identifiers:** `invite:` and `pending:` identifiers stored as `base64url-nopad(SHA-256(UTF-8 identifier))`, Better Auth's hashed form; other identifiers plain.
 - **Pending and invite values:** the typed JSON of the pending row and of `invite-rows.json`, in that key order.
 - **Known browser:** the `known_browser` value `<tag>.<deviceId>.<expiresAt>.<epoch>` and its tag (Known browsers; `known-browser.json`).
-- **otpauth:** `otpauth://totp/<enc(issuer)>:<enc(email)>?secret=<base32, no padding>&issuer=<enc(issuer)>&digits=6&period=30`, `enc` = `encodeURIComponent`, so a space is `%20` in both places.
+- **otpauth:** `otpauth://totp/<enc(issuer)>:<enc(email)>?secret=<base32, no padding>&issuer=<enc(issuer)>&digits=6&period=30`, `enc` = `encodeURIComponent`, so a space is `%20` in both places. The secret is the base32 of the key the stored secret gives (TOTP): a plain secret's UTF-8, or a `base32:` secret's decoded bytes, written again in upper case. A stored secret that gives no key, such as an empty one or `base32:` text that doesn't decode, has no URI.
 - **Ids:** 32 letters and digits.
 
 **Migrations** (`migrations/`, pinned by `SHA256SUMS` in `sha256sum` format):
@@ -781,7 +782,7 @@ There are no invite or setup tables: invites are typed `verification` rows, and 
 | `ip-normalize.json` | `canonical`, `subnet`, the address `trustProxyHops` picks, and the per-IP key |
 | `callback-query.json` | R13's query reader |
 | `google-claims.json` | the claim checks, and which ID tokens decode |
-| `otpauth.json` | otpauth URIs with a space and a `&` in the issuer, and TOTP codes, `base32:` secrets in either case included |
+| `otpauth.json` | otpauth URIs with a space and a `&` in the issuer and one for a `base32:` secret, and TOTP codes, `base32:` secrets in either case included |
 | `cookie-signature.json` | signed cookie values, the other accepted spellings of a signature, and the ones a reader refuses |
 | `known-browser.json` | `known_browser` values as minted, which cookies R4 and the social routes take, with their reserve and cap keys, which device a mint keeps or draws, and the counts a try on a reserve leaves: on the reserve and the cap, or past either on class A's keys with the reserve's slot given back |
 | `pending-rows.json` | pending identifiers, their stored hashes, values, and refused values |

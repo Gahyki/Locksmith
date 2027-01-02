@@ -4,13 +4,33 @@ import type { Refusal } from "./reply.js";
 
 export const MAX_BODY_BYTES = 10240;
 
-/** A request has no body when it carries neither Content-Length nor Transfer-Encoding. */
+/** A request declares a body with Content-Length or Transfer-Encoding. With neither, as HTTP/2 allows, its stream decides. */
 export const declaresBody = (headers: Headers) => headers.has("content-length") || headers.has("transfer-encoding");
 
-/** Step 3, for a GET: Content-Length above 0, or one that isn't a number, or any Transfer-Encoding. */
-export function bodyOnGetRefusal(headers: Headers): Refusal | undefined {
+/** Whether a stream yields a byte, read no further than the chunk that holds it, then cancelled. A stream that fails counts as one. */
+async function yieldsByte(body: ReadableStream<Uint8Array>) {
+  const reader = body.getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return false;
+      if (value.byteLength > 0) return true;
+    }
+  } catch {
+    return true;
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+}
+
+/**
+ * Step 3, for a GET: Content-Length above 0, or one that isn't a number, or any Transfer-Encoding; with neither, a body
+ * stream that yields a byte. Content-Length 0 is taken as no body without reading.
+ */
+export async function bodyOnGetRefusal({ headers, body }: { readonly headers: Headers; readonly body: ReadableStream<Uint8Array> | null }): Promise<Refusal | undefined> {
   const length = headers.get("content-length");
-  return headers.has("transfer-encoding") || (length !== null && !/^0+$/.test(length)) ? "BODY_NOT_ALLOWED" : undefined;
+  if (headers.has("transfer-encoding") || (length !== null && !/^0+$/.test(length))) return "BODY_NOT_ALLOWED";
+  return length === null && body !== null && (await yieldsByte(body)) ? "BODY_NOT_ALLOWED" : undefined;
 }
 
 /** application/json, any case, with no parameter but charset=utf-8. */
@@ -44,17 +64,26 @@ async function readCapped(body: ReadableStream<Uint8Array>) {
   return Buffer.concat(chunks, Math.min(size, MAX_BODY_BYTES + 1));
 }
 
+/** Not application/json, or encoded other than identity. */
+function typeRefused(headers: Headers) {
+  const encoding = headers.get("content-encoding");
+  return !isJsonType(headers.get("content-type")) || (encoding !== null && encoding.trim().toLowerCase() !== "identity");
+}
+
 /**
- * Step 4: a POST's body as an object. No declared body, or an empty JSON-typed one, reads as {}. In order: the type
- * and encoding, the size, then strict JSON in strict UTF-8.
+ * Step 4: a POST's body as an object. In order: the type and encoding, the size, then strict JSON in strict UTF-8. A
+ * declared body is checked for type, encoding and Content-Length before it is read; an undeclared stream is read first,
+ * and checked once it has a byte. No body, an empty JSON-typed declared one and an undeclared empty stream read as {}.
  */
 export async function readJsonBody(request: Request): Promise<{ body: Record<string, unknown> } | { refused: Refusal }> {
   const { headers } = request;
-  if (!declaresBody(headers)) return { body: {} };
-  const encoding = headers.get("content-encoding");
-  if (!isJsonType(headers.get("content-type")) || (encoding !== null && encoding.trim().toLowerCase() !== "identity")) return { refused: "UNSUPPORTED_MEDIA_TYPE" };
-  const length = headers.get("content-length");
-  if (length !== null && /^[0-9]+$/.test(length) && Number(length) > MAX_BODY_BYTES) return { refused: "BODY_TOO_LARGE" };
+  const declared = declaresBody(headers);
+  if (!declared && request.body === null) return { body: {} };
+  if (declared) {
+    if (typeRefused(headers)) return { refused: "UNSUPPORTED_MEDIA_TYPE" };
+    const length = headers.get("content-length");
+    if (length !== null && /^[0-9]+$/.test(length) && Number(length) > MAX_BODY_BYTES) return { refused: "BODY_TOO_LARGE" };
+  }
   if (request.bodyUsed || request.body?.locked) throw new TypeError("the request body was already read or locked");
   let bytes: Buffer;
   try {
@@ -62,6 +91,8 @@ export async function readJsonBody(request: Request): Promise<{ body: Record<str
   } catch {
     return { refused: "INVALID_JSON" };
   }
+  if (!declared && bytes.byteLength === 0) return { body: {} };
+  if (!declared && typeRefused(headers)) return { refused: "UNSUPPORTED_MEDIA_TYPE" };
   if (bytes.byteLength > MAX_BODY_BYTES) return { refused: "BODY_TOO_LARGE" };
   if (bytes.byteLength === 0) return { body: {} };
   let text: string;
