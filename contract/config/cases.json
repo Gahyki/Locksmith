@@ -6030,7 +6030,7 @@
     },
     {
       "id": "v19-key-shown-escaped",
-      "description": "Unknown keys holding a line feed, a backslash, a letter outside ASCII and an emoji: each problem shows its setting escaped, so it stays one line.",
+      "description": "Unknown keys holding a line feed, a backslash, a letter outside ASCII, an emoji, both ends of printable ASCII and the controls just past them: each problem shows its setting escaped, so it stays one line.",
       "input": {
         "file": {
           "siteName": "Acme",
@@ -6039,7 +6039,9 @@
           ],
           "a\\b": 1,
           "café": 1,
-          "😀": 1
+          "😀": 1,
+          "a b~": 1,
+          "\u001f": 1
         },
         "env": {
           "LOCKSMITH_BASE_URL": "https://acme.example",
@@ -6059,7 +6061,9 @@
           "V19"
         ],
         "settings": [
+          "\\u001f\\u007f",
           "\\ud83d\\ude00",
+          "a b~",
           "a\\\\b",
           "caf\\u00e9",
           "sign\\u000aIn"
@@ -6070,7 +6074,9 @@
           "V19"
         ],
         "settings": [
+          "\\u001f\\u007f",
           "\\ud83d\\ude00",
+          "a b~",
           "a\\\\b",
           "caf\\u00e9",
           "sign\\u000aIn"
@@ -6144,6 +6150,40 @@
       "kotlin": {
         "problems": [
           "V4",
+          "V19"
+        ]
+      }
+    },
+    {
+      "id": "v19-dotted-nested-key",
+      "description": "limits.signIn.perHour written inside limits as one dotted name: a name holding a dot is one key at any level, so it is unknown (V19) and sets no limit.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "limits": {
+            "signIn.perHour": 5
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V19"
+        ]
+      },
+      "kotlin": {
+        "problems": [
           "V19"
         ]
       }
@@ -7587,6 +7627,40 @@
           "siteName": "Acme",
           "relax": {
             "trustDevice": true
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V18"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V18"
+        ]
+      }
+    },
+    {
+      "id": "v18-dotted-relax-key",
+      "description": "password.minLength written inside relax as one dotted name: an unknown relax key, so V18, not V19.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "relax": {
+            "password.minLength": 8
           }
         },
         "env": {

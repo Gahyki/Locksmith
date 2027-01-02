@@ -1079,7 +1079,7 @@ function homeVerdicts(file: Record<string, unknown>) {
     if (option?.homes.includes("file")) return;
     verdicts.add(relax ? "V18" : option?.secret === true ? "V22" : "V19");
   };
-  const dotted = (...names: string[]) => names.some((name) => name.includes("."));
+  const dotted = (name: string) => name.includes(".");
   for (const [key, value] of Object.entries(file)) {
     if (dotted(key)) {
       outOfHome(undefined, false);
@@ -1089,11 +1089,14 @@ function homeVerdicts(file: Record<string, unknown>) {
     if (byKey.has(key) || !nested) outOfHome(byKey.get(key), false);
     if (!nested || typeof value !== "object" || value === null || Array.isArray(value)) continue;
     if (key === "limits") {
-      // A budget's own key, such as limits.signIn.knownBrowserPerHour, or one every budget of routes.json has.
+      // A budget's own key, such as limits.signIn.knownBrowserPerHour, or one every budget of routes.json has. A name
+      // that isn't a budget of routes.json, a dotted one included, is unknown whatever it holds.
       for (const [budget, fields] of Object.entries(value)) {
-        for (const field of Object.keys(fields ?? {})) {
-          outOfHome(dotted(budget, field) ? undefined : (byKey.get(`limits.${budget}.${field}`) ?? (budget in budgets ? byKey.get(`limits.<budget>.${field}`) : undefined)), false);
+        if (!Object.hasOwn(budgets, budget)) {
+          outOfHome(undefined, false);
+          continue;
         }
+        for (const field of Object.keys(fields ?? {})) outOfHome(dotted(field) ? undefined : (byKey.get(`limits.${budget}.${field}`) ?? byKey.get(`limits.<budget>.${field}`)), false);
       }
       continue;
     }

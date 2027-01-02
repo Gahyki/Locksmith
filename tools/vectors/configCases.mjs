@@ -544,9 +544,9 @@ export const CONFIG_CASES = [
   ),
   configCase(
     "v19-key-shown-escaped",
-    "Unknown keys holding a line feed, a backslash, a letter outside ASCII and an emoji: each problem shows its setting escaped, so it stays one line.",
-    { file: { siteName: "Acme", "sign\nIn": ["password"], "a\\b": 1, "caf\u00e9": 1, "\u{1f600}": 1 }, env: OWNER_ENV },
-    { both: { ...off("V19"), settings: ["\\ud83d\\ude00", "a\\\\b", "caf\\u00e9", "sign\\u000aIn"] } },
+    "Unknown keys holding a line feed, a backslash, a letter outside ASCII, an emoji, both ends of printable ASCII and the controls just past them: each problem shows its setting escaped, so it stays one line.",
+    { file: { siteName: "Acme", "sign\nIn": ["password"], "a\\b": 1, "caf\u00e9": 1, "\u{1f600}": 1, "a b~": 1, "\u001f\u007f": 1 }, env: OWNER_ENV },
+    { both: { ...off("V19"), settings: ["\\u001f\\u007f", "\\ud83d\\ude00", "a b~", "a\\\\b", "caf\\u00e9", "sign\\u000aIn"] } },
   ),
   configCase(
     "v19-dotted-secret-key",
@@ -559,6 +559,12 @@ export const CONFIG_CASES = [
     "google.clientId written as one dotted name: an unknown key (V19), not google's clientId, so Google sign-in has no client id (V4).",
     { file: { siteName: "Acme", signIn: ["password", "google"], "google.clientId": GOOGLE_ENV.LOCKSMITH_GOOGLE_CLIENT_ID }, env: { ...OWNER_ENV, LOCKSMITH_GOOGLE_CLIENT_SECRET: GOOGLE_ENV.LOCKSMITH_GOOGLE_CLIENT_SECRET } },
     { both: off("V4", "V19") },
+  ),
+  configCase(
+    "v19-dotted-nested-key",
+    "limits.signIn.perHour written inside limits as one dotted name: a name holding a dot is one key at any level, so it is unknown (V19) and sets no limit.",
+    { file: { siteName: "Acme", limits: { "signIn.perHour": 5 } }, env: OWNER_ENV },
+    { both: off("V19") },
   ),
   configCase(
     "v20-google-without-roles",
@@ -795,6 +801,12 @@ export const CONFIG_CASES = [
     "v18-unknown-relax-key",
     "A relaxation that doesn't exist.",
     { file: { siteName: "Acme", relax: { trustDevice: true } }, env: OWNER_ENV },
+    { both: off("V18") },
+  ),
+  configCase(
+    "v18-dotted-relax-key",
+    "password.minLength written inside relax as one dotted name: an unknown relax key, so V18, not V19.",
+    { file: { siteName: "Acme", relax: { "password.minLength": 8 } }, env: OWNER_ENV },
     { both: off("V18") },
   ),
   configCase(

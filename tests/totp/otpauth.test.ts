@@ -35,6 +35,8 @@ test("a base32: stored secret shows the key the check uses, in the URI and the t
   assert.ok(key);
   const now = Date.UTC(2026, 5, 1);
   assert.equal(totpCode(uri, now), hotp(key, stepAt(now)));
+  // mz ends in spare bits the reader drops: the key is the one byte f, written again as MY.
+  assert.equal(base32Key("base32:mz"), "MY");
   for (const unreadable of ["base32:AB1C", "base32:", "base32:A", ""]) {
     assert.equal(totpKey(unreadable), undefined, unreadable);
     assert.throws(() => base32Key(unreadable), TypeError, unreadable);

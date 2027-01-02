@@ -11,7 +11,7 @@ Both implementations of Locksmith build to this contract: the TypeScript library
 | `errors.json` | the codes, every case with its status, message, field and next, the same-answer groups, the fragment codes and their cases, and Better Auth's callback codes mapped onto those cases |
 | `routes.json` | the routes, their schemas, limits, budgets and classes, the cookies, the per-outcome Set-Cookie sets, and the answer shapes |
 | `config/options.json` | every config key, its homes, env name, rule, default, secret class and fingerprint rule; the V-rules |
-| `config/cases.json` | config inputs mapped to each reader's V-verdicts, routes and fingerprint |
+| `config/cases.json` | config inputs mapped to each reader's V-verdicts, shown settings, routes and fingerprint |
 | `migrations/*.sql`, `migrations/SHA256SUMS` | the shared migrations and their digests |
 | `schema/better-auth-1.7.32.json`, `schema/migrated.json` | what Better Auth needs of the tables, and what the migrations make on Postgres 17 |
 | `vectors/` | stored formats and parsing rules as data (Vectors) |
@@ -28,6 +28,7 @@ MUST, MUST NOT, SHOULD and MAY are normative. Where this text and a JSON file di
 - cookie names, attributes, signing, and the per-outcome Set-Cookie sets (their order is not shared);
 - stored rows, the typed pending and invite rows included, the migrations and the ledger;
 - the settings file, the env names, and the module choices (TOTP, OIDC) as the fingerprint records them;
+- a startup problem's setting as shown (Startup validation), though not the rest of its log line;
 - CLI names, flags and exit codes;
 - event names and fields;
 - the fingerprint;
@@ -324,8 +325,8 @@ Both branches, in this order:
 | 0 | The instance is off | 503 `UNAVAILABLE` (`NOT_CONFIGURED`) |
 | 1 | `Host` not in `allowedHosts` (every method) | 404 `NOT_FOUND`; a log line at most once a minute |
 | 2 | (method, path) not on the derived table: HEAD, OPTIONS, case, trailing slash, encoding, dot segments, a feature that is off | 404 `NOT_FOUND` |
-| 3 | GET with `Content-Length > 0` or any `Transfer-Encoding`, or with neither and a body stream that yields a byte (read no further than the chunk that holds it) | 400 `BAD_REQUEST` (`BODY_NOT_ALLOWED`) |
-| 4 | POST with a body (Body rule): type not `application/json` (optional `charset=utf-8`), encoding not identity, more than 10240 bytes, or not strict JSON (bad UTF-8, a BOM, a duplicate key, trailing data, depth > 8, not an object). A declared body's type, encoding and `Content-Length` are checked before it is read; an undeclared stream is read first, up to 10241 bytes | 415 `BAD_REQUEST` (`UNSUPPORTED_MEDIA_TYPE`), 415 `BAD_REQUEST` (`UNSUPPORTED_MEDIA_TYPE`), 413 `BAD_REQUEST` (`BODY_TOO_LARGE`), 400 `BAD_REQUEST` (`INVALID_JSON`) |
+| 3 | GET with `Content-Length > 0` or any `Transfer-Encoding`, or with neither and a body stream that yields a byte (read no further than the chunk that holds it) or fails | 400 `BAD_REQUEST` (`BODY_NOT_ALLOWED`) |
+| 4 | POST with a body (Body rule): type not `application/json` (optional `charset=utf-8`), encoding not identity, more than 10240 bytes, or not strict JSON (bad UTF-8, a BOM, a duplicate key, trailing data, depth > 8, not an object) or a read that fails. A declared body's type, encoding and `Content-Length` are checked before it is read; an undeclared stream is read first, no further than the chunk that passes 10240 bytes, so a failed read of one is `INVALID_JSON` whatever its type | 415 `BAD_REQUEST` (`UNSUPPORTED_MEDIA_TYPE`), 415 `BAD_REQUEST` (`UNSUPPORTED_MEDIA_TYPE`), 413 `BAD_REQUEST` (`BODY_TOO_LARGE`), 400 `BAD_REQUEST` (`INVALID_JSON`) |
 | 5 | POST: `Origin` missing or `null`; not `baseURL`'s origin and not in `extraTrustedOrigins`; or equal to `baseURL`'s origin with `Sec-Fetch-Site` present and not `same-origin`. `Referer` is never read. | 403 `FORBIDDEN` (`MISSING_OR_NULL_ORIGIN` / `INVALID_ORIGIN`) |
 | 6 | The route's schema (`routes.json`: body keys, or a GET's query) | 400 `BAD_REQUEST` (`VALIDATION_ERROR`); R13: 302 `#error=sign_in_failed` (`invalid_request`) |
 | 7 | Signature-only early answers: R2 and R14 need a valid `session_token` (else R2 answers `null`, R14 401 `SIGNED_OUT`); R3 needs a valid `session_token` or a valid `pending` (else `{success:true}`, with R3's cookie set when either name was sent); R5, R6, R15 and R16 need a valid `pending` (else 401 `SIGNED_OUT` (`NO_PENDING_STEP`)); R13 needs a valid `state` equal to the query's `state`. A name sent twice counts as no cookie. | the route's cookieless answer; R13: 302 `#error=sign_in_failed` (`state_mismatch`) |

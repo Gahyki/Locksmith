@@ -7,14 +7,17 @@ export const MAX_BODY_BYTES = 10240;
 /** A request declares a body with Content-Length or Transfer-Encoding. With neither, as HTTP/2 allows, its stream decides. */
 export const declaresBody = (headers: Headers) => headers.has("content-length") || headers.has("transfer-encoding");
 
-/** Whether a stream yields a byte, read no further than the chunk that holds it, then cancelled. A stream that fails counts as one. */
+/**
+ * Whether a stream yields a byte, read no further than the chunk that holds it, then cancelled. A stream that fails, or
+ * yields a chunk that isn't bytes, counts as one.
+ */
 async function yieldsByte(body: ReadableStream<Uint8Array>) {
   const reader = body.getReader();
   try {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) return false;
-      if (value.byteLength > 0) return true;
+      if (!(value instanceof Uint8Array) || value.byteLength > 0) return true;
     }
   } catch {
     return true;
@@ -46,20 +49,25 @@ function isJsonType(header: string | null) {
   );
 }
 
-/** The body cut to one byte past the cap, so a longer one shows. Reading stops after the chunk that passes the cap. */
+/**
+ * The body cut to one byte past the cap, so a longer one shows. Reading stops after the chunk that passes the cap, and
+ * a chunk that isn't bytes fails the read.
+ */
 async function readCapped(body: ReadableStream<Uint8Array>) {
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    size += value.byteLength;
-    if (size > MAX_BODY_BYTES) {
-      await reader.cancel().catch(() => {});
-      break;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!(value instanceof Uint8Array)) throw new TypeError("a body chunk isn't bytes");
+      chunks.push(value);
+      size += value.byteLength;
+      if (size > MAX_BODY_BYTES) break;
     }
+  } finally {
+    await reader.cancel().catch(() => {});
   }
   return Buffer.concat(chunks, Math.min(size, MAX_BODY_BYTES + 1));
 }
@@ -74,6 +82,7 @@ function typeRefused(headers: Headers) {
  * Step 4: a POST's body as an object. In order: the type and encoding, the size, then strict JSON in strict UTF-8. A
  * declared body is checked for type, encoding and Content-Length before it is read; an undeclared stream is read first,
  * and checked once it has a byte. No body, an empty JSON-typed declared one and an undeclared empty stream read as {}.
+ * A read that fails is INVALID_JSON, so an undeclared stream that fails is INVALID_JSON whatever its type.
  */
 export async function readJsonBody(request: Request): Promise<{ body: Record<string, unknown> } | { refused: Refusal }> {
   const { headers } = request;

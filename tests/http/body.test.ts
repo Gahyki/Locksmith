@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { PassThrough, Readable } from "node:stream";
 import { bodyOnGetRefusal, MAX_BODY_BYTES, readJsonBody } from "../../src/http/body.js";
 
 const JSON_TYPE = { "content-type": "application/json" };
@@ -11,9 +12,9 @@ function post(body: string | Uint8Array | null, headers: Record<string, string> 
   return new Request("https://acme.example/api/auth/sign-in/email", { method: "POST", headers: { ...length, ...headers }, body: bytes, duplex: "half" } as RequestInit);
 }
 
-/** A POST as HTTP/2 may hand it over: a body stream of these chunks, with neither Content-Length nor Transfer-Encoding. */
-function unframed(chunks: (string | Uint8Array)[], headers: Record<string, string> = JSON_TYPE) {
-  const request = new Request("https://acme.example/api/auth/sign-in/email", { method: "POST", headers, body: streamOf(chunks), duplex: "half" } as RequestInit);
+/** A POST as HTTP/2 may hand it over: a body stream, or one of these chunks, with neither Content-Length nor Transfer-Encoding. */
+function unframed(body: (string | Uint8Array)[] | ReadableStream, headers: Record<string, string> = JSON_TYPE) {
+  const request = new Request("https://acme.example/api/auth/sign-in/email", { method: "POST", headers, body: Array.isArray(body) ? streamOf(body) : body, duplex: "half" } as RequestInit);
   assert.ok(!request.headers.has("content-length") && !request.headers.has("transfer-encoding"));
   return request;
 }
@@ -25,6 +26,30 @@ function streamOf(chunks: (string | Uint8Array)[]) {
       controller.close();
     },
   });
+}
+
+/** A stream whose first read fails, as on a reset connection. */
+const failing = () =>
+  new ReadableStream<Uint8Array>({
+    pull(controller) {
+      controller.error(new Error("connection reset"));
+    },
+  });
+
+/** A stream of `count` copies of a chunk, which counts its pulls and notes a cancel. */
+function counted<T>(count: number, chunk: T) {
+  const seen = { pulled: 0, cancelled: false };
+  const stream = new ReadableStream<T>({
+    pull(controller) {
+      seen.pulled += 1;
+      controller.enqueue(chunk);
+      if (seen.pulled === count) controller.close();
+    },
+    cancel() {
+      seen.cancelled = true;
+    },
+  });
+  return { stream, seen };
 }
 
 /** A chunked POST whose body is the given stream. */
@@ -48,46 +73,37 @@ test("a GET may carry Content-Length 0 and nothing else: a longer, empty or unre
   }
 });
 
-test("a GET whose body stream yields a byte with neither Content-Length nor Transfer-Encoding is BODY_NOT_ALLOWED; an empty stream passes", async () => {
+test("a GET whose body stream yields a byte, fails, or yields a chunk that isn't bytes, with neither Content-Length nor Transfer-Encoding, is BODY_NOT_ALLOWED; an empty stream passes", async () => {
   assert.throws(() => new Request("https://acme.example/x", { method: "GET", body: "x" }), TypeError);
   assert.equal(await bodyOnGetRefusal(new Request("https://acme.example/x")), undefined);
   assert.equal(await get({}, streamOf(["x"])), "BODY_NOT_ALLOWED");
   assert.equal(await get({}, streamOf([new Uint8Array(0), "x"])), "BODY_NOT_ALLOWED");
   assert.equal(await get({}, streamOf([])), undefined);
   assert.equal(await get({}, streamOf([new Uint8Array(0)])), undefined);
-  const failing = new ReadableStream<Uint8Array>({
-    pull(controller) {
-      controller.error(new Error("connection reset"));
-    },
-  });
-  assert.equal(await get({}, failing), "BODY_NOT_ALLOWED");
+  assert.equal(await get({}, failing()), "BODY_NOT_ALLOWED");
+  // A Node stream after setEncoding yields text; Node's types let it pass as a byte stream, the DOM's don't.
+  const text = new PassThrough();
+  text.setEncoding("utf8");
+  text.end("x");
+  assert.equal(await get({}, Readable.toWeb(text) as unknown as ReadableStream<Uint8Array>), "BODY_NOT_ALLOWED");
   // It reads no further than the chunk with the first byte, then cancels the stream.
-  let pulled = 0;
-  let cancelled = false;
-  const endless = new ReadableStream<Uint8Array>({
-    pull(controller) {
-      pulled += 1;
-      controller.enqueue(new Uint8Array(4096));
-    },
-    cancel() {
-      cancelled = true;
-    },
-  });
-  assert.equal(await get({}, endless), "BODY_NOT_ALLOWED");
-  assert.ok(pulled <= 2, `${pulled} chunks read`);
-  assert.ok(cancelled);
+  const long = counted(8, new Uint8Array(4096));
+  assert.equal(await get({}, long.stream), "BODY_NOT_ALLOWED");
+  assert.ok(long.seen.pulled <= 2, `${long.seen.pulled} chunks read`);
+  assert.ok(long.seen.cancelled);
   // Content-Length 0 is no body, so its stream isn't read.
   const declaredEmpty = streamOf(["x"]);
   assert.equal(await get({ "content-length": "0" }, declaredEmpty), undefined);
   assert.equal(declaredEmpty.locked, false);
 });
 
-test("a POST with neither Content-Length nor Transfer-Encoding and no body stream reads as {}, whatever its type; so does a JSON-typed Content-Length 0 with no body stream", async () => {
+test("a POST with neither Content-Length nor Transfer-Encoding and no body stream reads as {}, whatever its type; a Content-Length 0 with no body stream reads as {} only when JSON-typed", async () => {
   assert.deepEqual(await codeOf(post(null, {})), {});
   assert.deepEqual(await codeOf(post(null, { "content-type": "text/plain" })), {});
-  const declaredEmpty = new Request("https://acme.example/x", { method: "POST", headers: { ...JSON_TYPE, "content-length": "0" } });
-  assert.equal(declaredEmpty.body, null);
-  assert.deepEqual(await codeOf(declaredEmpty), {});
+  const declaredEmpty = (type: string) => new Request("https://acme.example/x", { method: "POST", headers: { "content-type": type, "content-length": "0" } });
+  assert.equal(declaredEmpty("application/json").body, null);
+  assert.deepEqual(await codeOf(declaredEmpty("application/json")), {});
+  assert.equal(await codeOf(declaredEmpty("text/plain")), "UNSUPPORTED_MEDIA_TYPE");
 });
 
 test("a POST whose body stream carries bytes with neither Content-Length nor Transfer-Encoding, as HTTP/2 sends it, is read, not dropped; an empty stream of any type reads as {}", async () => {
@@ -98,7 +114,10 @@ test("a POST whose body stream carries bytes with neither Content-Length nor Tra
   assert.equal(await codeOf(unframed(["not json"], { "content-type": "text/plain" })), "UNSUPPORTED_MEDIA_TYPE");
   assert.equal(await codeOf(unframed(["{}"], { ...JSON_TYPE, "content-encoding": "gzip" })), "UNSUPPORTED_MEDIA_TYPE");
   assert.equal(await codeOf(unframed(["{}"], {})), "UNSUPPORTED_MEDIA_TYPE");
-  assert.equal(await codeOf(unframed([`{"a":"${"x".repeat(MAX_BODY_BYTES)}"}`])), "BODY_TOO_LARGE");
+  const long = counted(100, new Uint8Array(4096));
+  assert.equal(await codeOf(unframed(long.stream)), "BODY_TOO_LARGE");
+  assert.ok(long.seen.pulled <= 4, `${long.seen.pulled} chunks read`);
+  assert.ok(long.seen.cancelled);
   assert.equal(await codeOf(unframed(["[]"])), "INVALID_JSON");
   assert.deepEqual(await codeOf(unframed([], {})), {});
   assert.deepEqual(await codeOf(unframed([new Uint8Array(0)], { "content-type": "text/plain" })), {});
@@ -143,23 +162,13 @@ test("more than 10240 bytes is BODY_TOO_LARGE: from Content-Length before any re
     },
   });
   assert.equal(await codeOf(streamed(capThenOneMore)), "BODY_TOO_LARGE");
-  let pulled = 0;
-  let cancelled = false;
-  const endless = new ReadableStream<Uint8Array>({
-    pull(controller) {
-      pulled += 1;
-      controller.enqueue(new Uint8Array(4096));
-    },
-    cancel() {
-      cancelled = true;
-    },
-  });
-  assert.equal(await codeOf(streamed(endless)), "BODY_TOO_LARGE");
-  assert.ok(pulled <= 4, `${pulled} chunks read`);
-  assert.ok(cancelled);
+  const long = counted(100, new Uint8Array(4096));
+  assert.equal(await codeOf(streamed(long.stream)), "BODY_TOO_LARGE");
+  assert.ok(long.seen.pulled <= 4, `${long.seen.pulled} chunks read`);
+  assert.ok(long.seen.cancelled);
 });
 
-test("bytes that aren't strict UTF-8, a BOM, text that isn't one strict JSON object, or a stream that fails is INVALID_JSON", async () => {
+test("bytes that aren't strict UTF-8, a BOM, text that isn't one strict JSON object, or a read that fails is INVALID_JSON; an undeclared stream is read first, so whatever its type", async () => {
   for (const body of [
     Uint8Array.of(0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xc3, 0x28, 0x22, 0x7d),
     Uint8Array.of(0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xed, 0xa0, 0x80, 0x22, 0x7d),
@@ -173,12 +182,13 @@ test("bytes that aren't strict UTF-8, a BOM, text that isn't one strict JSON obj
     assert.equal(await codeOf(post(body)), "INVALID_JSON", String(body));
   }
   assert.deepEqual(await codeOf(post('{"name":"Ånne ✓"}')), { name: "Ånne ✓" });
-  const failing = new ReadableStream<Uint8Array>({
-    pull(controller) {
-      controller.error(new Error("connection reset"));
-    },
-  });
-  assert.equal(await codeOf(streamed(failing)), "INVALID_JSON");
+  assert.equal(await codeOf(streamed(failing())), "INVALID_JSON");
+  assert.equal(await codeOf(unframed(failing(), { "content-type": "text/plain" })), "INVALID_JSON");
+  // A chunk that isn't bytes fails the read there, so it can't pass the size cap.
+  const text = counted(100, "x".repeat(4096));
+  assert.equal(await codeOf(unframed(text.stream)), "INVALID_JSON");
+  assert.ok(text.seen.pulled <= 2, `${text.seen.pulled} chunks read`);
+  assert.ok(text.seen.cancelled);
 });
 
 test("the checks run in order: type and encoding, size, then JSON; a declared body's type is checked before it is read", async () => {
