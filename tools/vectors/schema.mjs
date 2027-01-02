@@ -77,7 +77,7 @@ const DECLARED = {
   ],
 };
 
-/** Better Auth 1.7.30's getSchema for those options: every table and column Better Auth writes or checks. */
+/** Better Auth 1.7.32's getSchema for those options: every table and column Better Auth writes or checks. */
 export function betterAuthSchema() {
   const schema = getSchema(DECLARED);
   /** @type {Record<string, Record<string, unknown>>} */
@@ -101,8 +101,8 @@ export function betterAuthSchema() {
   }
   return {
     description:
-      "Better Auth 1.7.30's getSchema for the fields Locksmith declares. Each column is required (not null), or nullable or with a default; hasDefault says whether Better Auth fills one. The migrated database must hold every column here, with a matching type, and any other column must be nullable or have a default.",
-    betterAuth: "1.7.30",
+      "Better Auth 1.7.32's getSchema for the fields Locksmith declares. Each column is required (not null), or nullable or with a default; hasDefault says whether Better Auth fills one. The migrated database must hold every column here, with a matching type, and any other column must be nullable or have a default.",
+    betterAuth: "1.7.32",
     tables,
   };
 }

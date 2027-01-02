@@ -25,7 +25,7 @@ test("a fresh run writes every generated file byte for byte as committed", () =>
   assert.deepEqual(made, [
     "config/cases.json",
     "migrations/SHA256SUMS",
-    "schema/better-auth-1.7.30.json",
+    "schema/better-auth-1.7.32.json",
     "vectors/callback-query.json",
     "vectors/cookie-signature.json",
     "vectors/email.json",

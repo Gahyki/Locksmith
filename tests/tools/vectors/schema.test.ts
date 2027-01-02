@@ -34,10 +34,10 @@ test("schema.mjs takes only a loopback server, and no query that could send pg e
 
 describe("the committed snapshots", () => {
   const migrated: Record<string, { columns: Column[]; constraints: Record<string, string> }> = committed("migrated.json").tables;
-  const betterAuth: Record<string, Record<string, Field>> = committed("better-auth-1.7.30.json").tables;
+  const betterAuth: Record<string, Record<string, Field>> = committed("better-auth-1.7.32.json").tables;
 
   test("Better Auth's schema is what its getSchema gives for Locksmith's declarations", () => {
-    assert.deepEqual(betterAuthSchema(), committed("better-auth-1.7.30.json"));
+    assert.deepEqual(betterAuthSchema(), committed("better-auth-1.7.32.json"));
   });
 
   test("every column Better Auth needs is there with its type and nullability, and every other column is nullable or has a default", () => {

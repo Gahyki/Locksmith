@@ -13,7 +13,7 @@ Both implementations of Locksmith build to this contract: the TypeScript library
 | `config/options.json` | every config key, its homes, env name, rule, default, secret class and fingerprint rule; the V-rules |
 | `config/cases.json` | config inputs mapped to each reader's V-verdicts, routes and fingerprint |
 | `migrations/*.sql`, `migrations/SHA256SUMS` | the shared migrations and their digests |
-| `schema/better-auth-1.7.30.json`, `schema/migrated.json` | what Better Auth needs of the tables, and what the migrations make on Postgres 17 |
+| `schema/better-auth-1.7.32.json`, `schema/migrated.json` | what Better Auth needs of the tables, and what the migrations make on Postgres 17 |
 | `vectors/` | stored formats and parsing rules as data (Vectors) |
 
 MUST, MUST NOT, SHOULD and MAY are normative. Where this text and a JSON file disagree, that is a bug in the contract; neither wins.
@@ -588,7 +588,7 @@ Windows are clock minutes and hours, UTC.
 
 **Algorithms.**
 - Slots: `UPDATE … count + 1 WHERE key = ? AND count < max`, then read, then insert, retrying once.
-- Per IP (Better Auth 1.7.30's database path): reset when `now − lastRequest ≥ window`, and on each reset delete every `rateLimit` row with `lastRequest < now − W`, where **W = max(10, 60, every per-IP window in `routes.json`)** seconds; refuse when `count ≥ max`; else `count + 1, lastRequest = now`. Budget and slot rows store their window end, a future time, so a reset never deletes a live one.
+- Per IP (Better Auth 1.7.32's database path): reset when `now − lastRequest ≥ window`, and on each reset delete every `rateLimit` row with `lastRequest < now − W`, where **W = max(10, 60, every per-IP window in `routes.json`)** seconds; refuse when `count ≥ max`; else `count + 1, lastRequest = now`. Budget and slot rows store their window end, a future time, so a reset never deletes a live one.
 - **Hourly prune** (whoever takes the `prune` slot): `authEvent` rows older than 90 days, and expired `verification` rows (invites, pending steps, OAuth state, callback claims). On Kotlin with OIDC, also expired OIDC token rows, and `oidcCode` rows an hour after they expire.
 
 ### Known browsers
@@ -667,7 +667,7 @@ roleOf null → 403 FORBIDDEN (NOT_ALLOWED) · hasFactor && !marker → 403 SIGN
 For new sites. Postgres only.
 
 **Tables:**
-- Better Auth 1.7.30's base: `user` (`name` = the role label, `image` null, plus `twoFactorEnabled` and `role`), `session` (with `twoFactorVerified`), `account` (Google rows: `accountId = sub`, every token column, both expiries and `scope` null), `verification`, `twoFactor` (with `lastAcceptedStep bigint null`), `rateLimit`;
+- Better Auth 1.7.32's base: `user` (`name` = the role label, `image` null, plus `twoFactorEnabled` and `role`), `session` (with `twoFactorVerified`), `account` (Google rows: `accountId = sub`, every token column, both expiries and `scope` null), `verification`, `twoFactor` (with `lastAcceptedStep bigint null`), `rateLimit`;
 - `authEvent`, the sign-in log, with `account`;
 - `locksmithSite`: `id = 1`, `secretCheck`, `siteName`, `createdAt`;
 - the ledger `locksmithMigration`;
@@ -675,7 +675,7 @@ For new sites. Postgres only.
 
 There are no invite or setup tables: invites are typed `verification` rows, and setup data lives in the invite row (R8) or the pending row. `verification` holds invites (`invite:`, hashed), pending steps (`pending:`, hashed), Better Auth's OAuth state rows, callback claims, and the hourly prune's targets, told apart by identifier prefix and, for Locksmith's rows, by the `kind` in the value.
 
-**What Better Auth needs.** On TypeScript, Better Auth checks the schema before requests: every table and column it writes must exist, and every other column must be nullable or have a default; it ignores indexes and extra tables. Locksmith declares `role` and `twoFactorEnabled` on `user`, `twoFactorVerified` on `session`, database rate limiting, the `authEvent` model and the `twoFactor` model with `lastAcceptedStep`, with or without the TOTP module. `schema/better-auth-1.7.30.json` is Better Auth's view of those declarations; `schema/migrated.json` is what the migrations make on an empty Postgres 17 database. Every column of the first must be in the second with its type (`string` text, `boolean` boolean, `date` timestamptz, `number` integer, or bigint when marked), not null when required, and every other column of the second must be nullable or have a default. A new column on a Better Auth table must therefore be nullable or have a default.
+**What Better Auth needs.** On TypeScript, Better Auth checks the schema before requests: every table and column it writes must exist, and every other column must be nullable or have a default; it ignores indexes and extra tables. Locksmith declares `role` and `twoFactorEnabled` on `user`, `twoFactorVerified` on `session`, database rate limiting, the `authEvent` model and the `twoFactor` model with `lastAcceptedStep`, with or without the TOTP module. `schema/better-auth-1.7.32.json` is Better Auth's view of those declarations; `schema/migrated.json` is what the migrations make on an empty Postgres 17 database. Every column of the first must be in the second with its type (`string` text, `boolean` boolean, `date` timestamptz, `number` integer, or bigint when marked), not null when required, and every other column of the second must be nullable or have a default. A new column on a Better Auth table must therefore be nullable or have a default.
 
 **Stored formats** (MUST; `vectors/`):
 - **Password:** Better Auth's scrypt (N=16384, r=16, p=1, dkLen 64) over the UTF-8 of NFKC(password), stored `<salt>:<key>`, the salt being the hex text of 16 random bytes, used as UTF-8 text, never decoded (`password.json`). NFKC must match Node 26's (Unicode 17) on every code point (`nfkc-node.txt`).
@@ -772,7 +772,7 @@ There are no invite or setup tables: invites are typed `verification` rows, and 
 
 ## Vectors
 
-`vectors/` holds stored formats and parsing rules as data. `tools/vectors` on `main` writes them from Better Auth 1.7.30 and Node 26 with `NODE_ENV=production`; every run writes the same bytes. Each JSON file starts with a `description` of its rule.
+`vectors/` holds stored formats and parsing rules as data. `tools/vectors` on `main` writes them from Better Auth 1.7.32 and Node 26 with `NODE_ENV=production`; every run writes the same bytes. Each JSON file starts with a `description` of its rule.
 
 | File | What it pins |
 |---|---|
