@@ -13,3 +13,6 @@ export function originRefusal(headers: Headers, trusted: { readonly baseURL: str
   }
   return trusted.extraTrustedOrigins?.includes(origin) ? undefined : "INVALID_ORIGIN";
 }
+
+/** Better Auth's runtime line for an Origin it doesn't trust, which docs/sign-in.md quotes. */
+export const INVALID_ORIGIN_LINE = "Invalid origin:";

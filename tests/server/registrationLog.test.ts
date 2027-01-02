@@ -77,9 +77,6 @@ describe("registration and members in the sign-in log", () => {
     await harness.check(token, { ip: "198.51.100.200" });
     await harness.check(token, { ip: "198.51.100.200" });
     await harness.start(newInviteToken(), { ip: "198.51.100.200" });
-    // Refused before the log, so neither has a row.
-    assert.equal((await harness.start(`${newInviteToken()}x`, { ip: "198.51.100.200" })).status, 400);
-    assert.equal((await harness.start(newInviteToken(), { ip: "198.51.100.200", origin: "https://evil.example" })).status, 403);
     const ended = await harness.invite("ended@example.com");
     const endedURI = await harness.startSetup(ended.token);
     for (let index = 0; index < 5; index += 1) {

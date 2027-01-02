@@ -19,7 +19,7 @@ import { allowGetSession, createRequireAccount } from "./accountGate.js";
 import { CLIENT_IP_HEADER, clientSubnet } from "./clientIp.js";
 import { KNOWN_BROWSER_COOKIE, knownBrowserFor } from "./knownBrowser.js";
 import { getSmtpConfig, sendOwnerAlert } from "./mailer.js";
-import { originRefusal } from "./origin.js";
+import { INVALID_ORIGIN_LINE, originRefusal } from "./origin.js";
 import { type MeResponse, REGISTER_PATHS } from "./registrationContract.js";
 import { type Budget, clientOf, REGISTER_BUDGET, SIGN_IN_BUDGET, takeRequest } from "./signInBudget.js";
 
@@ -132,12 +132,16 @@ export function createApp(options: AppOptions = {}) {
         ? { name: "/register", budget: options.registerBudget ?? REGISTER_BUDGET, logCode: "REGISTER_BUDGET" }
         : undefined;
   let auth: Auth | undefined;
+  // Better Auth's own body schema for each path, for pre-filter step 6.
+  let bodySchemas = new Map<string, BodySchema>();
   const getAuth = () => {
     if (authConfig && !auth) {
       auth = createAuth(authConfig, options.authDatabase ?? createPool(authConfig.databaseUrl));
+      bodySchemas = new Map(Object.values(auth.api).flatMap((endpoint): [string, BodySchema][] => ("body" in endpoint.options ? [[endpoint.path, endpoint.options.body]] : [])));
     }
     return auth;
   };
+  let originLoggedAt = Number.NEGATIVE_INFINITY;
 
   app.disable("x-powered-by");
   app.set("trust proxy", trustedProxyHops);
@@ -187,18 +191,17 @@ export function createApp(options: AppOptions = {}) {
       const refusal = originRefusal(headers, { baseURL: authConfig.baseURL, extraTrustedOrigins: authConfig.trustedOrigins });
       if (refusal) {
         const origin = headers.get("origin") ?? "";
-        // Better Auth's own line for an origin it doesn't trust, which docs/sign-in.md quotes.
-        if (refusal === "INVALID_ORIGIN" && !authConfig.trustedOrigins.includes(origin)) {
-          console.error(`Invalid origin: ${origin}`);
+        // The line docs/sign-in.md quotes, at most once a minute as the contract logs step 1's refusals: no limit comes before it.
+        if (refusal === "INVALID_ORIGIN" && !authConfig.trustedOrigins.includes(origin) && Date.now() - originLoggedAt >= 60_000) {
+          originLoggedAt = Date.now();
+          console.error(`${INVALID_ORIGIN_LINE} ${origin}`);
         }
         const { message, code } = BASE_ERROR_CODES[refusal];
         response.status(403).json({ message, code });
         return;
       }
       // Better Auth's own schema for the path, so a body it would refuse gets the same 400.
-      const endpoint = Object.values(auth.api).find((candidate) => candidate.path === path);
-      const schema: BodySchema | undefined = endpoint && "body" in endpoint.options ? endpoint.options.body : undefined;
-      const issues = (await schema?.["~standard"].validate(request.body))?.issues;
+      const issues = (await bodySchemas.get(path)?.["~standard"].validate(request.body))?.issues;
       if (issues) {
         response.status(400).json({ message: bodyMessage(issues), code: "VALIDATION_ERROR" });
         return;
