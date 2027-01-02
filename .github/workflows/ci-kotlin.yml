@@ -4,7 +4,6 @@ on:
   push:
     branches: [kotlin]
   pull_request:
-  # For main's contract sync job, which dispatches this on the sync PR's branch.
   workflow_dispatch:
 
 # Pull requests from forks run this as well, so it stays on pull_request, with a read-only token and no secrets.
@@ -18,7 +17,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    # Measured locally: 14 s for check from an empty Gradle home, the Gradle download included.
+    # Measured locally: 16 s for check from an empty Gradle home, the Gradle download included.
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,3 +39,12 @@ jobs:
             **/build/reports/dependency-verification/
           retention-days: 7
           if-no-files-found: ignore
+
+  contract-pin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/contract-pin.sh

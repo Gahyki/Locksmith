@@ -9,9 +9,15 @@ This is the `kotlin` branch of Locksmith: the Kotlin implementation, a Spring Bo
 
 ## Build
 
-- Java 25 (Temurin) and the Gradle wrapper.
-- `./gradlew --no-daemon check` runs what CI runs. `./gradlew help` checks the build files alone.
+- Java 25 (Temurin) and the Gradle wrapper. `check` also runs `tools/contract-pin-test.sh`, which needs bash, git 2.28 or later, tar, `cmp` (diffutils) and GNU coreutils (`sha256sum`).
+- `./gradlew --no-daemon check` runs CI's `check` job. The `contract-pin` job is `tools/contract-pin.sh`, which uses the network. `./gradlew help` checks the build files alone.
 - Artifacts come from Maven Central only, declared once in `settings.gradle.kts`. Build files use the Kotlin DSL (`*.gradle.kts`, no Groovy `*.gradle`) and declare no repositories and no `buildscript` block.
+
+## Contract
+
+- `contract/` is a byte copy of `main`'s `contract/` at the `main` commit named in `contract/UPSTREAM`. Never edit it here: it changes only through the sync PR from `main`, which replaces it and rewrites `UPSTREAM`.
+- `tools/contract-pin.sh` is the `contract-pin` check, and runs locally too: `UPSTREAM` is one full commit id and a line end, `migrations/SHA256SUMS` is exactly `sha256sum`'s lines for the migrations in name order, `UPSTREAM` is on `origin`'s `main`, and `contract/` equals `UPSTREAM`'s. Each run fetches `main` from `origin`; a shallow clone fetches `UPSTREAM`'s commit first, so that fetch stops there. `tools/contract-pin-test.sh`, part of `check`, runs it on throwaway repos. `./gradlew verifyContract`, part of `check`, checks the same two forms with no network; change both together.
+- The pin doesn't check that the copy is `main`'s newest: a copy of an older `main` commit passes. `main`'s daily `Contract drift` workflow fails while `kotlin`'s `contract/` differs from `main`'s.
 
 ## Dependency verification
 
@@ -37,7 +43,10 @@ In this mode Gradle trusts whatever key signed a new artifact. Before committing
 
 ## CI
 
-`.github/workflows/ci-kotlin.yml` is the `CI (kotlin)` workflow. Its `check` job is the required check on `kotlin`, and it validates `gradle-wrapper.jar` first. It runs `./gradlew --no-daemon check` in a step with only `name:` and `run:`, with no flag but `--no-daemon`, `--stacktrace`, `--info`, `--continue` or `--warning-mode=`, and nothing after the call. The job has no `if:`, `continue-on-error` or `defaults`, and the workflow has no `defaults`.
+`.github/workflows/ci-kotlin.yml` is the `CI (kotlin)` workflow. Its `check` and `contract-pin` jobs are the required checks on `kotlin`, and the `kotlin` ruleset must list both: a job it doesn't list can fail, or be deleted by the PR itself, and the PR still merges.
+
+- `check` validates `gradle-wrapper.jar` first. It runs `./gradlew --no-daemon check` in a step with only `name:` and `run:`, with no flag but `--no-daemon`, `--stacktrace`, `--info`, `--continue` or `--warning-mode=`, and nothing after the call. The job has no `if:`, `continue-on-error` or `defaults`, and the workflow has no `defaults`.
+- `contract-pin` has a step that is only `run: tools/contract-pin.sh`, with no `name:` and nothing after the call. The job has no `if:`, `continue-on-error` or `defaults`. In both jobs, checkout has no input but `persist-credentials: false`.
 
 The repo is public, so pull requests from forks run this workflow, and GitHub gives those runs a read-only token and no secrets. Keep it that way:
 
