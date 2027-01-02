@@ -136,8 +136,9 @@ export function createApp(options: AppOptions = {}) {
   let bodySchemas = new Map<string, BodySchema>();
   const getAuth = () => {
     if (authConfig && !auth) {
-      auth = createAuth(authConfig, options.authDatabase ?? createPool(authConfig.databaseUrl));
-      bodySchemas = new Map(Object.values(auth.api).flatMap((endpoint): [string, BodySchema][] => ("body" in endpoint.options ? [[endpoint.path, endpoint.options.body]] : [])));
+      const made = createAuth(authConfig, options.authDatabase ?? createPool(authConfig.databaseUrl));
+      bodySchemas = new Map(Object.values(made.api).flatMap((endpoint): [string, BodySchema][] => ("body" in endpoint.options ? [[endpoint.path, endpoint.options.body]] : [])));
+      auth = made;
     }
     return auth;
   };
@@ -159,7 +160,7 @@ export function createApp(options: AppOptions = {}) {
     response.setHeader("Cache-Control", "no-store");
     next();
   });
-  // Filtered before Better Auth, whose rate limiter stores a row for every path it sees.
+  // Filtered before Better Auth, whose rate limiter stores a row for every path it sees but get-session.
   app.use(AUTH_PATH, (request, response, next) => {
     if (!getAuth()) {
       response.status(503).json({ error: "Sign-in is not configured." });

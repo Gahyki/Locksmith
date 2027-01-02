@@ -652,6 +652,10 @@ describe("the pre-filter's Origin and body checks", () => {
         ["another site, with the sign-in cookies", path, { origin: evil, cookie }, valid, "INVALID_ORIGIN"],
         ["no Origin", path, {}, valid, "MISSING_OR_NULL_ORIGIN"],
         ["no Origin, with the sign-in cookies", path, { cookie }, valid, "MISSING_OR_NULL_ORIGIN"],
+        ["another site, no body", path, { origin: evil }, undefined, "INVALID_ORIGIN"],
+        ["another site, no body, with the sign-in cookies", path, { origin: evil, cookie }, undefined, "INVALID_ORIGIN"],
+        ["no Origin, no body", path, {}, undefined, "MISSING_OR_NULL_ORIGIN"],
+        ["no Origin, no body, with the sign-in cookies", path, { cookie }, undefined, "MISSING_OR_NULL_ORIGIN"],
         ["Origin null", path, { origin: "null" }, valid, "MISSING_OR_NULL_ORIGIN"],
         ["Origin null sent same-origin", path, { origin: "null", "sec-fetch-site": "same-origin" }, valid, "MISSING_OR_NULL_ORIGIN"],
         ["another site sent same-origin", path, { origin: evil, "sec-fetch-site": "same-origin" }, valid, "INVALID_ORIGIN"],
@@ -682,9 +686,9 @@ describe("the pre-filter's Origin and body checks", () => {
         }),
       );
       assert.deepEqual([db.rateLimit, db.authEvent], [[], []], `${path} ${label}`);
-      const refusal = await expected.json();
-      assert.equal(refusal.code, code, `${path} ${label}`);
-      assert.deepEqual({ status: answer.status, body: JSON.parse(answer.text) }, { status: expected.status, body: refusal }, `${path} ${label}`);
+      const refusal = await expected.text();
+      assert.equal(JSON.parse(refusal).code, code, `${path} ${label}`);
+      assert.deepEqual({ status: answer.status, text: answer.text }, { status: expected.status, text: refusal }, `${path} ${label}`);
       assert.deepEqual(lines, headers.origin === evil ? [[`${INVALID_ORIGIN_LINE} ${evil}`]] : [], `${path} ${label}`);
     }
     // The line comes at most once a minute, however many requests.

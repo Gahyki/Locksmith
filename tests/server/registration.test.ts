@@ -454,6 +454,9 @@ describe("the registration routes", () => {
   });
 
   test("a cross-site, origin-less or navigating request is 403 before the invite is read", async () => {
+    const settings = parseAuthConfig(authEnv());
+    assert.ok("config" in settings);
+    const httpAuth = createAuth(settings.config, memoryAdapter(emptyMemoryDb()));
     const { token } = await harness.invite("origin@example.com");
     const totpURI = await harness.startSetup(token);
     const owner = await harness.signIn(OWNER_EMAIL, OWNER_PASSWORD, { path: "/two-factor/verify-totp", code: totpCode(ownerURI) });
@@ -469,14 +472,13 @@ describe("the registration routes", () => {
       ] as const) {
         await refused(await harness.post(path, body, init), code, 403);
       }
-      const navigation = await rawPost(
-        harness.api.baseUrl,
-        `/api/auth${path}`,
-        { "content-type": "application/json", "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate", "x-forwarded-for": "192.0.2.77" },
-        JSON.stringify(body),
-      );
+      const navigating = { "content-type": "application/json", "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate", "x-forwarded-for": "192.0.2.77" };
+      const navigation = await rawPost(harness.api.baseUrl, `/api/auth${path}`, navigating, JSON.stringify(body));
       assert.equal(navigation.status, 403, path);
       assert.equal(JSON.parse(navigation.body).code, "MISSING_OR_NULL_ORIGIN");
+      // The server's Origin check answers first; Better Auth alone still refuses it, through the steps' formCsrfMiddleware.
+      const alone = await httpAuth.handler(new Request(`${ORIGIN}/api/auth${path}`, { method: "POST", headers: navigating, body: JSON.stringify(body) }));
+      assert.deepEqual([alone.status, (await alone.json()).code], [403, "CROSS_SITE_NAVIGATION_LOGIN_BLOCKED"], path);
     }
     assert.equal(stored(db), before);
   });
