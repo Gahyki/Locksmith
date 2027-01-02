@@ -188,7 +188,8 @@ export function createAuthOptions(
         },
       },
     },
-    rateLimit: { enabled: true, storage: "database" },
+    // R2 has no per-IP limit (contract/routes.json).
+    rateLimit: { enabled: true, storage: "database", customRules: { "/get-session": false } },
     advanced: {
       useSecureCookies: config.baseURL.startsWith("https://"),
       disableOriginCheck: false,

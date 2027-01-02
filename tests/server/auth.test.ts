@@ -13,8 +13,11 @@ import { SMTPClient } from "emailjs";
 import { parseAuthConfig } from "../../server/authConfig.js";
 import { createApp } from "../../server/app.js";
 import { UNREADABLE_MEMBER_TOTP_SECRET, UNREADABLE_TOTP_SECRET } from "../../server/authLog.js";
-import { createAuth } from "../../server/betterAuth.js";
+import { createAuth, HTTP_AUTH_ROUTES } from "../../server/betterAuth.js";
 import { CLIENT_IP_HEADER } from "../../server/clientIp.js";
+import { newInviteToken } from "../../server/inviteStore.js";
+import { INVALID_ORIGIN_LINE } from "../../server/origin.js";
+import { REGISTER_CHECK_PATH, REGISTER_FINISH_PATH, REGISTER_START_PATH } from "../../server/registrationContract.js";
 import { APP_HOST, SITE_NAME } from "../../server/site.js";
 import { ask, askNewPassword, chooseResetSecret, openScriptAuth, type ScriptPrompts } from "../../scripts/ownerScript.js";
 import {
@@ -545,6 +548,164 @@ describe("which sign-in requests reach the database", () => {
         assert.equal((await response.json()).code, "unavailable");
       }
     }
+  });
+});
+
+describe("get-session's per-IP limit", () => {
+  const db = emptyMemoryDb();
+  let harness: Awaited<ReturnType<typeof startAuthApi>>;
+  let totpURI: string;
+
+  before(async () => {
+    harness = await startAuthApi(memoryAdapter(db));
+    ({ totpURI } = await harness.setUpOwner());
+  });
+  after(() => harness.api.close());
+
+  test("is routes.json's R2 once the account check passes, a signed-out call meets none, and sign-out keeps R3's", async (t) => {
+    const { routes } = JSON.parse(await readFile(new URL("../../contract/routes.json", import.meta.url), "utf8"));
+    const { perIp } = routes.find((route: { id: string }) => route.id === "R2") as { perIp: { max: number; window: number } | null };
+    t.mock.timers.enable({ apis: ["Date"], now: midHour() });
+    const { cookies } = await harness.signIn({ path: "/two-factor/verify-totp", code: totpCode(totpURI) });
+    const ip = "198.51.100.78";
+    const getSession = (cookie?: string) =>
+      fetch(`${harness.api.baseUrl}/api/auth/get-session`, { headers: { "x-forwarded-for": ip, ...(cookie ? { cookie } : {}) } });
+    // One past Better Auth's default of 100 in 10 s, or past R2's own limit if routes.json sets one.
+    for (let call = 1; call <= (perIp?.max ?? 100) + 1; call += 1) {
+      const signedIn = await getSession(cookieHeader(cookies));
+      const limited = perIp !== null && call > perIp.max;
+      assert.deepEqual([signedIn.status, signedIn.headers.get("x-retry-after")], limited ? [429, String(perIp?.window)] : [200, null], `call ${call}`);
+      const body = await signedIn.json();
+      if (!limited) {
+        assert.equal(body?.user?.email, OWNER_EMAIL, `call ${call}`);
+      }
+      assert.equal(await (await getSession()).json(), null, `signed-out call ${call}`);
+    }
+    const rateLimit = db.rateLimit as unknown as { key: string; count: number }[];
+    const rows = rateLimit.filter((row) => row.key.endsWith("|/get-session"));
+    assert.deepEqual(rows.map((row) => [row.key, row.count]), perIp === null ? [] : [[`${ip}|/get-session`, perIp.max]]);
+    // The rule spares get-session alone.
+    const { perIp: signOutLimit } = routes.find((route: { id: string }) => route.id === "R3") as { perIp: { max: number } | null };
+    assert.equal((await harness.post("/sign-out", {}, { ip, cookie: cookieHeader(cookies) })).status, 200);
+    const signOutRows = rateLimit.filter((row) => row.key === `${ip}|/sign-out`);
+    assert.deepEqual(signOutRows.map((row) => row.count), signOutLimit === null ? [] : [1]);
+  });
+});
+
+describe("the pre-filter's Origin and body checks", () => {
+  const db = emptyMemoryDb();
+  const env = authEnv();
+  let harness: Awaited<ReturnType<typeof startAuthApi>>;
+
+  before(async () => {
+    harness = await startAuthApi(memoryAdapter(db), env, { perMinute: 1, perHour: 1, perClientPerHour: 1 });
+  });
+  after(() => harness.api.close());
+
+  /** A POST written out by hand, so it has no header it isn't given: no Origin, and without a body no Content-Length. */
+  const send = (path: string, headers: Record<string, string>, body?: string) =>
+    new Promise<{ status: number; text: string }>((resolve, reject) => {
+      const { hostname, port } = new URL(harness.api.baseUrl);
+      const framing = body === undefined ? "" : `Content-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n`;
+      const lines = Object.entries(headers).map(([name, value]) => `${name}: ${value}\r\n`).join("");
+      // Written, not ended: Node's server drops an answer still pending when the client half-closes.
+      const socket = connect(Number(port), hostname, () => {
+        socket.write(`POST /api/auth${path} HTTP/1.1\r\nHost: ${hostname}:${port}\r\nX-Forwarded-For: 198.51.100.60\r\n${framing}${lines}Connection: close\r\n\r\n${body ?? ""}`);
+      });
+      let text = "";
+      socket.on("data", (chunk) => {
+        text += chunk;
+      });
+      socket.on("end", () => {
+        const [head = "", ...rest] = text.split("\r\n\r\n");
+        resolve({ status: Number(head.split(" ")[1]), text: rest.join("\r\n\r\n") });
+      });
+      socket.on("error", reject);
+    });
+
+  test("a POST they refuse gets Better Auth's own answer, spends no budget and writes no row; the budget still caps what they pass", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: midHour() });
+    t.mock.method(console, "warn", () => {});
+    const errors = t.mock.method(console, "error", () => {});
+    const settings = parseAuthConfig(env);
+    assert.ok("config" in settings);
+    const alone = createAuth(settings.config, memoryAdapter(emptyMemoryDb()));
+    const evil = "https://evil.example";
+    const credentials = JSON.stringify({ email: OWNER_EMAIL, password: "not the password" });
+    const token = newInviteToken();
+    // Each routed POST's body its schema takes, and one with a field of the wrong type.
+    const bodies = new Map([
+      ["/sign-in/email", [credentials, JSON.stringify({ email: 5, password: "not the password" })]],
+      ["/sign-out", ["{}", JSON.stringify({ disableRedirect: "yes" })]],
+      ["/two-factor/verify-totp", [JSON.stringify({ code: "123456" }), JSON.stringify({ code: 5 })]],
+      ["/two-factor/verify-backup-code", [JSON.stringify({ code: "abcde-fghij" }), JSON.stringify({ code: 5 })]],
+      [REGISTER_CHECK_PATH, [JSON.stringify({ token }), JSON.stringify({ token: "x" })]],
+      [REGISTER_START_PATH, [JSON.stringify({ token }), JSON.stringify({ token: 5 })]],
+      [REGISTER_FINISH_PATH, [JSON.stringify({ token, password: OWNER_PASSWORD, code: "123456" }), JSON.stringify({ token, password: 5, code: "123456" })]],
+    ]);
+    assert.deepEqual([...bodies.keys()], [...HTTP_AUTH_ROUTES].flatMap(([path, method]) => (method === "POST" ? [path] : [])));
+    // Both sign-in cookies, so no route gives its cookie-less answer first.
+    const cookie = "better-auth.session_token=x; better-auth.two_factor=x";
+    const cases: [string, string, Record<string, string>, string | undefined, string][] = [
+      ...[...bodies].flatMap(([path, [valid, wrongType]]): typeof cases => [
+        ["another site", path, { origin: evil }, valid, "INVALID_ORIGIN"],
+        ["another site, with the sign-in cookies", path, { origin: evil, cookie }, valid, "INVALID_ORIGIN"],
+        ["no Origin", path, {}, valid, "MISSING_OR_NULL_ORIGIN"],
+        ["no Origin, with the sign-in cookies", path, { cookie }, valid, "MISSING_OR_NULL_ORIGIN"],
+        ["another site, no body", path, { origin: evil }, undefined, "INVALID_ORIGIN"],
+        ["another site, no body, with the sign-in cookies", path, { origin: evil, cookie }, undefined, "INVALID_ORIGIN"],
+        ["no Origin, no body", path, {}, undefined, "MISSING_OR_NULL_ORIGIN"],
+        ["no Origin, no body, with the sign-in cookies", path, { cookie }, undefined, "MISSING_OR_NULL_ORIGIN"],
+        ["Origin null", path, { origin: "null" }, valid, "MISSING_OR_NULL_ORIGIN"],
+        ["Origin null sent same-origin", path, { origin: "null", "sec-fetch-site": "same-origin" }, valid, "MISSING_OR_NULL_ORIGIN"],
+        ["another site sent same-origin", path, { origin: evil, "sec-fetch-site": "same-origin" }, valid, "INVALID_ORIGIN"],
+        ["the site's Origin sent cross-site", path, { origin: ORIGIN, "sec-fetch-site": "cross-site" }, valid, "INVALID_ORIGIN"],
+        ["a wrong type", path, { origin: ORIGIN }, wrongType, "VALIDATION_ERROR"],
+        // The Origin check comes first.
+        ["another site and a wrong type", path, { origin: evil }, wrongType, "INVALID_ORIGIN"],
+        ...(valid === "{}" ? [] : [["no fields", path, { origin: ORIGIN }, "{}", "VALIDATION_ERROR"] as (typeof cases)[number]]),
+      ]),
+      ["no body at all", "/sign-in/email", { origin: ORIGIN }, undefined, "VALIDATION_ERROR"],
+    ];
+    // Better Auth alone passes the site's Origin sent cross-site, and Origin null sent same-origin (it takes the site from the URL),
+    // so it is given these headers in their place. With a cookie, it checks the Origin before the body, as the contract does.
+    const refusedOrigin: Record<string, Record<string, string>> = {
+      INVALID_ORIGIN: { origin: evil },
+      MISSING_OR_NULL_ORIGIN: { origin: "null", "sec-fetch-site": "cross-site" },
+    };
+    for (const [index, [label, path, headers, body, code]] of cases.entries()) {
+      t.mock.timers.tick(60_000);
+      const logged = errors.mock.callCount();
+      const answer = await send(path, headers, body);
+      const lines = errors.mock.calls.slice(logged).map((call) => call.arguments);
+      const expected = await alone.handler(
+        new Request(`${ORIGIN}/api/auth${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", [CLIENT_IP_HEADER]: `198.51.100.${index}`, cookie: "a=b", ...headers, ...refusedOrigin[code] },
+          body,
+        }),
+      );
+      assert.deepEqual([db.rateLimit, db.authEvent], [[], []], `${path} ${label}`);
+      const refusal = await expected.text();
+      assert.equal(JSON.parse(refusal).code, code, `${path} ${label}`);
+      assert.deepEqual({ status: answer.status, text: answer.text }, { status: expected.status, text: refusal }, `${path} ${label}`);
+      assert.deepEqual(lines, headers.origin === evil ? [[`${INVALID_ORIGIN_LINE} ${evil}`]] : [], `${path} ${label}`);
+    }
+    // The line comes at most once a minute, however many requests.
+    const logged = errors.mock.callCount();
+    for (const [wait, origin] of [[60_000, "https://a.example"], [59_999, "https://b.example"], [1, "https://c.example"]] as const) {
+      t.mock.timers.tick(wait);
+      assert.equal((await send("/sign-in/email", { origin }, credentials)).status, 403, origin);
+    }
+    assert.deepEqual(errors.mock.calls.slice(logged).map((call) => call.arguments), [[`${INVALID_ORIGIN_LINE} https://a.example`], [`${INVALID_ORIGIN_LINE} https://c.example`]]);
+    const signIn = (ip: string) => harness.post("/sign-in/email", { email: OWNER_EMAIL, password: "not the password" }, { ip });
+    assert.equal((await signIn("198.51.100.61")).status, 401);
+    assert.equal((await signIn("198.51.100.62")).status, 429);
+  });
+
+  test("the docs quote the line an untrusted Origin logs", async () => {
+    const docs = await readFile(new URL("../../docs/sign-in.md", import.meta.url), "utf8");
+    assert.ok(docs.includes(`\`${INVALID_ORIGIN_LINE}\``));
   });
 });
 
@@ -1532,7 +1693,9 @@ describe("the sign-in log", () => {
     assert.equal((await junk("198.51.100.91", { path: "/two-factor/verify-backup-code" })).status, 401);
     assert.equal((await junk("198.51.100.91")).status, 401);
     assert.equal((await junk("198.51.100.91", { body: { trustDevice: true } })).status, 400);
+    // Refused before Better Auth, so it takes no per-IP slot and has no row.
     assert.equal((await junk("198.51.100.91", { body: { code: 0 } })).status, 400);
+    assert.equal((await junk("198.51.100.91")).status, 401);
     assert.equal((await junk("198.51.100.91")).status, 429);
     t.mock.timers.tick(60 * 60_000);
     assert.equal((await junk("198.51.100.89")).status, 401);
@@ -1551,9 +1714,8 @@ describe("the sign-in log", () => {
         ["198.51.100.90", totp, 401, stale, 3],
         ["198.51.100.90", totp, 429, null, 1],
         ["198.51.100.91", "/two-factor/verify-backup-code", 401, stale, 1],
-        ["198.51.100.91", totp, 401, stale, 1],
+        ["198.51.100.91", totp, 401, stale, 2],
         ["198.51.100.91", totp, 400, null, 1],
-        ["198.51.100.91", totp, 400, "VALIDATION_ERROR", 1],
         ["198.51.100.91", totp, 429, null, 1],
         ["198.51.100.89", totp, 401, stale, 1],
       ],

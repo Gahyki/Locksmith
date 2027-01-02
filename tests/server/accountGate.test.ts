@@ -193,7 +193,7 @@ describe("get-session", () => {
   let api: Awaited<ReturnType<typeof startApiServer>>;
   const getSession = (cookie?: string, url = `${api.baseUrl}/api/auth/get-session`) => fetch(url, { headers: cookie ? { cookie } : {} });
   /** A raw request, sent as written: fetch would tidy the path and can't set Host. */
-  const raw = (method: string, path: string, headers: Record<string, string>) =>
+  const raw = (method: string, path: string, headers: Record<string, string>, body = method === "POST" ? "{}" : undefined) =>
     new Promise<{ status?: number; body: string }>((resolve, reject) => {
       const { hostname, port } = new URL(api.baseUrl);
       const sent = httpRequest({ hostname, port, method, path, headers }, (response) => {
@@ -204,7 +204,7 @@ describe("get-session", () => {
         response.on("end", () => resolve({ status: response.statusCode, body }));
       });
       sent.on("error", reject);
-      sent.end(method === "POST" ? "{}" : undefined);
+      sent.end(body);
     });
 
   before(async () => {
@@ -316,8 +316,10 @@ describe("get-session", () => {
     const verified = signedIn(db, { role: "owner", email: OWNER_EMAIL });
     const { host } = new URL(api.baseUrl);
     const sent = { host, origin: ORIGIN, "content-type": "application/json", "content-length": "2", cookie };
+    // Fields sign-in takes, so the body check passes it on to the Host check.
+    const credentials = JSON.stringify({ email: OWNER_EMAIL, password: "not the password" });
     const get = { host, cookie };
-    for (const [method, path, headers] of [
+    for (const [method, path, headers, body] of [
       ["HEAD", "/api/auth/get-session", get],
       ["OPTIONS", "/api/auth/get-session", get],
       ["POST", "/api/auth/get-session", sent],
@@ -334,9 +336,9 @@ describe("get-session", () => {
       ["GET", "/api/auth/%67et-session", get],
       ["GET", "/api/auth/get-session;x", get],
       ["POST", "/api/auth/sign-out", { ...sent, host: "x/api/auth/get-session?" }],
-      ["POST", "/api/auth/sign-in/email", { ...sent, host: "x/api/auth/get-session?" }],
-    ] as [string, string, Record<string, string>][]) {
-      const answer = await raw(method, path, headers);
+      ["POST", "/api/auth/sign-in/email", { ...sent, host: "x/api/auth/get-session?", "content-length": String(credentials.length) }, credentials],
+    ] as [string, string, Record<string, string>, string?][]) {
+      const answer = await raw(method, path, headers, body);
       assert.equal(answer.status, 404, `${method} ${path} ${headers.host}`);
       assert.ok(!answer.body.includes(OWNER_EMAIL), `${method} ${path}`);
     }
