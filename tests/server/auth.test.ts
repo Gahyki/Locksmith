@@ -104,6 +104,34 @@ describe("auth settings", () => {
     assert.equal(result.config.ownerEmail, "owner@example.com");
     assert.deepEqual(result.config.trustedOrigins, [ORIGIN]);
   });
+
+  test("BETTER_AUTH_SECRETS or BETTER_AUTH_TRUSTED_ORIGINS, in the env given or in the process env Better Auth reads, is V11 and keeps sign-in off", async (t) => {
+    for (const [name, value] of [
+      ["BETTER_AUTH_SECRETS", "2:hunter2"],
+      ["BETTER_AUTH_TRUSTED_ORIGINS", "https://other.example"],
+    ] as const) {
+      const refused = { error: `${name}: must not be set: Better Auth would read it (V11)` };
+      assert.equal(process.env[name], undefined, name);
+      assert.deepEqual(parseAuthConfig({ ...valid, [name]: value }), refused, name);
+      assert.ok("config" in parseAuthConfig({ ...valid, [name]: "" }), name);
+      try {
+        process.env[name] = value;
+        assert.deepEqual(parseAuthConfig(valid), refused, name);
+        process.env[name] = "";
+        assert.ok("config" in parseAuthConfig(valid), name);
+      } finally {
+        delete process.env[name];
+      }
+    }
+    const errors = t.mock.method(console, "error", () => {});
+    const api = await startApiServer(createApp({ env: { ...valid, BETTER_AUTH_SECRETS: "2:hunter2" }, authDatabase: memoryAdapter(emptyMemoryDb()) }));
+    try {
+      assert.equal((await fetch(`${api.baseUrl}/api/auth/get-session`)).status, 503);
+      assert.deepEqual(errors.mock.calls.map((call) => call.arguments), [["Sign-in is not configured.", "BETTER_AUTH_SECRETS: must not be set: Better Auth would read it (V11)"]]);
+    } finally {
+      await api.close();
+    }
+  });
 });
 
 describe("sign-in without configuration", () => {

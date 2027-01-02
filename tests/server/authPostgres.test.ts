@@ -465,9 +465,9 @@ describe("owner sign-in on Postgres", { skip: !databaseUrl && !process.env.GITHU
     const wrong = await runScript("reset-owner", { ...env, BETTER_AUTH_SECRET: randomBytes(32).toString("hex") }, ["n"]);
     assert.ok(wrong.output.includes(`Error: ${UNREADABLE_SECRET_STOP}\n`), wrong.output);
     assert.doesNotMatch(wrong.output, /Sign-in record/);
-    // Better Auth would encrypt with BETTER_AUTH_SECRETS instead, so the new secret would do nothing.
+    // Better Auth would encrypt with BETTER_AUTH_SECRETS instead, so the script stops, as every owner script does with it exported.
     const secrets = await runScript("reset-owner", { ...env, BETTER_AUTH_SECRETS: `1:${randomBytes(32).toString("hex")}` }, ["yes"]);
-    assert.match(secrets.output, /Error: Better Auth would use BETTER_AUTH_SECRETS from this shell, not the new secret\./);
+    assert.match(secrets.output, /Error: BETTER_AUTH_SECRETS: must not be set: Better Auth would read it \(V11\)\n/);
     assert.doesNotMatch(secrets.output, /nothing saves it|Sign-in record/);
     assert.deepEqual([no.code, again.code, upper.code, wrong.code, secrets.code], [1, 1, 1, 1, 1]);
     assert.deepEqual(wrong.asked, [NEW_SECRET_QUESTION]);

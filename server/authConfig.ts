@@ -1,3 +1,5 @@
+import { env as betterAuthEnv } from "@better-auth/core/env";
+
 const DEFAULT_LIBRARY_SECRET = "better-auth-secret-12345678901234567890";
 const MIN_SECRET_LENGTH = 32;
 export const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -16,6 +18,7 @@ export type AuthConfig = {
 export type AuthConfigResult = { config: AuthConfig } | { error: string } | { unset: true };
 
 const REQUIRED = ["BETTER_AUTH_URL", "BETTER_AUTH_SECRET", "DATABASE_URL", "AUTH_OWNER_EMAIL"] as const;
+const BETTER_AUTH_ONLY = ["BETTER_AUTH_SECRETS", "BETTER_AUTH_TRUSTED_ORIGINS"] as const;
 
 export function parseBaseUrl(value: string): string {
   let url: URL;
@@ -90,7 +93,8 @@ export function parseOwnerEmail(value: string): string {
 
 /**
  * Reads the sign-in settings. All four unset means sign-in is simply off;
- * any of them set but incomplete or invalid is an error, and sign-in stays off.
+ * any of them set but incomplete or invalid is an error, and sign-in stays off,
+ * as it does with BETTER_AUTH_SECRETS or BETTER_AUTH_TRUSTED_ORIGINS set.
  */
 export function parseAuthConfig(env: NodeJS.ProcessEnv): AuthConfigResult {
   const present = REQUIRED.filter((name) => env[name]);
@@ -100,6 +104,11 @@ export function parseAuthConfig(env: NodeJS.ProcessEnv): AuthConfigResult {
   const missing = REQUIRED.filter((name) => !env[name]);
   if (missing.length > 0) {
     return { error: `Missing ${missing.join(", ")}.` };
+  }
+  // Better Auth reads these from the process env itself: one replaces the secret, the other widens the origins. Empty is unset there too.
+  const refused = BETTER_AUTH_ONLY.find((name) => env[name] || betterAuthEnv[name]);
+  if (refused) {
+    return { error: `${refused}: must not be set: Better Auth would read it (V11)` };
   }
   try {
     const baseURL = parseBaseUrl(env.BETTER_AUTH_URL as string);
