@@ -1,4 +1,5 @@
 // The value rules of CONTRACT.md (Config, Sources and value rules; Emails) and the text rules of single keys.
+import * as z from "zod";
 import { IPV4 } from "../http/clientIp.js";
 
 /** A number in the settings file's text that fails the integer rule, such as 10.0, 1e1 or -1. */
@@ -34,8 +35,8 @@ export const slug = (name: string) =>
     .slice(0, 32)
     .replace(/^-+|-+$/g, "");
 
-/** zod 4.6.7's z.email() pattern, the account email rule. */
-const ACCOUNT_EMAIL = /^(?:[A-Za-z0-9_'+-]+\.)*[A-Za-z0-9_'+-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$/;
+/** The account email rule: zod's z.email() pattern, the one Better Auth's sign-in checks. */
+const ACCOUNT_EMAIL = z.regexes.email;
 const DOMAIN_LABEL = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
 const LAST_LABEL = /^[A-Za-z]{2,63}$/;
 

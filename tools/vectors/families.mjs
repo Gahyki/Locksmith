@@ -9,6 +9,7 @@ import * as z from "zod";
 import { base64url, sha256 } from "./canonical.mjs";
 import { canonical as canonicalIp, clientAddress, subnet } from "./ip.mjs";
 import { withPinnedRandom } from "./pinnedRandom.mjs";
+import { BETTER_AUTH, BETTER_CALL, ZOD } from "./versions.mjs";
 
 /** The secret every stored-format vector is signed or encrypted with. */
 export const SECRET = "contract-vector-secret-0123456789-abcdef";
@@ -32,7 +33,7 @@ export function passwordVectors() {
   ];
   return {
     description:
-      "Better Auth 1.7.30's scrypt password hash. key = scrypt(UTF-8 of NFKC(password), UTF-8 of the 32-character hex salt text, N=16384, r=16, p=1, dkLen=64); stored is `<salt>:<hex key>`. The salt is never hex-decoded.",
+      `Better Auth ${BETTER_AUTH}'s scrypt password hash. key = scrypt(UTF-8 of NFKC(password), UTF-8 of the 32-character hex salt text, N=16384, r=16, p=1, dkLen=64); stored is \`<salt>:<hex key>\`. The salt is never hex-decoded.`,
     params: SCRYPT,
     cases: cases.map(({ password, salt }) => {
       const nfkc = password.normalize("NFKC");
@@ -52,7 +53,7 @@ export async function encryptionVectors() {
   }
   return {
     description:
-      "Better Auth 1.7.30's symmetricEncrypt with a plain string secret: key = SHA-256(UTF-8 secret); stored = lowercase hex of the 24-byte nonce, the ciphertext and the 16-byte tag, so its length is 2 × (40 + UTF-8 length). A `$ba$` envelope is refused (V11). The nonces here are pinned; a writer draws a fresh one.",
+      `Better Auth ${BETTER_AUTH}'s symmetricEncrypt with a plain string secret: key = SHA-256(UTF-8 secret); stored = lowercase hex of the 24-byte nonce, the ciphertext and the 16-byte tag, so its length is 2 × (40 + UTF-8 length). A \`$ba$\` envelope is refused (V11). The nonces here are pinned; a writer draws a fresh one.`,
     secret: SECRET,
     key: sha256(SECRET).toString("hex"),
     cases,
@@ -122,7 +123,7 @@ export async function cookieSignatureVectors() {
   ];
   return {
     description:
-      "Signed cookies as Better Auth 1.7.30's endpoints set them (better-call 1.4.6's setSignedCookie). The Set-Cookie value is encodeURIComponent(value + \".\" + base64(HMAC-SHA256(UTF-8 secret, UTF-8 value))). A reader decodes it, splits at the last dot, needs a value of at least one character and a signature of exactly 44 characters ending in =, decodes the signature as standard base64 with the 2 unused low bits of its 43rd character ignored, as atob does, and compares those bytes with the HMAC in constant time. So otherSpellings, the first accepted cookie with those bits changed, are accepted too. The signature covers the value only, never the cookie name.",
+      `Signed cookies as Better Auth ${BETTER_AUTH}'s endpoints set them (better-call ${BETTER_CALL}'s setSignedCookie). The Set-Cookie value is encodeURIComponent(value + "." + base64(HMAC-SHA256(UTF-8 secret, UTF-8 value))). A reader decodes it, splits at the last dot, needs a value of at least one character and a signature of exactly 44 characters ending in =, decodes the signature as standard base64 with the 2 unused low bits of its 43rd character ignored, as atob does, and compares those bytes with the HMAC in constant time. So otherSpellings, the first accepted cookie with those bits changed, are accepted too. The signature covers the value only, never the cookie name.`,
     secret: SECRET,
     accepted,
     otherSpellings,
@@ -579,7 +580,7 @@ export function googleClaimVectors() {
       .join(".");
   return {
     description:
-      "The Google claim checks, on the decoded ID-token payload; the first that fails names the fragment case, which gives the fragment code and message (errors.json, fragments.cases). First, an email that isn't a non-empty string is unsupported_email. Then, in this order, 1: email_verified is the JSON boolean true, else email_not_verified. 2: email is a string of printable ASCII (^[\\x21-\\x7e]+$) that passes the account email rule (zod 4.6.7's z.email()), else unsupported_email. 3: with google.hostedDomain set, hd is a string equal to it, else wrong_domain. 4: sub is a string of 1-255 printable ASCII characters other than space (^[\\x21-\\x7e]{1,255}$), else oauth_failed. 5: when a user is created without an invite (flow create-user, invite false) and relax.googleSignUpAnyVerifiedEmail is off, Google is authoritative for the email: its domain, ASCII-lowercased, is gmail.com or googlemail.com, or the token carries hd as a non-empty string; else signup_disabled. Each pattern matches the whole string, so a line break at the end fails it. The signature is never checked. An ID token that doesn't decode to a JSON object is server_error; only the payload segment is read, never the header or the signature.",
+      `The Google claim checks, on the decoded ID-token payload; the first that fails names the fragment case, which gives the fragment code and message (errors.json, fragments.cases). First, an email that isn't a non-empty string is unsupported_email. Then, in this order, 1: email_verified is the JSON boolean true, else email_not_verified. 2: email is a string of printable ASCII (^[\\x21-\\x7e]+$) that passes the account email rule (zod ${ZOD}'s z.email()), else unsupported_email. 3: with google.hostedDomain set, hd is a string equal to it, else wrong_domain. 4: sub is a string of 1-255 printable ASCII characters other than space (^[\\x21-\\x7e]{1,255}$), else oauth_failed. 5: when a user is created without an invite (flow create-user, invite false) and relax.googleSignUpAnyVerifiedEmail is off, Google is authoritative for the email: its domain, ASCII-lowercased, is gmail.com or googlemail.com, or the token carries hd as a non-empty string; else signup_disabled. Each pattern matches the whole string, so a line break at the end fails it. The signature is never checked. An ID token that doesn't decode to a JSON object is server_error; only the payload segment is read, never the header or the signature.`,
     claims: [
       item("a Gmail sign-in", base, signIn, "ok"),
       item("email_verified false", { ...base, email_verified: false }, signIn, "email_not_verified"),
@@ -658,14 +659,14 @@ export function googleClaimVectors() {
   };
 }
 
-/** The two email rules. `account` comes from zod 4.6.7's z.email(); `newEmail` is written by hand. */
+/** The two email rules. `account` comes from zod's z.email(); `newEmail` is written by hand. */
 export function emailVectors() {
   const label63 = "b".repeat(63);
   /** @param {string} email @param {boolean} newEmail @param {string} why */
   const item = (email, newEmail, why) => ({ email, account: z.email().safeParse(email).success, newEmail, why });
   return {
     description:
-      "The account email rule is zod 4.6.7's z.email() pattern, ^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$. The new-email rule is the account email rule plus: at most 254 characters, a local part of at most 64, every domain label before the last matching [A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?, and a last label of 2-63 letters. Both accept only printable ASCII. Each pattern matches the whole value, so a line break at the end fails it. Emails are stored and compared ASCII-lowercased; nothing is trimmed.",
+      `The account email rule is zod ${ZOD}'s z.email() pattern, ${z.regexes.email.source}. The new-email rule is the account email rule plus: at most 254 characters, a local part of at most 64, every domain label before the last matching [A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?, and a last label of 2-63 letters. Both accept only printable ASCII. Each pattern matches the whole value, so a line break at the end fails it. Emails are stored and compared ASCII-lowercased; nothing is trimmed.`,
     cases: [
       item("ana@acme.example", true, "plain"),
       item("Ana.Lee@Acme.Example", true, "upper case is kept here and lowercased where it is stored"),

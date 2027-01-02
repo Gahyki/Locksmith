@@ -14,8 +14,8 @@ updates:
     ignore:
       - dependency-name: "@better-auth/utils"
     groups:
-      # Not auto-merged: no test pins most library defaults or the TLS path
-      # (docs/sign-in.md, Library updates). lean-qr draws TOTP secrets.
+      # Not auto-merged: a release can change what no test reaches, the TLS path
+      # included (docs/sign-in.md, Library updates). lean-qr draws TOTP secrets.
       # Every package.json dependency in better-auth's own tree is here too, zod included
       # (tools/gate/betterAuthTree.mjs; tests/config/dependabot.test.ts).
       auth:

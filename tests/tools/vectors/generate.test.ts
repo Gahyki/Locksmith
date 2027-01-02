@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { BETTER_AUTH } from "../../../tools/vectors/versions.mjs";
 
 const root = fileURLToPath(new URL("../../..", import.meta.url));
 const script = join(root, "tools", "vectors", "generate.mjs");
@@ -25,7 +26,7 @@ test("a fresh run writes every generated file byte for byte as committed", () =>
   assert.deepEqual(made, [
     "config/cases.json",
     "migrations/SHA256SUMS",
-    "schema/better-auth-1.7.30.json",
+    `schema/better-auth-${BETTER_AUTH}.json`,
     "vectors/callback-query.json",
     "vectors/cookie-signature.json",
     "vectors/email.json",

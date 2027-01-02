@@ -359,17 +359,19 @@ describe("owner sign-in", () => {
     assert.equal((await harness.me(cookieHeader(two.cookies))).status, 401);
   });
 
-  test("password guesses from one IP are rate limited", async () => {
+  test("password guesses from one IP are rate limited, 3 per 10 s", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
     const statuses: number[] = [];
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      const response = await harness.post(
-        "/sign-in/email",
-        { email: OWNER_EMAIL, password: "wrong password guess" },
-        { ip: "203.0.113.7" },
-      );
+    const guess = async () => {
+      const response = await harness.post("/sign-in/email", { email: OWNER_EMAIL, password: "wrong password guess" }, { ip: "203.0.113.7" });
       statuses.push(response.status);
-    }
-    assert.deepEqual(statuses, [401, 401, 401, 429]);
+    };
+    for (let attempt = 0; attempt < 4; attempt += 1) await guess();
+    t.mock.timers.tick(9_999);
+    await guess();
+    t.mock.timers.tick(1);
+    await guess();
+    assert.deepEqual(statuses, [401, 401, 401, 429, 429, 401]);
   });
 
   test("another account is refused at its password, and even with a session made outside HTTP", async () => {
@@ -2053,6 +2055,43 @@ describe("the code lockout", () => {
     assert.equal(`${second.status} ${(await second.json()).code}`, "429 ACCOUNT_TEMPORARILY_LOCKED");
     assert.equal(second.headers.get("x-retry-after"), null);
     assert.ok(!cookies.has("better-auth.session_token"));
+  });
+});
+
+describe("how long a code and the code step last", () => {
+  const db = emptyMemoryDb();
+  let harness: Awaited<ReturnType<typeof startAuthApi>>;
+  let totpURI: string;
+  before(async () => {
+    harness = await startAuthApi(memoryAdapter(db));
+    ({ totpURI } = await harness.setUpOwner());
+  });
+  after(() => harness.api.close());
+
+  test("a code is accepted in its own 30 s step and the next, not the one after", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 14, 10, 30, 15) });
+    const stepsBack = (steps: number) => totpCode(totpURI, Date.now() - steps * 30_000);
+    while ([-1, 0, 1].some((step) => stepsBack(step) === stepsBack(2))) t.mock.timers.tick(30_000);
+    const old = await harness.signIn({ path: "/two-factor/verify-totp", code: stepsBack(2) });
+    assert.equal(`${old.second.status} ${(await old.second.json()).code}`, "401 INVALID_CODE");
+    assert.equal((await harness.signIn({ path: "/two-factor/verify-totp", code: stepsBack(1) })).second.status, 200);
+  });
+
+  test("the code step lasts 10 minutes after the password", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 14, 11, 30) });
+    const password = async () => {
+      const response = await harness.post("/sign-in/email", { email: OWNER_EMAIL, password: OWNER_PASSWORD });
+      assert.equal(response.status, 200);
+      assert.match(response.headers.getSetCookie().find((cookie) => cookie.startsWith("better-auth.two_factor=")) ?? "", /; Max-Age=600;/);
+      return cookieHeader(cookiesOf(response));
+    };
+    const code = (cookie: string) => harness.post("/two-factor/verify-totp", { code: totpCode(totpURI) }, { cookie });
+    const [inTime, late] = [await password(), await password()];
+    t.mock.timers.tick(600_000 - 1);
+    assert.equal((await code(inTime)).status, 200);
+    t.mock.timers.tick(1);
+    const refused = await code(late);
+    assert.equal(`${refused.status} ${(await refused.json()).code}`, "401 INVALID_TWO_FACTOR_COOKIE");
   });
 });
 

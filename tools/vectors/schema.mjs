@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { getSchema } from "better-auth/db";
 import pg from "pg";
 import { sha256 } from "./canonical.mjs";
+import { BETTER_AUTH } from "./versions.mjs";
 
 export const CONTRACT = fileURLToPath(new URL("../../contract/", import.meta.url));
 const MIGRATION = /^[0-9]{4}_[a-z0-9_]+\.sql$/;
@@ -77,7 +78,7 @@ const DECLARED = {
   ],
 };
 
-/** Better Auth 1.7.30's getSchema for those options: every table and column Better Auth writes or checks. */
+/** Better Auth's getSchema for those options: every table and column Better Auth writes or checks. */
 export function betterAuthSchema() {
   const schema = getSchema(DECLARED);
   /** @type {Record<string, Record<string, unknown>>} */
@@ -101,8 +102,8 @@ export function betterAuthSchema() {
   }
   return {
     description:
-      "Better Auth 1.7.30's getSchema for the fields Locksmith declares. Each column is required (not null), or nullable or with a default; hasDefault says whether Better Auth fills one. The migrated database must hold every column here, with a matching type, and any other column must be nullable or have a default.",
-    betterAuth: "1.7.30",
+      `Better Auth ${BETTER_AUTH}'s getSchema for the fields Locksmith declares. Each column is required (not null), or nullable or with a default; hasDefault says whether Better Auth fills one. The migrated database must hold every column here, with a matching type, and any other column must be nullable or have a default.`,
+    betterAuth: BETTER_AUTH,
     tables,
   };
 }

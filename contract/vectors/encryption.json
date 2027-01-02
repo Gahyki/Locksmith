@@ -1,5 +1,5 @@
 {
-  "description": "Better Auth 1.7.30's symmetricEncrypt with a plain string secret: key = SHA-256(UTF-8 secret); stored = lowercase hex of the 24-byte nonce, the ciphertext and the 16-byte tag, so its length is 2 × (40 + UTF-8 length). A `$ba$` envelope is refused (V11). The nonces here are pinned; a writer draws a fresh one.",
+  "description": "Better Auth 1.7.32's symmetricEncrypt with a plain string secret: key = SHA-256(UTF-8 secret); stored = lowercase hex of the 24-byte nonce, the ciphertext and the 16-byte tag, so its length is 2 × (40 + UTF-8 length). A `$ba$` envelope is refused (V11). The nonces here are pinned; a writer draws a fresh one.",
   "secret": "contract-vector-secret-0123456789-abcdef",
   "key": "88deeded76c89e583f1cdfd09745f05371ef772af63d7673dfcdcb24086fbbf9",
   "cases": [

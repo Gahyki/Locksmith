@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 import { betterAuthSchema, loopbackServer, migratedSchema } from "../../../tools/vectors/schema.mjs";
+import { BETTER_AUTH } from "../../../tools/vectors/versions.mjs";
 
 const serverUrl = process.env.TEST_DATABASE_URL;
 /** Skip without TEST_DATABASE_URL, except in CI, where it must be set. */
@@ -34,10 +35,11 @@ test("schema.mjs takes only a loopback server, and no query that could send pg e
 
 describe("the committed snapshots", () => {
   const migrated: Record<string, { columns: Column[]; constraints: Record<string, string> }> = committed("migrated.json").tables;
-  const betterAuth: Record<string, Record<string, Field>> = committed("better-auth-1.7.30.json").tables;
+  const snapshot = `better-auth-${BETTER_AUTH}.json`;
+  const betterAuth: Record<string, Record<string, Field>> = committed(snapshot).tables;
 
   test("Better Auth's schema is what its getSchema gives for Locksmith's declarations", () => {
-    assert.deepEqual(betterAuthSchema(), committed("better-auth-1.7.30.json"));
+    assert.deepEqual(betterAuthSchema(), committed(snapshot));
   });
 
   test("every column Better Auth needs is there with its type and nullability, and every other column is nullable or has a default", () => {

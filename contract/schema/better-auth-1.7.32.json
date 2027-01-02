@@ -1,6 +1,6 @@
 {
-  "description": "Better Auth 1.7.30's getSchema for the fields Locksmith declares. Each column is required (not null), or nullable or with a default; hasDefault says whether Better Auth fills one. The migrated database must hold every column here, with a matching type, and any other column must be nullable or have a default.",
-  "betterAuth": "1.7.30",
+  "description": "Better Auth 1.7.32's getSchema for the fields Locksmith declares. Each column is required (not null), or nullable or with a default; hasDefault says whether Better Auth fills one. The migrated database must hold every column here, with a matching type, and any other column must be nullable or have a default.",
+  "betterAuth": "1.7.32",
   "tables": {
     "account": {
       "accountId": {
