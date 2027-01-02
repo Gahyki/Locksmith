@@ -412,15 +412,19 @@ export async function inviteRowVectors() {
 export async function otpauthVectors() {
   /** @param {string} value */
   const enc = (value) => encodeURIComponent(value);
+  /** The HMAC key a stored secret gives: after base32: the bytes the rest decodes to, else its UTF-8. @param {string} stored */
+  const keyOf = (stored) => (stored.startsWith("base32:") ? base32.decode(stored.slice("base32:".length).toUpperCase()) : stored);
   /** @param {string} issuer @param {string} email @param {string} secret */
   const uri = (issuer, email, secret) =>
-    `otpauth://totp/${enc(issuer)}:${enc(email)}?secret=${base32.encode(secret, { padding: false })}&issuer=${enc(issuer)}&digits=6&period=30`;
+    `otpauth://totp/${enc(issuer)}:${enc(email)}?secret=${base32.encode(keyOf(secret), { padding: false })}&issuer=${enc(issuer)}&digits=6&period=30`;
+  const rfc = "12345678901234567890";
   const uris = [
     { issuer: "Acme Corp", email: "ana@acme.example", secret: TOTP_SECRET },
     { issuer: "R&D Lab", email: "bo+tests@acme.example", secret: "a-z0-9A-Z-_alphabet_secret-01234" },
     { issuer: "Acme", email: "owner@acme.example", secret: "0123456789abcdefghijABCDEFGHIJ-_" },
+    // Lower case, so a builder that copies the text after base32: shows another key.
+    { issuer: "Acme", email: "owner@acme.example", secret: `base32:${base32.encode(rfc, { padding: false }).toLowerCase()}` },
   ].map((item) => ({ ...item, uri: uri(item.issuer, item.email, item.secret) }));
-  const rfc = "12345678901234567890";
   const codeCases = [
     { stored: rfc, time: 59_000 },
     { stored: rfc, time: 1_111_111_109_000 },
@@ -434,13 +438,13 @@ export async function otpauthVectors() {
   ];
   const codes = [];
   for (const { stored, time } of codeCases) {
-    const key = stored.startsWith("base32:") ? base32.decode(stored.slice("base32:".length).toUpperCase()) : stored;
+    const key = keyOf(stored);
     const step = Math.floor(time / 30_000);
     codes.push({ stored, time, step, code: await createOTP(key).hotp(step) });
   }
   return {
     description:
-      "otpauth://totp/<enc(issuer)>:<enc(email)>?secret=<base32 of the secret's UTF-8, no padding>&issuer=<enc(issuer)>&digits=6&period=30, enc = encodeURIComponent, so a space is %20 in both places (Better Auth's own URL writes + in the query). TOTP: HMAC-SHA1 keyed with the UTF-8 of the stored secret, or with the bytes RFC 4648 base32 decodes, without padding and in either case, when it starts with base32:, 6 digits, 30 s steps, step = floor(epoch ms / 30000). The first four codes are RFC 6238's SHA-1 vectors cut to 6 digits.",
+      "otpauth://totp/<enc(issuer)>:<enc(email)>?secret=<base32 of the stored secret's HMAC key, no padding>&issuer=<enc(issuer)>&digits=6&period=30, enc = encodeURIComponent, so a space is %20 in both places (Better Auth's own URL writes + in the query). The key is the one TOTP below uses, so a base32: secret shows its decoded bytes, written again in upper case. TOTP: HMAC-SHA1 keyed with the UTF-8 of the stored secret, or with the bytes RFC 4648 base32 decodes, without padding and in either case, when it starts with base32:, 6 digits, 30 s steps, step = floor(epoch ms / 30000). The first four codes are RFC 6238's SHA-1 vectors cut to 6 digits.",
     uris,
     codes,
   };

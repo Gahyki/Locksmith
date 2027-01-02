@@ -31,7 +31,7 @@ type Route = {
   pendingKind?: string;
 };
 type Option = { key: string; homes: string[]; env?: string | string[]; secret?: boolean | string[] };
-type Expect = { problems: string[]; oidcOff?: string[]; warnings?: string[]; routes?: string[]; throws?: boolean } | null;
+type Expect = { problems: string[]; settings?: string[]; oidcOff?: string[]; warnings?: string[]; routes?: string[]; throws?: boolean } | null;
 type Totp = { requiredFor?: string[]; setup?: string; issuer?: string };
 type Input = { file: Record<string, unknown>; fileText?: string; env: Record<string, string>; code: { oidc: boolean; twoFactor: { totp: Totp } | null } };
 type ConfigCase = { id: string; input: Input; effective?: Record<string, unknown>; fingerprint?: string; ts: Expect; kotlin: Expect };
@@ -1009,6 +1009,12 @@ test("cases.json: known verdicts, routes and env names; a fingerprint exactly wh
     for (const [reader, expect] of [["ts", item.ts], ["kotlin", item.kotlin]] as const) {
       if (expect === null) continue;
       assert.deepEqual(expect.problems, [...expect.problems].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))), `${item.id} ${reader}: sorted`);
+      // A problem's setting is shown escaped (Startup validation): printable ASCII other than `\` as is, `\` as `\\`, and any other code unit as `\u` and four lowercase hex digits.
+      if (expect.settings !== undefined) {
+        assert.ok(expect.problems.length > 0, `${item.id} ${reader}: settings only with problems`);
+        assert.deepEqual(expect.settings, [...new Set(expect.settings)].sort(), `${item.id} ${reader}: settings distinct and sorted`);
+        for (const setting of expect.settings) assert.match(setting, /^(?:[ -[\]-~]|\\\\|\\u(?!00[2-6]|007[0-9a-e])[0-9a-f]{4})+$/, `${item.id} ${reader}: ${setting}`);
+      }
       for (const id of [...expect.problems, ...(expect.warnings ?? []), ...(expect.oidcOff ?? [])]) assert.ok(options.readers[reader].includes(id), `${item.id} ${reader}: ${id}`);
       for (const id of expect.routes ?? []) assert.ok(routeIds.has(id), `${item.id}: ${id}`);
       assert.equal(expect.throws === true, reader === "ts" && expect.problems.includes("V24"), `${item.id}: only TypeScript's V24 throws`);
@@ -1062,7 +1068,10 @@ function derived(settings: Effective): Record<string, boolean> {
   return values;
 }
 
-/** The home verdicts {V18, V19, V22} a case's settings file earns by options.json alone: unknown keys and keys outside their homes. */
+/**
+ * The home verdicts {V18, V19, V22} a case's settings file earns by options.json alone: unknown keys and keys outside
+ * their homes. A name holding a `.` is one key, never a path, so it names no option.
+ */
 function homeVerdicts(file: Record<string, unknown>) {
   const byKey = new Map((options.options as Option[]).map((option) => [option.key, option]));
   const verdicts = new Set<string>();
@@ -1070,23 +1079,33 @@ function homeVerdicts(file: Record<string, unknown>) {
     if (option?.homes.includes("file")) return;
     verdicts.add(relax ? "V18" : option?.secret === true ? "V22" : "V19");
   };
+  const dotted = (name: string) => name.includes(".");
   for (const [key, value] of Object.entries(file)) {
+    if (dotted(key)) {
+      outOfHome(undefined, false);
+      continue;
+    }
     const nested = [...byKey.keys()].some((name) => name.startsWith(`${key}.`));
     if (byKey.has(key) || !nested) outOfHome(byKey.get(key), false);
     if (!nested || typeof value !== "object" || value === null || Array.isArray(value)) continue;
     if (key === "limits") {
-      // A budget's own key, such as limits.signIn.knownBrowserPerHour, or one every budget of routes.json has.
+      // A budget's own key, such as limits.signIn.knownBrowserPerHour, or one every budget of routes.json has. A name
+      // that isn't a budget of routes.json, a dotted one included, is unknown whatever it holds.
       for (const [budget, fields] of Object.entries(value)) {
-        for (const field of Object.keys(fields ?? {})) outOfHome(byKey.get(`limits.${budget}.${field}`) ?? (budget in budgets ? byKey.get(`limits.<budget>.${field}`) : undefined), false);
+        if (!Object.hasOwn(budgets, budget)) {
+          outOfHome(undefined, false);
+          continue;
+        }
+        for (const field of Object.keys(fields ?? {})) outOfHome(dotted(field) ? undefined : (byKey.get(`limits.${budget}.${field}`) ?? byKey.get(`limits.<budget>.${field}`)), false);
       }
       continue;
     }
-    for (const sub of Object.keys(value)) outOfHome(byKey.get(`${key}.${sub}`), key === "relax");
+    for (const sub of Object.keys(value)) outOfHome(dotted(sub) ? undefined : byKey.get(`${key}.${sub}`), key === "relax");
   }
   return verdicts;
 }
 
-test("each case's settings file earns exactly the home verdicts options.json gives it: V22 only for secret: true, V18 and never V19 under relax", () => {
+test("each case's settings file earns exactly the home verdicts options.json gives it: V22 only for secret: true, V18 and never V19 under relax, a dotted name unknown", () => {
   let checked = 0;
   for (const item of cases) {
     const earned = homeVerdicts(item.input.file);

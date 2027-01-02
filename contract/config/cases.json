@@ -1,5 +1,5 @@
 {
-  "description": "Config inputs and what each reader must make of them. input.file is locksmith.json; input.fileText, when given, is its exact text, which the reader reads instead (the integer rule reads a number's text and V28 the file's JSON syntax, which input.file can't hold); input.file is then what JSON.parse makes of it, or {} when that is no object. A TypeScript reader reads the text as readSettingsFile does. input.env is the env names, input.code the code-only parts: twoFactor is the TOTP module's options ({totp: {...}}) or null, mailer whether a Mailer is passed, oidc whether Kotlin's Oidc() option is passed (TypeScript has none and its reader ignores it), consumerDatabase whether a consumer pool is passed. ts and kotlin give each reader's problems (sorted V-ids), warnings and derived routes; oidcOff lists Kotlin's V27, which turns only OIDC off; throws means the reader throws whatever onInvalid says; null means the case doesn't apply to that reader. Under onInvalid: throw every problem throws, V27 included. A case where a reader starts (no problems; oidcOff doesn't count) has effective settings and a fingerprint, base64url(SHA-256(JCS(effective))), computed by tools/vectors from the settings written here by hand; every reader that starts must reach it.",
+  "description": "Config inputs and what each reader must make of them. input.file is locksmith.json; input.fileText, when given, is its exact text, which the reader reads instead (the integer rule reads a number's text and V28 the file's JSON syntax, which input.file can't hold); input.file is then what JSON.parse makes of it, or {} when that is no object. A TypeScript reader reads the text as readSettingsFile does. input.env is the env names, input.code the code-only parts: twoFactor is the TOTP module's options ({totp: {...}}) or null, mailer whether a Mailer is passed, oidc whether Kotlin's Oidc() option is passed (TypeScript has none and its reader ignores it), consumerDatabase whether a consumer pool is passed. ts and kotlin give each reader's problems (sorted V-ids), warnings and derived routes; settings, when given, is the distinct settings of those problems, sorted, as the reader shows them (CONTRACT.md, Startup validation: escaped, so each is printable ASCII); oidcOff lists Kotlin's V27, which turns only OIDC off; throws means the reader throws whatever onInvalid says; null means the case doesn't apply to that reader. Under onInvalid: throw every problem throws, V27 included. A case where a reader starts (no problems; oidcOff doesn't count) has effective settings and a fingerprint, base64url(SHA-256(JCS(effective))), computed by tools/vectors from the settings written here by hand; every reader that starts must reach it.",
   "cases": [
     {
       "id": "today",
@@ -6029,6 +6029,198 @@
       }
     },
     {
+      "id": "v19-key-shown-escaped",
+      "description": "Unknown keys holding a line feed, a backslash, a letter outside ASCII, an emoji, both ends of printable ASCII and the controls just past them: each problem shows its setting escaped, so it stays one line.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "sign\nIn": [
+            "password"
+          ],
+          "a\\b": 1,
+          "café": 1,
+          "😀": 1,
+          "a b~": 1,
+          "\u001f": 1
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V19"
+        ],
+        "settings": [
+          "\\u001f\\u007f",
+          "\\ud83d\\ude00",
+          "a b~",
+          "a\\\\b",
+          "caf\\u00e9",
+          "sign\\u000aIn"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V19"
+        ],
+        "settings": [
+          "\\u001f\\u007f",
+          "\\ud83d\\ude00",
+          "a b~",
+          "a\\\\b",
+          "caf\\u00e9",
+          "sign\\u000aIn"
+        ]
+      }
+    },
+    {
+      "id": "v19-dotted-secret-key",
+      "description": "database.url written as one dotted name: a name holding a dot is one key, so it is unknown (V19), not the secret-class database.url (V22).",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "database.url": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith"
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V19"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V19"
+        ]
+      }
+    },
+    {
+      "id": "v19-dotted-file-key",
+      "description": "google.clientId written as one dotted name: an unknown key (V19), not google's clientId, so Google sign-in has no client id (V4).",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "signIn": [
+            "password",
+            "google"
+          ],
+          "google.clientId": "contract-case-client-id"
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example",
+          "LOCKSMITH_GOOGLE_CLIENT_SECRET": "contract-case-google-client-secret"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V4",
+          "V19"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V4",
+          "V19"
+        ]
+      }
+    },
+    {
+      "id": "v19-dotted-nested-key",
+      "description": "limits.signIn.perHour written inside limits as one dotted name: a name holding a dot is one key at any level, so it is unknown (V19) and sets no limit.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "limits": {
+            "signIn.perHour": 5
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V19"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V19"
+        ]
+      }
+    },
+    {
+      "id": "v19-dotted-relax-name",
+      "description": "relax.cookieDomain written at the top as one dotted name: a name holding a dot is one key, so it is an unknown top-level key (V19), not one under relax (V18).",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "relax.cookieDomain": "acme.example"
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V19"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V19"
+        ]
+      }
+    },
+    {
       "id": "v20-google-without-roles",
       "description": "Google sign-in with no Google sign-up, no Google invites and no linking.",
       "input": {
@@ -7467,6 +7659,40 @@
           "siteName": "Acme",
           "relax": {
             "trustDevice": true
+          }
+        },
+        "env": {
+          "LOCKSMITH_BASE_URL": "https://acme.example",
+          "LOCKSMITH_SECRET": "contract-case-secret-0123456789-abcdefghij",
+          "LOCKSMITH_DATABASE_URL": "postgres://locksmith:contract-case@127.0.0.1:5432/locksmith",
+          "LOCKSMITH_OWNER_EMAIL": "owner@acme.example"
+        },
+        "code": {
+          "twoFactor": null,
+          "mailer": false,
+          "oidc": false,
+          "consumerDatabase": false
+        }
+      },
+      "ts": {
+        "problems": [
+          "V18"
+        ]
+      },
+      "kotlin": {
+        "problems": [
+          "V18"
+        ]
+      }
+    },
+    {
+      "id": "v18-dotted-relax-key",
+      "description": "password.minLength written inside relax as one dotted name: an unknown relax key, so V18, not V19.",
+      "input": {
+        "file": {
+          "siteName": "Acme",
+          "relax": {
+            "password.minLength": 8
           }
         },
         "env": {

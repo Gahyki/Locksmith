@@ -39,7 +39,7 @@ export type ConfigCase = {
   input: { file: Record<string, unknown>; fileText?: string; env: Record<string, string>; code: CaseCode };
   effective?: Record<string, unknown>;
   fingerprint?: string;
-  ts: { problems: string[]; warnings?: string[]; routes?: string[]; throws?: boolean } | null;
+  ts: { problems: string[]; settings?: string[]; warnings?: string[]; routes?: string[]; throws?: boolean } | null;
 };
 
 export const contractCases = (): ConfigCase[] => JSON.parse(readFileSync(new URL("../../contract/config/cases.json", import.meta.url), "utf8")).cases;
