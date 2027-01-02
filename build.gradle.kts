@@ -112,10 +112,10 @@ val repoRules = tasks.register("repoRules") {
             )
             rule(!Regex("\\$\\{\\{[^}]*\\bsecrets\\b|^\\s*secrets:", RegexOption.MULTILINE).containsMatchIn(ciRaw), "ci-kotlin.yml uses a secret")
             val checkJob = Regex("^jobs:\n(?: .*\n)*?  check:\n((?: {4}.*\n)*)", RegexOption.MULTILINE).find(ci)?.groupValues?.get(1).orEmpty()
+            val skippable = Regex("^ {4}(?:if|needs|continue-on-error|defaults):", RegexOption.MULTILINE)
             rule(
-                !Regex("^ {4}(?:if|continue-on-error|defaults):", RegexOption.MULTILINE).containsMatchIn(checkJob) &&
-                    !Regex("^defaults:", RegexOption.MULTILINE).containsMatchIn(ci),
-                "ci-kotlin.yml: the check job has if:, continue-on-error or defaults, or the workflow has defaults",
+                !skippable.containsMatchIn(checkJob) && !Regex("^defaults:", RegexOption.MULTILINE).containsMatchIn(ci),
+                "ci-kotlin.yml: the check job has if:, needs:, continue-on-error or defaults, or the workflow has defaults",
             )
             val arg = "(?:--no-daemon|--stacktrace|--info|--continue|--warning-mode=\\w+|\\w[\\w:-]*)"
             val gradle = Regex("(?:name: .*\n {8})?run: \\./gradlew(?: $arg)*? (?:check|build)(?: $arg)*\n(?: {8}name: .*\n)?")
@@ -126,14 +126,11 @@ val repoRules = tasks.register("repoRules") {
 
             val pinJob = Regex("^jobs:\n(?: .*\n)*?  contract-pin:\n((?: {4}.*\n)*)", RegexOption.MULTILINE).find(ci)?.groupValues?.get(1).orEmpty()
             rule(pinJob.isNotEmpty(), "ci-kotlin.yml has no contract-pin job")
-            rule(
-                !Regex("^ {4}(?:if|continue-on-error|defaults):", RegexOption.MULTILINE).containsMatchIn(pinJob),
-                "ci-kotlin.yml: the contract-pin job has if:, continue-on-error or defaults",
-            )
+            rule(!skippable.containsMatchIn(pinJob), "ci-kotlin.yml: the contract-pin job has if:, needs:, continue-on-error or defaults")
             rule(pinJob.split(steps).drop(1).any { it == "run: tools/contract-pin.sh\n" }, "ci-kotlin.yml: no step in the contract-pin job runs only tools/contract-pin.sh")
             val checkout = Regex("(?:name: .*\n {8})?uses: actions/checkout@[0-9a-f]{40} # v\\d+\\.\\d+\\.\\d+\n {8}with:\n {10}persist-credentials: false\n")
             rule(
-                listOf(checkJob, pinJob).flatMap { it.split(steps).drop(1) }.filter { "actions/checkout@" in it }.all { checkout.matches(it) },
+                listOf(checkJob, pinJob).flatMap { it.split(steps).drop(1) }.filter { it.contains("actions/checkout@", ignoreCase = true) }.all { checkout.matches(it) },
                 "ci-kotlin.yml: a checkout step in check or contract-pin has an input other than persist-credentials: false, so it may not check out the commit under test",
             )
         }
