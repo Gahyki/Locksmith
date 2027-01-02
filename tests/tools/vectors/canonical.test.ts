@@ -65,6 +65,8 @@ test("equal effective settings give equal fingerprints, and the cases that say s
     ["known-browser-max-age-1", "known-browser-max-age-400"],
     ["password-google-link", "known-browser-reserves"],
     ["known-browser-reserves", "known-browser-caps"],
+    ["password-google-link", "known-browser-account-shares"],
+    ["known-browser-caps", "known-browser-account-shares"],
     ["today", "known-browser-cap-below-reserve"],
     ["password-google-link", "known-browser-cap-default-follows-per-hour"],
     ["today", "known-browser-epoch-2"],

@@ -134,12 +134,19 @@ async function knownBrowserKeys({ cookieHeader, now, epoch, email }: KnownBrowse
   const browser = await knownBrowserIn(cookieHeader, name, secret, now, epoch);
   if (!browser) return { signIn: null, social: null };
   const hourEnd = (Math.floor(now / 3_600_000) + 1) * 3_600_000;
-  // The reserve of the account and device, then the cap on every reserve of the budget.
-  const keys = (budget: string) => [`known|${budget}|${browser.tag}:${browser.deviceId}|${hourEnd}`, `known|${budget}|all|${hourEnd}`];
+  // The reserve of the account and device, the account's share, then the cap on every reserve of the budget.
+  const keys = (budget: string) => [`known|${budget}|${browser.tag}:${browser.deviceId}|${hourEnd}`, `known|${budget}|${browser.tag}|${hourEnd}`, `known|${budget}|all|${hourEnd}`];
   return { signIn: knownBrowserTagOf(secret, epoch, lower(email)) === browser.tag ? keys("/sign-in/email") : null, social: keys("/social") };
 }
 
-type Limits = { perMinute: number; perHour: number; perClientPerHour: number; knownBrowserPerHour: number; knownBrowserTotalPerHour: number };
+type Limits = {
+  perMinute: number;
+  perHour: number;
+  perClientPerHour: number;
+  knownBrowserPerHour: number;
+  knownBrowserPerAccountPerHour: number;
+  knownBrowserTotalPerHour: number;
+};
 type CountingCase = {
   name: string;
   budget: string;
@@ -164,10 +171,15 @@ function countTry({ budget, tag, deviceId, client, now, before }: CountingCase, 
   const minuteEnd = (Math.floor(now / 60_000) + 1) * 60_000;
   const hourEnd = (Math.floor(now / 3_600_000) + 1) * 3_600_000;
   const reserve = `known|${budget}|${tag}:${deviceId}|${hourEnd}`;
+  const account = `known|${budget}|${tag}|${hourEnd}`;
   const left = () => Object.fromEntries([...counts].filter(([, count]) => count > 0));
+  const giveBack = (key: string) => counts.set(key, (counts.get(key) ?? 1) - 1);
   if (take(reserve, limit.knownBrowserPerHour)) {
-    if (take(`known|${budget}|all|${hourEnd}`, limit.knownBrowserTotalPerHour)) return { after: left(), retryAfter: null };
-    counts.set(reserve, (counts.get(reserve) ?? 1) - 1);
+    if (take(account, limit.knownBrowserPerAccountPerHour)) {
+      if (take(`known|${budget}|all|${hourEnd}`, limit.knownBrowserTotalPerHour)) return { after: left(), retryAfter: null };
+      giveBack(account);
+    }
+    giveBack(reserve);
   }
   const wait = (end: number) => Math.ceil((end - now) / 1000);
   const refused = !take(`client|${budget}|${client}|${hourEnd}`, limit.perClientPerHour)
@@ -234,7 +246,17 @@ test("known browser: each minted value is the tag, device, expiry and epoch, sig
     assert.deepEqual(countTry(item, limits[item.budget]), { after: item.after, retryAfter: item.retryAfter }, item.name);
   }
   const kinds = (counting as CountingCase[]).map((item) => item.name);
-  for (const kind of ["the reserve and the cap have room", "the reserve used up", "the same account's second device", "the cap full", "social, the reserve used up", "social, the cap full"]) {
+  for (const kind of [
+    "the reserve, the account's share and the cap have room",
+    "the reserve used up",
+    "the same account's second device",
+    "the account's share used up",
+    "another account's share used up",
+    "the cap full",
+    "social, the reserve used up",
+    "social, the account's share used up",
+    "social, the cap full",
+  ]) {
     assert.ok(kinds.some((item) => item.startsWith(kind)), kind);
   }
   assert.ok((counting as CountingCase[]).some((item) => item.retryAfter !== null), "a try class A refuses");

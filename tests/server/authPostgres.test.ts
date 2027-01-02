@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { after, before, describe, type TestContext, test } from "node:test";
 import { UNREADABLE_MEMBER_TOTP_SECRET, UNREADABLE_TOTP_SECRET } from "../../server/authLog.js";
 import { createAuth, createPool } from "../../server/betterAuth.js";
@@ -201,28 +202,62 @@ describe("owner sign-in on Postgres", { skip: !databaseUrl && !process.env.GITHU
     );
   });
 
-  test("known browsers' racing tries: one account and device gets exactly its reserve, and the cap exactly its number, each refused try's slot given back", async () => {
+  test("known browsers' racing tries: one account and device gets exactly its reserve, one account's devices exactly its share, and the cap exactly its number, each refused try's slots given back", async () => {
     const hourEnd = Date.UTC(2030, 0, 1, 3);
     const now = hourEnd - 30 * 60_000;
     const counts = async () =>
       Object.fromEntries(
         (await pool?.query(`select "key", "count" from "rateLimit" where "key" like 'known|/sign-in/email|%|${hourEnd}'`))?.rows.map((row) => [row.key.split("|")[2], row.count]) ?? [],
       );
-    const [a, b, c] = ["A", "B", "C"].map((letter) => `${letter.repeat(43)}:${"D".repeat(22)}`);
-    /** One try of the account and device `pair` names. */
-    const take = (pair: string, perHour: number, totalPerHour: number) => {
-      const [tag, deviceId] = pair.split(":");
-      return takeReserve(harness.scriptAuth, "/sign-in/email", { tag, deviceId, perHour, totalPerHour }, now);
+    const [a, b, c] = ["A", "B", "C"].map((letter) => letter.repeat(43));
+    const [d, e, f] = ["D", "E", "F"].map((letter) => letter.repeat(22));
+    /** One try of the account `tag` on its device `deviceId`. */
+    const take = (tag: string, deviceId: string, totalPerHour: number) =>
+      takeReserve(harness.scriptAuth, "/sign-in/email", { tag, deviceId, perHour: 6, perAccountPerHour: 8, totalPerHour }, now);
+    /** Ten tries of each account and device at once, and how many of each got through. */
+    const race = async (pairs: [string, string][], totalPerHour: number) => {
+      const taken = await Promise.all(pairs.flatMap(([tag, deviceId]) => Array.from({ length: 10 }, async () => [`${tag}:${deviceId}`, await take(tag, deviceId, totalPerHour)] as const)));
+      return (pair: string) => taken.filter(([sent, ok]) => sent === pair && ok).length;
     };
-    const alone = await Promise.all(Array.from({ length: 10 }, () => take(a, 6, 100)));
-    assert.equal(alone.filter(Boolean).length, 6);
-    assert.deepEqual(await counts(), { [a]: 6, all: 6 });
-    // Two more accounts race for the cap's last 4 slots: past it, every slot taken from a reserve goes back.
-    const tries = [b, c].flatMap((tag) => Array.from({ length: 10 }, () => ({ tag, taken: take(tag, 6, 10) })));
-    const taken = await Promise.all(tries.map(async (item) => [item.tag, await item.taken] as const));
-    const of = (tag: string) => taken.filter(([owner, ok]) => owner === tag && ok).length;
-    assert.equal(of(b) + of(c), 4);
-    assert.deepEqual(await counts(), { [a]: 6, [b]: of(b), [c]: of(c), all: 10 });
+    const alone = await race([[a, d]], 100);
+    assert.equal(alone(`${a}:${d}`), 6);
+    assert.deepEqual(await counts(), { [`${a}:${d}`]: 6, [a]: 6, all: 6 });
+    // Two more devices of the account race for its share's last 2 slots: past it, every slot taken from a reserve goes back.
+    const devices = await race([[a, e], [a, f]], 100);
+    assert.equal(devices(`${a}:${e}`) + devices(`${a}:${f}`), 2);
+    assert.deepEqual(await counts(), { [`${a}:${d}`]: 6, [`${a}:${e}`]: devices(`${a}:${e}`), [`${a}:${f}`]: devices(`${a}:${f}`), [a]: 8, all: 8 });
+    // Two more accounts race for the cap's last 2 slots: past it, every slot taken from a reserve and an account's share goes back.
+    const accounts = await race([[b, d], [c, d]], 10);
+    const [ofB, ofC] = [accounts(`${b}:${d}`), accounts(`${c}:${d}`)];
+    assert.equal(ofB + ofC, 2);
+    assert.deepEqual(await counts(), {
+      [`${a}:${d}`]: 6,
+      [`${a}:${e}`]: devices(`${a}:${e}`),
+      [`${a}:${f}`]: devices(`${a}:${f}`),
+      [a]: 8,
+      [`${b}:${d}`]: ofB,
+      [b]: ofB,
+      [`${c}:${d}`]: ofC,
+      [c]: ofC,
+      all: 10,
+    });
+  });
+
+  test("the docs' delete clears a known browser's sign-in rows, its account's share and the cap included, and no other row", async () => {
+    const hourEnd = Date.UTC(2030, 0, 1, 4);
+    const now = hourEnd - 30 * 60_000;
+    const ofHour = async () => (await pool?.query(`select "key" from "rateLimit" where "key" like $1 order by "key"`, [`%|${hourEnd}`]))?.rows.map((row) => row.key) ?? [];
+    const reserve = { tag: "G".repeat(43), deviceId: "H".repeat(22), perHour: 1, perAccountPerHour: 1, totalPerHour: 1 };
+    assert.equal(await takeBudget(harness.scriptAuth, "/sign-in/email", { perMinute: 1, perHour: 1, perClientPerHour: 1 }, "198.51.100.9", now), undefined);
+    assert.equal(await takeReserve(harness.scriptAuth, "/social", reserve, now), true);
+    const others = await ofHour();
+    assert.equal(await takeReserve(harness.scriptAuth, "/sign-in/email", reserve, now), true);
+    assert.equal((await ofHour()).length, others.length + 3);
+    const docs = await readFile(new URL("../../docs/sign-in.md", import.meta.url), "utf8");
+    const [clear] = docs.match(/delete from "rateLimit" where key like 'known\|[^`]*/) ?? [];
+    assert.ok(clear, "the docs' SQL is missing");
+    await pool?.query(clear);
+    assert.deepEqual(await ofHour(), others);
   });
 
   test("a reset deletes the owner's rows, keeps the sign-in log, and sets the account up again", async () => {
