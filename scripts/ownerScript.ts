@@ -3,7 +3,14 @@ import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline/promises";
 import { type Readable, Writable } from "node:stream";
 import type { BetterAuthOptions } from "better-auth";
-import { parseAuthConfig, parseBaseUrl, parseDatabaseUrl, parseOwnerEmail, parseSecret } from "../server/authConfig.js";
+import {
+  parseAuthConfig,
+  parseBaseUrl,
+  parseDatabaseUrl,
+  parseOwnerEmail,
+  parseSecret,
+  refusedBetterAuthEnv,
+} from "../server/authConfig.js";
 import { createAuth, createPool } from "../server/betterAuth.js";
 import { APP_HOST } from "../server/site.js";
 import { ownerEmailOf, type Prompts, wantsNewSecret } from "./ownerSetup.js";
@@ -134,8 +141,12 @@ export async function openScriptAuth(
   }
 }
 
-/** Checks the values exported in the shell. */
+/** Checks the values exported in the shell, and that the two Better Auth would read itself (V11) are not. */
 function checkExported(env: NodeJS.ProcessEnv, secret: ScriptOptions["secret"]) {
+  const refused = refusedBetterAuthEnv(env);
+  if (refused) {
+    throw new Error(refused);
+  }
   const exported: [string | undefined, (value: string) => string][] = [
     [env.BETTER_AUTH_URL, parseBaseUrl],
     [env.DATABASE_URL_UNPOOLED || env.DATABASE_URL, parseDatabaseUrl],
@@ -151,8 +162,9 @@ function checkExported(env: NodeJS.ProcessEnv, secret: ScriptOptions["secret"]) 
 }
 
 /**
- * Off a terminal: the shell's settings. owner:reset's yes or no can't supply the others, so it is asked only once
- * they are exported and check out; a missing one is left to parseAuthConfig's error.
+ * Off a terminal: the shell's settings, with the two parseAuthConfig refuses (V11). owner:reset's yes or no can't
+ * supply the others, so it is asked only once they are exported and check out; a missing one is left to
+ * parseAuthConfig's error.
  */
 async function shellSettings(prompts: ScriptPrompts, env: NodeJS.ProcessEnv, secret: ScriptOptions["secret"]) {
   const settings: NodeJS.ProcessEnv = {
@@ -160,6 +172,8 @@ async function shellSettings(prompts: ScriptPrompts, env: NodeJS.ProcessEnv, sec
     BETTER_AUTH_SECRET: env.BETTER_AUTH_SECRET,
     DATABASE_URL: await databaseUrlOf(env, prompts),
     AUTH_OWNER_EMAIL: env.AUTH_OWNER_EMAIL,
+    BETTER_AUTH_SECRETS: env.BETTER_AUTH_SECRETS,
+    BETTER_AUTH_TRUSTED_ORIGINS: env.BETTER_AUTH_TRUSTED_ORIGINS,
   };
   if (secret && settings.BETTER_AUTH_URL && settings.DATABASE_URL && settings.AUTH_OWNER_EMAIL) {
     checkExported(env, secret);

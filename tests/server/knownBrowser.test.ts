@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { after, before, describe, test } from "node:test";
 import { memoryAdapter } from "better-auth/adapters/memory";
@@ -587,24 +587,36 @@ describe("the known-browser cookie", () => {
     }
   });
 
-  test("is read with the secret it is signed with, which is BETTER_AUTH_SECRETS' first when that is set, by a try and by a sign-in that keeps its device", async (t) => {
-    const before = process.env.BETTER_AUTH_SECRETS;
-    process.env.BETTER_AUTH_SECRETS = "2:a listed secret that is not BETTER_AUTH_SECRET at all";
-    t.after(() => {
-      if (before === undefined) delete process.env.BETTER_AUTH_SECRETS;
-      else process.env.BETTER_AUTH_SECRETS = before;
-    });
+  test("is signed and tagged with the secret Better Auth signs session_token with, which is BETTER_AUTH_SECRETS' first when Better Auth reads one, and read back with it, by a try and by a sign-in that keeps its device", async (t) => {
+    assert.equal(process.env.BETTER_AUTH_SECRETS, undefined);
     const listedDb = emptyMemoryDb();
     const listed = await startRegistrationApi(memoryAdapter(listedDb), { signInBudget: roomy });
+    const secret = randomBytes(32).toString("hex");
+    t.after(() => {
+      delete process.env.BETTER_AUTH_SECRETS;
+    });
+    // Set after createApp, which refuses it: the API's Better Auth starts at its first request and reads the list then.
+    process.env.BETTER_AUTH_SECRETS = `2:${secret}`;
+    /** Whether a cookie value's signature is the listed secret's, then BETTER_AUTH_SECRET's. */
+    const signedWith = (value = "") => {
+      const text = decodeURIComponent(value);
+      const dot = text.lastIndexOf(".");
+      return [secret, listed.config.secret].map((key) => createHmac("sha256", key).update(text.slice(0, dot)).digest("base64") === text.slice(dot + 1));
+    };
     try {
       const { totpURI } = await listed.setUpOwner();
       const { second } = await listed.signIn(OWNER_EMAIL, OWNER_PASSWORD, { path: TOTP, code: totpCode(totpURI) });
-      assert.equal((await listed.post("/sign-in/email", { email: OWNER_EMAIL, password: WRONG }, { cookie: knownCookie(second) })).status, 401);
+      const cookies = cookiesOf(second);
+      assert.deepEqual(signedWith(cookies.get("better-auth.session_token")), [true, false]);
+      assert.deepEqual(signedWith(cookies.get(NAME)), [true, false]);
+      const known = knownCookie(second);
+      assert.equal(partsOf(known)[0], accountTag({ secret, epoch: 1 }, OWNER_EMAIL));
+      assert.equal((await listed.post("/sign-in/email", { email: OWNER_EMAIL, password: WRONG }, { cookie: known })).status, 401);
       // The browser's reserve and the cap, one try each.
       assert.deepEqual(keysLike(listedDb, "known|").map(([, n]) => n), [1, 1]);
       // A sign-in that sends it keeps its device: the after hook reads it with that secret too.
-      const again = knownCookie(await fullSignIn(listed, { email: OWNER_EMAIL, password: OWNER_PASSWORD, totpURI }, knownCookie(second)));
-      assert.equal(deviceOf(again), deviceOf(knownCookie(second)));
+      const again = knownCookie(await fullSignIn(listed, { email: OWNER_EMAIL, password: OWNER_PASSWORD, totpURI }, known));
+      assert.equal(deviceOf(again), deviceOf(known));
     } finally {
       await listed.api.close();
     }

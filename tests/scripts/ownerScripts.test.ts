@@ -179,6 +179,8 @@ const URL_QUESTION = `ask: BETTER_AUTH_URL (press Enter for ${DEFAULT_SITE}): `;
 const DATABASE_QUESTION = "hidden: Paste the direct (unpooled) database URL (hidden): ";
 const SECRET_QUESTION = `hidden: ${PASTE_SECRET}`;
 const YES_NO = "ask: Make a new BETTER_AUTH_SECRET? (yes/no): ";
+const V11_SECRETS = "BETTER_AUTH_SECRETS: must not be set: Better Auth would read it (V11)";
+const V11_ORIGINS = "BETTER_AUTH_TRUSTED_ORIGINS: must not be set: Better Auth would read it (V11)";
 /** A database URL as the owner would paste it; the tests' connect never uses it. */
 const PASTED_DATABASE = "postgres://neondb_owner:a-database-password@127.0.0.1:5432/neondb";
 
@@ -453,13 +455,15 @@ function ownerScopingTests(open: () => Promise<BetterAuthOptions["database"]>) {
       assert.deepEqual([pooledOnly.log, pooled.config.databaseUrl], [[SECRET_QUESTION], env.DATABASE_URL]);
     });
 
-    test("on a terminal, an exported value is checked before any question, owner:reset's yes or no too", async () => {
+    test("on a terminal, an exported value is checked before any question, owner:reset's yes or no too, and BETTER_AUTH_SECRETS and BETTER_AUTH_TRUSTED_ORIGINS are refused", async () => {
       const wrong: [NodeJS.ProcessEnv, string][] = [
         [{ BETTER_AUTH_URL: "http://example.com" }, "BETTER_AUTH_URL must use https (http is allowed only for localhost and *.localhost)."],
         [{ DATABASE_URL_UNPOOLED: "mysql://root@db.example.com/site" }, "DATABASE_URL must be a postgres:// connection string."],
         [{ DATABASE_URL: "mysql://root@db.example.com/site" }, "DATABASE_URL must be a postgres:// connection string."],
         [{ AUTH_OWNER_EMAIL: "not an email" }, "AUTH_OWNER_EMAIL must be an email address."],
         [{ BETTER_AUTH_SECRET: "too short" }, "BETTER_AUTH_SECRET must be a random value of at least 32 characters."],
+        [{ BETTER_AUTH_SECRETS: "2:hunter2" }, V11_SECRETS],
+        [{ BETTER_AUTH_TRUSTED_ORIGINS: "https://other.example" }, V11_ORIGINS],
       ];
       for (const [env, message] of wrong) {
         const prompts = typed([]);
@@ -471,6 +475,22 @@ function ownerScopingTests(open: () => Promise<BetterAuthOptions["database"]>) {
           const secret = async (shell: string | undefined) => (await chooseResetSecret(reset, shell)).secret;
           await assert.rejects(script(reset, { owner: "database", env, secret }), { message });
           assert.deepEqual(reset.log, []);
+        }
+      }
+      // In the process env Better Auth reads, too: a plain stop, before the owner's email is read with a Better Auth that would read it.
+      for (const [name, message] of [["BETTER_AUTH_SECRETS", V11_SECRETS], ["BETTER_AUTH_TRUSTED_ORIGINS", V11_ORIGINS]]) {
+        assert.equal(process.env[name], undefined, name);
+        try {
+          process.env[name] = name === "BETTER_AUTH_SECRETS" ? "hunter2" : "https://other.example";
+          const prompts = typed([]);
+          await assert.rejects(script(prompts, { owner: "database", env: { BETTER_AUTH_URL: ORIGIN, DATABASE_URL_UNPOOLED: PASTED_DATABASE } }), (error: Error) => {
+            assert.equal(Object.getPrototypeOf(error), Error.prototype);
+            assert.equal(error.message, message);
+            return true;
+          });
+          assert.deepEqual(prompts.log, []);
+        } finally {
+          delete process.env[name];
         }
       }
       assert.deepEqual(connected, []);
@@ -488,7 +508,7 @@ function ownerScopingTests(open: () => Promise<BetterAuthOptions["database"]>) {
       await assert.rejects(signOutEverywhere(opened.auth, opened.config.ownerEmail), notOwner(member));
     });
 
-    test("off a terminal, a missing setting is an error as before, and nothing is asked or read", async () => {
+    test("off a terminal, a missing setting is an error as before, then BETTER_AUTH_SECRETS or BETTER_AUTH_TRUSTED_ORIGINS, and nothing is asked or read", async () => {
       const env = { BETTER_AUTH_URL: ORIGIN, BETTER_AUTH_SECRET: config.secret, DATABASE_URL_UNPOOLED: PASTED_DATABASE, AUTH_OWNER_EMAIL: OWNER_EMAIL };
       const missing: [NodeJS.ProcessEnv, string][] = [
         [{}, "Set BETTER_AUTH_URL, BETTER_AUTH_SECRET, DATABASE_URL and AUTH_OWNER_EMAIL."],
@@ -509,6 +529,14 @@ function ownerScopingTests(open: () => Promise<BetterAuthOptions["database"]>) {
           const secret = async (exported: string | undefined) => (await chooseResetSecret(reset, exported)).secret;
           await assert.rejects(script(reset, { owner: "database", env: shell, secret }), { message });
           assert.deepEqual(reset.log, []);
+        }
+      }
+      for (const [refused, message] of [[{ BETTER_AUTH_SECRETS: "2:hunter2" }, V11_SECRETS], [{ BETTER_AUTH_TRUSTED_ORIGINS: "https://other.example" }, V11_ORIGINS]] as const) {
+        for (const owner of ["ask", "database"] as const) {
+          const prompts = typed([], false);
+          await assert.rejects(script(prompts, { owner, env: { ...env, ...refused } }), { message });
+          await assert.rejects(script(prompts, { owner, env: { ...env, AUTH_OWNER_EMAIL: undefined, ...refused } }), { message: "Missing AUTH_OWNER_EMAIL." });
+          assert.deepEqual(prompts.log, []);
         }
       }
       assert.deepEqual([connected, ended], [[], 0]);
@@ -588,7 +616,7 @@ function ownerScopingTests(open: () => Promise<BetterAuthOptions["database"]>) {
       await assert.rejects(reset(typed(["no", ""]), { ...shell, BETTER_AUTH_SECRET: "too short" }), short);
     });
 
-    test("owner:reset off a terminal: no takes the shell's secret without asking for it, and a missing or wrong other setting stops before yes or no", async () => {
+    test("owner:reset off a terminal: no takes the shell's secret without asking for it, and a missing or wrong other setting, BETTER_AUTH_SECRETS or BETTER_AUTH_TRUSTED_ORIGINS stops before yes or no", async () => {
       const env = { BETTER_AUTH_URL: ORIGIN, DATABASE_URL_UNPOOLED: PASTED_DATABASE, AUTH_OWNER_EMAIL: OWNER_EMAIL };
       const choose = (prompts: ReturnType<typeof typed>, shell: NodeJS.ProcessEnv) =>
         script(prompts, { owner: "database", env: shell, secret: async (secret) => (await chooseResetSecret(prompts, secret)).secret });
@@ -611,6 +639,8 @@ function ownerScopingTests(open: () => Promise<BetterAuthOptions["database"]>) {
         [{ ...env, BETTER_AUTH_URL: "http://example.com" }, "BETTER_AUTH_URL must use https (http is allowed only for localhost and *.localhost)."],
         [{ ...env, DATABASE_URL_UNPOOLED: "mysql://root@db.example.com/site" }, "DATABASE_URL must be a postgres:// connection string."],
         [{ ...env, AUTH_OWNER_EMAIL: "not an email" }, "AUTH_OWNER_EMAIL must be an email address."],
+        [{ ...env, BETTER_AUTH_SECRETS: "2:hunter2" }, V11_SECRETS],
+        [{ ...env, BETTER_AUTH_TRUSTED_ORIGINS: "https://other.example" }, V11_ORIGINS],
       ];
       for (const [shell, stop] of wrong) {
         const stopped = typed([], false);
