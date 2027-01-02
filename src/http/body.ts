@@ -28,7 +28,7 @@ async function yieldsByte(body: ReadableStream<Uint8Array>) {
 
 /**
  * Step 3, for a GET: Content-Length above 0, or one that isn't a number, or any Transfer-Encoding; with neither, a body
- * stream that yields a byte. Content-Length 0 is taken as no body without reading.
+ * stream that yields a byte or fails, as yieldsByte counts them. Content-Length 0 is taken as no body without reading.
  */
 export async function bodyOnGetRefusal({ headers, body }: { readonly headers: Headers; readonly body: ReadableStream<Uint8Array> | null }): Promise<Refusal | undefined> {
   const length = headers.get("content-length");
